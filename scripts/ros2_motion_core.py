@@ -6,6 +6,7 @@ Free of rclpy (node arguments are duck-typed) so a call served by the daemon nev
 
 import copy
 import math
+import re
 import time
 
 _DECEL_DEFAULTS = {
@@ -340,6 +341,16 @@ def prepare_publish_until(args):
     operator, threshold = next(iter(active.items())) if active else (None, None)
     if euclidean and operator == "delta" and threshold <= 0:
         return {"error": "--delta must be > 0 when --euclidean is used"}, None
+
+    if operator in ("above", "below", "equals") and not getattr(args, "allow_single_beam", False):
+        beam = next((f for f in field_paths if re.search(r"(^|\.)ranges(\.|\[)\s*[+-]?\d+\s*\]?$", f)), None)
+        if beam:
+            return {
+                "error": f"--field {beam} watches one LiDAR beam: an obstacle seen by any other beam does not stop the robot",
+                "blocked": True,
+                "hint": "Drive a fixed distance (--euclidean --delta N) or use a Nav2 goal. "
+                        "If a single beam is really what you want, add --allow-single-beam.",
+            }, None
 
     try:
         msg_data = json.loads(args.msg)

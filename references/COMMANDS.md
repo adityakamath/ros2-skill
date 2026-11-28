@@ -575,8 +575,8 @@ options:
 ```
 usage: ros2_cli.py topics publish-until [-h] [--monitor MONITOR] [--field FIELD [FIELD ...]]
                                         [--euclidean] [--delta DELTA] [--above ABOVE]
-                                        [--below BELOW] [--equals EQUALS] [--rotate ROTATE]
-                                        [--degrees] [--slow-last SLOW_LAST]
+                                        [--below BELOW] [--equals EQUALS] [--allow-single-beam]
+                                        [--rotate ROTATE] [--degrees] [--slow-last SLOW_LAST]
                                         [--slow-factor SLOW_FACTOR] [--rate RATE]
                                         [--timeout TIMEOUT] [--retries RETRIES]
                                         [--msg-type MSG_TYPE]
@@ -602,6 +602,8 @@ options:
   --above ABOVE         Stop when field > N (absolute threshold)
   --below BELOW         Stop when field < N (absolute threshold)
   --equals EQUALS       Stop when field == value (numeric or string)
+  --allow-single-beam   Allow --above/--below/--equals on one LiDAR beam (--field ranges.N); it is
+                        not an obstacle stop
   --rotate ROTATE       Rotate by N radians (or degrees with --degrees). SIGN DETERMINES
                         DIRECTION: positive = CCW (left), negative = CW (right). The sign of
                         --rotate MUST match the sign of angular.z in the message — mismatched

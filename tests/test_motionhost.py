@@ -243,3 +243,31 @@ class TestHubHealth(unittest.TestCase):
 
     def test_a_broken_hub_counts_as_stale(self):
         self.assertTrue(ros2_motionhost._hub_stale(types.SimpleNamespace(pubs=object(), sub=None)))
+
+
+class TestSingleBeamGuard(unittest.TestCase):
+    """publish-until --above/--below on one LiDAR beam is not an obstacle stop: refused unless overridden."""
+
+    def args(self, **kw):
+        base = dict(topic="/cmd_vel", msg='{"linear":{"x":0.1,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}', monitor="/scan",
+                    field=["ranges.0"], euclidean=False, delta=None, above=None, below=0.5, equals=None, rotate=None,
+                    degrees=False, msg_type=None, max_vel=None, max_ang=None, dry_run=True, allow_single_beam=False)
+        base.update(kw)
+        return types.SimpleNamespace(**base)
+
+    def test_a_single_beam_condition_is_refused_with_a_hint(self):
+        from ros2_motion_core import prepare_publish_until
+        for field in ("ranges.0", "ranges.180", "ranges[3]", "ranges.-1", "ranges.+0", "ranges[-2]"):
+            err, plan = prepare_publish_until(self.args(field=[field]))
+            self.assertIsNone(plan, field)
+            self.assertTrue(err["blocked"])
+            self.assertIn("--allow-single-beam", err["hint"])
+
+    def test_override_other_fields_and_distance_moves_are_not_affected(self):
+        from ros2_motion_core import prepare_publish_until
+        with patch("ros2_safety.validate_publish", lambda *a, **k: (True, "ok", None, {})), \
+                patch("ros2_safety.heartbeat_touch", lambda *a, **k: None):
+            self.assertIsNone(prepare_publish_until(self.args(allow_single_beam=True))[0])
+            self.assertIsNone(prepare_publish_until(self.args(field=["range"]))[0])
+            self.assertIsNone(prepare_publish_until(self.args(field=["pose.pose.position"], euclidean=True, delta=0.3,
+                                                              below=None))[0])

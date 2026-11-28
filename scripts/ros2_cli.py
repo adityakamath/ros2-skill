@@ -523,6 +523,8 @@ def build_parser():
                    help="Stop when field < N (absolute threshold)")
     p.add_argument("--equals", default=None,
                    help="Stop when field == value (numeric or string)")
+    p.add_argument("--allow-single-beam", dest="allow_single_beam", action="store_true", default=False,
+                   help="Allow --above/--below/--equals on one LiDAR beam (--field ranges.N); it is not an obstacle stop")
     p.add_argument("--rotate", type=float, default=None,
                    help="Rotate by N radians (or degrees with --degrees). "
                         "SIGN DETERMINES DIRECTION: positive = CCW (left), negative = CW (right). "
@@ -623,7 +625,7 @@ def build_parser():
     p.add_argument("node", help="Node name (e.g. /turtlesim)")
     p = nsub.add_parser("info", help="Alias for details (ros2 node info)")
     p.add_argument("node", help="Node name (e.g. /turtlesim)")
-    p = nsub.add_parser("kill", help="Terminate a node (lifecycle shutdown then pkill fallback)")
+    p = nsub.add_parser("kill", help="Terminate a node (lifecycle shutdown, else kill its process by exact name)")
     p.add_argument("node", help="Node name (e.g. /turtlesim)")
     p.add_argument("--confirm", action="store_true",
                    help="Safety interlock — must be set to actually kill the node")
