@@ -113,6 +113,15 @@ class TestRemapSemantics(unittest.TestCase):
         # a name rule aimed at the final name does not apply
         self.assertFalse(matches(remap("camera:__node:=other", "__node:=camera"), name="other"))
 
+    def test_name_rule_aimed_at_an_unknown_original_name_never_matches(self):
+        # real node: minimal_publisher -> front -> /r1/front. The executable (publisher_member_function) does not
+        # reveal the original name, so neither /r1/camera nor /r1/front may be picked.
+        argv = ["/ws/lib/pkg/publisher_member_function", "--ros-args", "-r", "minimal_publisher:__node:=front",
+                "-r", "__node:=camera", "-r", "__ns:=/r1"]
+        self.assertFalse(matches(argv, name="camera", namespace="/r1"))
+        self.assertFalse(matches(argv, name="front", namespace="/r1"))
+        self.assertFalse(matches(remap("other:__node:=z"), name="driver"))
+
     def test_remaps_outside_ros_args_are_not_remaps(self):
         self.assertFalse(matches(["grep", "-r", "__node:=camera", "."]))
         self.assertFalse(matches(["/ws/lib/pkg/driver", "--ros-args", "-p", "x:=1", "--", "-r", "__node:=camera"]))

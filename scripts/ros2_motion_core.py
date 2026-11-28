@@ -343,7 +343,7 @@ def prepare_publish_until(args):
         return {"error": "--delta must be > 0 when --euclidean is used"}, None
 
     if operator in ("above", "below", "equals") and not getattr(args, "allow_single_beam", False):
-        beam = next((f for f in field_paths if re.search(r"(^|\.)ranges(\.|\[)\d+\]?$", f)), None)
+        beam = next((f for f in field_paths if re.search(r"(^|\.)ranges(\.|\[)\s*[+-]?\d+\s*\]?$", f)), None)
         if beam:
             return {
                 "error": f"--field {beam} watches one LiDAR beam: an obstacle seen by any other beam does not stop the robot",

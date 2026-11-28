@@ -257,7 +257,7 @@ class TestSingleBeamGuard(unittest.TestCase):
 
     def test_a_single_beam_condition_is_refused_with_a_hint(self):
         from ros2_motion_core import prepare_publish_until
-        for field in ("ranges.0", "ranges.180", "ranges[3]"):
+        for field in ("ranges.0", "ranges.180", "ranges[3]", "ranges.-1", "ranges.+0", "ranges[-2]"):
             err, plan = prepare_publish_until(self.args(field=[field]))
             self.assertIsNone(plan, field)
             self.assertTrue(err["blocked"])

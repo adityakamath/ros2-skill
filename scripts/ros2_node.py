@@ -48,7 +48,9 @@ def _is_node_process(argv, node_name, namespace, prefixes):
     Follows rcl's remapping, checked against rcl itself: the FIRST applicable rule wins; a
     ``__node``/``__name`` rule applies when its target is empty or the name the node was created with
     (taken to be the executable's name); a ``__ns`` rule applies when its target is empty or the node's
-    final name; the namespace is "/" without one. A node that was not renamed must run an executable named
+    final name; the namespace is "/" without one. A name rule aimed at any other name is ambiguous (it may be
+    the node's real original name, which the command line does not show), so such a process never matches: a
+    miss is safe, signalling the wrong node is not. A node that was not renamed must run an executable named
     like the node and be recognisably ROS (``--ros-args``, or installed under ``<prefix>/lib/<package>/``).
     Never matches on substrings.
     """
@@ -57,7 +59,10 @@ def _is_node_process(argv, node_name, namespace, prefixes):
         exe = next((a for a in argv[1:] if not a.startswith("-")), "")
     original = os.path.basename(exe)
     rules = _ros_remaps(argv)
-    renamed = next((v for t, k, v in rules if k in ("__node", "__name") and t in ("", original)), None)
+    name_rules = [(t, v) for t, k, v in rules if k in ("__node", "__name")]
+    if any(t not in ("", original) for t, _v in name_rules):
+        return False  # aimed at a name the node may have been created with, which the command line does not show
+    renamed = name_rules[0][1] if name_rules else None
     final = original if renamed is None else renamed
     if final != node_name:
         return False
