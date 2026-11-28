@@ -2,6 +2,7 @@
 """ROS 2 node commands."""
 
 import os
+import re
 import signal
 import subprocess
 import time
@@ -18,47 +19,81 @@ def _split_node_path(full_name):
     return s, '/'
 
 
+def _ros_remaps(argv):
+    """``(target, key, value)`` of each ``-r``/``--remap`` rule inside a ``--ros-args ... --`` section, in order.
+
+    ``target`` is "" for a rule without a ``NODE:`` prefix. Flags outside such a section (``grep -r __node:=x``)
+    are not remaps.
+    """
+    rules, in_ros = [], False
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--ros-args":
+            in_ros = True
+        elif arg == "--":
+            in_ros = False
+        elif in_ros and arg in ("-r", "--remap") and i + 1 < len(argv) and ":=" in argv[i + 1]:
+            lhs, value = argv[i + 1].split(":=", 1)
+            target, _, key = lhs.rpartition(":")
+            rules.append((target, key, value))
+            i += 1
+        i += 1
+    return rules
+
+
 def _is_node_process(argv, node_name, namespace, prefixes):
     """True if the process command line *argv* belongs to the node *namespace*/*node_name*.
 
-    A ``-r __node:=NAME`` remap decides the name. Without one, the executable must
-    be named exactly like the node and be recognisably ROS (``--ros-args``, or
-    installed under ``<prefix>/lib/<package>/``). The ``__ns`` remap, "/" if
-    absent, must equal *namespace*. Never matches on substrings.
+    Follows rcl's remapping, checked against rcl itself: the FIRST applicable rule wins; a
+    ``__node``/``__name`` rule applies when its target is empty or the name the node was created with
+    (taken to be the executable's name); a ``__ns`` rule applies when its target is empty or the node's
+    final name; the namespace is "/" without one. A node that was not renamed must run an executable named
+    like the node and be recognisably ROS (``--ros-args``, or installed under ``<prefix>/lib/<package>/``).
+    Never matches on substrings.
     """
-    names, namespaces = [], []
-    for flag, rule in zip(argv, argv[1:]):
-        if flag not in ("-r", "--remap") or ":=" not in rule:
-            continue
-        lhs, value = rule.split(":=", 1)
-        target, _, key = lhs.rpartition(":")  # "talker:__ns" applies to one node
-        if target not in ("", node_name):
-            continue
-        if key in ("__node", "__name"):
-            names.append(value)
-        elif key == "__ns":
-            namespaces.append("/" + value.strip("/"))
-
-    if (namespaces[0] if namespaces else "/") != namespace:
-        return False
-    if names:
-        return node_name in names
-
     exe = argv[0] if argv else ""
-    if os.path.basename(exe).startswith("python"):  # python3 [-u] <script>
+    if re.fullmatch(r"python[\d.]*", os.path.basename(exe)) and len(argv) > 1:  # python3 [-u] <script>
         exe = next((a for a in argv[1:] if not a.startswith("-")), "")
-    if os.path.basename(exe) != node_name:
+    original = os.path.basename(exe)
+    rules = _ros_remaps(argv)
+    renamed = next((v for t, k, v in rules if k in ("__node", "__name") and t in ("", original)), None)
+    final = original if renamed is None else renamed
+    if final != node_name:
         return False
+    ns = next(("/" + v.strip("/") for t, k, v in rules if k == "__ns" and t in ("", final)), "/")
+    if ns != namespace:
+        return False
+    if renamed is not None:
+        return True
     lib_dir = os.path.dirname(os.path.dirname(exe))
     return "--ros-args" in argv or any(lib_dir == os.path.join(p, "lib") for p in prefixes)
+
+
+def _ament_prefixes(environ_text):
+    return [p.rstrip("/") for p in environ_text.split(os.pathsep) if p]
+
+
+def _process_prefixes(proc_root, entry):
+    """AMENT_PREFIX_PATH of the process itself (its /proc environ), or [] when it cannot be read."""
+    try:
+        with open(os.path.join(proc_root, entry, "environ"), "rb") as f:
+            for item in f.read().split(b"\0"):
+                if item.startswith(b"AMENT_PREFIX_PATH="):
+                    return _ament_prefixes(item.split(b"=", 1)[1].decode(errors="replace"))
+    except OSError:
+        pass
+    return []
 
 
 def _find_node_pids(node_name, namespace, proc_root="/proc"):
     """PIDs of the processes running the node, found by scanning /proc (the pkill
     binary was found to hang in this environment). A node that sets its name or
     namespace only in code, or runs inside a component container, is not found.
+    An un-remapped node is recognised by its install prefix: the process's own
+    AMENT_PREFIX_PATH when readable, else this CLI's.
     """
-    prefixes = [p.rstrip("/") for p in os.environ.get("AMENT_PREFIX_PATH", "").split(os.pathsep) if p]
+    own = _ament_prefixes(os.environ.get("AMENT_PREFIX_PATH", ""))
     try:
         entries = os.listdir(proc_root)
     except OSError:
@@ -72,7 +107,7 @@ def _find_node_pids(node_name, namespace, proc_root="/proc"):
                 argv = f.read().decode(errors="replace").rstrip("\0").split("\0")
         except OSError:
             continue
-        if _is_node_process(argv, node_name, namespace, prefixes):
+        if _is_node_process(argv, node_name, namespace, _process_prefixes(proc_root, entry) + own):
             pids.append(int(entry))
     return pids
 
@@ -87,6 +122,36 @@ def _signal_pids(pids, sig):
         except OSError:
             pass
     return signaled
+
+
+def _pids_alive(pids):
+    """The PIDs that still exist (signal 0 delivers nothing; it only probes)."""
+    return _signal_pids(pids, 0)
+
+
+def _node_in_graph(full_name, wait_gone=0.0):
+    """True if *full_name* is in the ROS graph; with *wait_gone*, poll up to that many seconds for it to leave.
+
+    Uses the fast daemon when it is up, else one rclpy node. Returns None when the graph cannot be read.
+    """
+    deadline = time.time() + wait_gone
+    try:
+        daemon_up = try_fastd("list_nodes", {}) is not None
+        if daemon_up:
+            while True:
+                names = (try_fastd("list_nodes", {}) or {}).get("nodes", [])
+                if full_name not in names or time.time() >= deadline:
+                    return full_name in names
+                time.sleep(0.2)
+        with ros2_context():
+            cli = ROS2CLI()
+            while True:
+                names = [f"{ns.rstrip('/')}/{n}" for n, ns in cli.get_node_names_and_namespaces()]
+                if full_name not in names or time.time() >= deadline:
+                    return full_name in names
+                time.sleep(0.3)
+    except Exception:
+        return None
 
 
 def cmd_nodes_list(args):
@@ -154,8 +219,11 @@ def cmd_nodes_kill(args):
             "hint": f"Re-run with: nodes kill {args.node} --confirm",
         })
 
-    node_name, namespace = _split_node_path(args.node)
-    full_name = args.node if args.node.startswith("/") else f"/{args.node}"
+    target = args.node.strip().rstrip("/")
+    node_name, namespace = _split_node_path(target)
+    if not node_name:
+        return output({"error": f"'{args.node}' is not a node name", "hint": "Give the node as /name or /namespace/name"})
+    full_name = target if target.startswith("/") else f"/{target}"
     timeout = getattr(args, "timeout", 10.0)
     # Most nodes are NOT lifecycle-managed, so this is a quick probe, not
     # a real wait. Previously this used the full --timeout (default 10s)
@@ -183,55 +251,37 @@ def cmd_nodes_kill(args):
     # _is_node_process). SIGTERM first, then SIGKILL for anything still
     # alive a moment later.
     if not killed:
-        matched_pids = _signal_pids(_find_node_pids(node_name, namespace), signal.SIGTERM)
-        if not matched_pids:
+        found = _find_node_pids(node_name, namespace)
+        if not found:
+            still_there = _node_in_graph(full_name)
+            if still_there is False:  # nothing to kill because it already exited: not an error
+                return output({"killed": False, "node": full_name, "node_gone": True,
+                               "message": "the node is not running (already gone from the graph)"})
             return output({
                 "killed": False,
                 "node": full_name,
+                "node_gone": False if still_there else None,
                 "error": "Could not kill node: lifecycle shutdown failed and no process "
                          "matches this node name and namespace exactly",
                 "hint": "Stop it through its session (launch kill / run kill / component kill), "
                         "or unload it from its container (component unload)",
             })
+        matched_pids = _signal_pids(found, signal.SIGTERM)
+        if not matched_pids:
+            return output({
+                "killed": False,
+                "node": full_name,
+                "matched_pids": found,
+                "error": f"Found the node's process {found} but could not signal it (permission denied?)",
+                "hint": "It probably runs as another user: stop it as that user (or with sudo), or through its launch session",
+            })
         time.sleep(0.3)
-        _signal_pids(_signal_pids(matched_pids, 0), signal.SIGKILL)
+        _signal_pids(_pids_alive(matched_pids), signal.SIGKILL)
         killed = True
         method = "kill_by_name"
 
-    # 3. Verify node is gone from graph. Prefer the daemon (near-instant
-    # per check — no rclpy.init() at all) so the polling loop's 3s budget
-    # is spent on actual polling instead of repeated RMW discovery. Only
-    # if the daemon isn't running do we fall back to rclpy — and even
-    # then, ONE persistent node is reused across the whole polling window
-    # instead of a fresh rclpy.init()/shutdown() cycle per iteration
-    # (which could singlehandedly consume the entire 3s budget on 1-2
-    # iterations, since each cycle pays full RMW discovery).
-    node_gone = False
-    deadline = time.time() + 3.0
-    try:
-        daemon_up = try_fastd("list_nodes", {}) is not None
-        if daemon_up:
-            while time.time() < deadline:
-                daemon_resp = try_fastd("list_nodes", {})
-                names = (daemon_resp or {}).get("nodes", [])
-                if full_name not in names:
-                    node_gone = True
-                    break
-                time.sleep(0.2)
-        else:
-            with ros2_context():
-                cli = ROS2CLI()
-                while time.time() < deadline:
-                    names = [
-                        f"{ns.rstrip('/')}/{n}"
-                        for n, ns in cli.get_node_names_and_namespaces()
-                    ]
-                    if full_name not in names:
-                        node_gone = True
-                        break
-                    time.sleep(0.3)
-    except Exception:
-        pass
+    # 3. Verify the node left the graph (up to 3 s).
+    node_gone = _node_in_graph(full_name, wait_gone=3.0) is False
 
     return output({
         "killed": killed,
@@ -243,7 +293,6 @@ def cmd_nodes_kill(args):
 
 if __name__ == "__main__":
     import sys
-    import os
     _mod = os.path.basename(__file__)
     _cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ros2_cli.py")
     print(

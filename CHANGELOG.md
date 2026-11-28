@@ -43,7 +43,10 @@ All notable changes to ros2-skill will be documented in this file.
 
 ### Fixed
 - `nodes kill` fell back to signalling every process whose command line contained the node name (`/camera` also matched `camera_info`). It now requires the exact node name and namespace, and reports `killed: false` when no process matches, even if the node is not visible in the graph.
-- `_is_node_process` applied the `target:` prefix check to `__ns` remaps but not to `__node`/`__name` remaps, so a name remap targeted at a different node in the same process could be picked up. Both remap kinds now check the target the same way.
+- `nodes kill` now follows rcl's remapping, which I checked against rcl itself with throwaway nodes: the first applicable `__node`/`__name`/`__ns` rule wins, a name rule's target is the name the node was created with, a namespace rule's target is its final name, and `-r` flags outside a `--ros-args ... --` section (`grep -r __node:=x`) are not remaps. A process whose executable merely starts with `python` is no longer taken for a `python3 script` launch, and an un-remapped node is recognised by its own `AMENT_PREFIX_PATH` (read from `/proc/<pid>/environ`), not the CLI's.
+- `nodes kill`: a trailing slash (`/ns/camera/`) is ignored and an empty name is rejected; a node that already exited reports `node_gone: true` instead of an error; "found the process but could not signal it" (permission) is reported separately from "no process matches".
+- `publish-until --above/--below/--equals` on a single LiDAR beam (`--field ranges.N`) is refused unless `--allow-single-beam` is given: one beam is not an obstacle stop.
+- A test keeps the "SKILL.md hard constraint N" references in the rule files pointing at a real constraint.
 - Docs: removed the `--field ranges.0 --below` "drive until an obstacle" example, which watched a single LiDAR beam; RULES-MOTION.md Rule 25 now says why there is no obstacle stop.
 - Docs: the commands reserved for the user were listed differently across files. SKILL.md hard constraint 1 now holds the full list (adds `run restart|kill`, `component kill`, `launch foxglove`, `foxglove start|stop`, `nodes kill`) and the other files point to it.
 - The fast daemon's cached odometry never expired: the pre-motion check could read a stale "stationary" message from a dead publisher. It now rejects readings older than 1 s.

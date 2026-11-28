@@ -523,6 +523,8 @@ def build_parser():
                    help="Stop when field < N (absolute threshold)")
     p.add_argument("--equals", default=None,
                    help="Stop when field == value (numeric or string)")
+    p.add_argument("--allow-single-beam", dest="allow_single_beam", action="store_true", default=False,
+                   help="Allow --above/--below/--equals on one LiDAR beam (--field ranges.N); it is not an obstacle stop")
     p.add_argument("--rotate", type=float, default=None,
                    help="Rotate by N radians (or degrees with --degrees). "
                         "SIGN DETERMINES DIRECTION: positive = CCW (left), negative = CW (right). "
