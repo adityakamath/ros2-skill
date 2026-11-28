@@ -90,10 +90,12 @@ class TestGraphSettle(unittest.TestCase):
 
     def make(self):
         try:
-            import rclpy.node  # noqa: F401
+            import rclpy.node
             from ros2_utils import _get_ROS2CLI_class
             cls = _get_ROS2CLI_class()
         except Exception:
+            self.skipTest("needs a real rclpy")
+        if not isinstance(cls, type) or not isinstance(rclpy.node.Node, type):  # a stand-in rclpy (other tests install one)
             self.skipTest("needs a real rclpy")
         return object.__new__(cls)
 
