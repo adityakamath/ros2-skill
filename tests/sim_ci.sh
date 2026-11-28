@@ -11,9 +11,21 @@ if [ -z "${CI:-}" ] && [ -z "${SIM_CI_FORCE:-}" ] && ls "$SKILL"/.profiles/*_pro
   exit 4
 fi
 
+# rmw_zenoh needs its router; start one unless something already listens on its port (the robot runs one)
+ROUTER=""
+if [ "${RMW_IMPLEMENTATION:-}" = "rmw_zenoh_cpp" ] && ! (ss -ltn 2>/dev/null | grep -q ':7447 '); then
+  setsid ros2 run rmw_zenoh_cpp rmw_zenohd >"$LOG.router" 2>&1 &
+  ROUTER=$!
+  sleep 3
+fi
+
 setsid ros2 launch lekiwi_bringup lekiwi.launch.py sim:=true >"$LOG" 2>&1 &
 LAUNCH=$!
-cleanup() { kill -INT "$LAUNCH" 2>/dev/null; sleep 5; pkill -INT -f "[r]os2 launch lekiwi_bringup" 2>/dev/null; }
+cleanup() {
+  kill -INT "$LAUNCH" 2>/dev/null; sleep 5; pkill -INT -f "[r]os2 launch lekiwi_bringup" 2>/dev/null
+  [ -n "$ROUTER" ] && kill -INT "$ROUTER" 2>/dev/null
+  return 0
+}
 trap cleanup EXIT
 
 # The graph is ready once /scan, the odometry and the velocity chain are all visible.
