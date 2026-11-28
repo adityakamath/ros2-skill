@@ -42,6 +42,7 @@ All notable changes to ros2-skill will be documented in this file.
 - Removed the mock-only mission executor, result schemas, goal compiler and telemetry modules.
 
 ### Fixed
+- A new node's first graph query returned an almost empty graph (only `/parameter_events` and `/rosout`) while discovery was still running, so `estop` could report "no velocity topic" and `topics list` looked empty (seen with DDS in CI). It now waits up to 2 s, once per node, when the graph looks that empty.
 - The fast daemon's cached odometry never expired: the pre-motion check could read a stale "stationary" message from a dead publisher. It now rejects readings older than 1 s.
 - `estop` interrupting a running command left the zero-velocity burst unsent: rclpy's own SIGINT handler had already invalidated the publisher ("publisher's context is invalid"). A background job started from a non-interactive shell also ignored SIGINT entirely.
 - A `nav2 rotate` / `nav2 go` that timed out left its goal running (the robot kept spinning); it now cancels the goal and zeroes velocity.

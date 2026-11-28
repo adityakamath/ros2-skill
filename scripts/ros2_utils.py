@@ -552,8 +552,25 @@ def _get_ROS2CLI_class():
         from rclpy.node import Node
 
         class _ROS2CLIImpl(Node):
+            _graph_settled = False
+
             def __init__(self, node_name='ros2_cli'):
                 super().__init__(node_name)
+
+            def get_topic_names_and_types(self, no_demangle=False):
+                """The graph, waiting once (up to 2 s) when only /parameter_events and /rosout are visible yet.
+
+                A brand-new node has not finished discovery (DDS in particular); asking at once returns a nearly empty
+                graph, which made `estop` report "no velocity topic" and `topics list` look empty.
+                """
+                topics = super().get_topic_names_and_types(no_demangle)
+                if not self._graph_settled:
+                    self._graph_settled = True
+                    end = time.time() + 2.0
+                    while len(topics) <= 2 and time.time() < end:
+                        time.sleep(0.1)
+                        topics = super().get_topic_names_and_types(no_demangle)
+                return topics
 
             def get_topic_names(self):
                 return self.get_topic_names_and_types()

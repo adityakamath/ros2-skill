@@ -83,3 +83,44 @@ class TestRunCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGraphSettle(unittest.TestCase):
+    """A new node's first graph query waits for discovery when it sees almost nothing (needs rclpy to build the class)."""
+
+    def make(self):
+        try:
+            import rclpy.node  # noqa: F401
+            from ros2_utils import _get_ROS2CLI_class
+            cls = _get_ROS2CLI_class()
+        except Exception:
+            self.skipTest("needs a real rclpy")
+        return object.__new__(cls)
+
+    def test_waits_until_the_graph_fills_in_then_stops_waiting(self):
+        import rclpy.node
+        node = self.make()
+        answers = iter([[("/rosout", [])], [("/rosout", [])], [("/rosout", []), ("/scan", []), ("/odom", [])]])
+        calls = []
+
+        def fake(self, no_demangle=False):
+            calls.append(1)
+            return next(answers)
+        with patch.object(rclpy.node.Node, "get_topic_names_and_types", fake):
+            self.assertEqual(len(node.get_topic_names_and_types()), 3)
+            self.assertEqual(len(calls), 3)
+
+    def test_only_the_first_query_waits(self):
+        import rclpy.node
+        node = self.make()
+        calls = []
+
+        def fake(self, no_demangle=False):
+            calls.append(1)
+            return [("/rosout", [])]
+        with patch.object(rclpy.node.Node, "get_topic_names_and_types", fake), patch("time.sleep"), \
+                patch("time.time", side_effect=[0.0, 0.0, 5.0]):
+            node.get_topic_names_and_types()
+            first = len(calls)
+            node.get_topic_names_and_types()
+        self.assertEqual(len(calls), first + 1)   # the second query is a single call, no waiting
