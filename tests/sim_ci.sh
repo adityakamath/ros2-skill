@@ -28,5 +28,9 @@ done
 if [ "$ready" != 1 ]; then echo "sim graph never came up; see $LOG" >&2; exit 2; fi
 sleep 10  # controllers need a moment after the topics appear
 
-python3 "$SKILL/scripts/ros2_cli.py" profile scan --name lekiwi >/dev/null || { echo "profile scan failed" >&2; exit 3; }
+# SIM_CI_WORKSPACE: the colcon workspace (src/ and install/) when it is not the usual ~/ros2_ws
+if ! scan_out="$(python3 "$SKILL/scripts/ros2_cli.py" profile scan --name lekiwi --packages lekiwi ${SIM_CI_WORKSPACE:+--workspace "$SIM_CI_WORKSPACE"} 2>&1)"; then
+  echo "profile scan failed:" >&2; echo "$scan_out" | tail -20 >&2; exit 3
+fi
+if grep -q '"error"' <<<"$scan_out"; then echo "profile scan reported an error:" >&2; echo "$scan_out" | tail -20 >&2; exit 3; fi
 cd "$SKILL" && ROS2_SIM_MOTION=1 python3 -m pytest tests/test_sim_smoke.py --sim -v

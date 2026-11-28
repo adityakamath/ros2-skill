@@ -72,6 +72,7 @@ jobs:
       - name: Smoke tests against the simulated robot
         env:
           MUJOCO_GL: egl
+          SIM_CI_WORKSPACE: ${{ github.workspace }}/ws
         run: |
           . /opt/ros/kilted/setup.sh
           . ws/install/setup.sh
