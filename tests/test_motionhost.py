@@ -251,7 +251,8 @@ class TestSingleBeamGuard(unittest.TestCase):
     def args(self, **kw):
         base = dict(topic="/cmd_vel", msg='{"linear":{"x":0.1,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}', monitor="/scan",
                     field=["ranges.0"], euclidean=False, delta=None, above=None, below=0.5, equals=None, rotate=None,
-                    degrees=False, msg_type=None, max_vel=None, max_ang=None, dry_run=True, allow_single_beam=False)
+                    degrees=False, msg_type=None, max_vel=None, max_ang=None, dry_run=True, allow_single_beam=False,
+                    no_obstacle_stop=True, until_obstacle=False, obstacle_stop=None, robot_radius=None)
         base.update(kw)
         return types.SimpleNamespace(**base)
 
