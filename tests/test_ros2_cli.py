@@ -3198,8 +3198,8 @@ class TestControlCommandPaths(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import control as ros2_control
-        cls.mod = ros2_control
+        from ros2skill.ros import control as control_cmds
+        cls.mod = control_cmds
 
     def _stdout(self):
         return patch("sys.stdout", new_callable=StringIO)
