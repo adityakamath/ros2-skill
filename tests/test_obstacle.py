@@ -234,7 +234,7 @@ class TestCloudAndDepth(unittest.TestCase):
         return ros2_obstacle.evaluate("depth", parsed, optical, np.array([0.09, 0.0, 0.15]), velocity, 0.25, SENSING)
 
     def test_depth_wall_close_ahead(self):
-        self.assertIsNotNone(self.check_depth(220)["obstacle"])
+        self.assertIsNotNone(self.check_depth(300)["obstacle"])   # 0.3 m is the nearest depth that is used
 
     def test_depth_wall_far_ahead(self):
         result = self.check_depth(2000)

@@ -4,6 +4,8 @@
 import contextlib
 import json
 import sys
+import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -177,6 +179,49 @@ class TestInProcessPublish(unittest.TestCase):
         self.assertTrue(result["dry_run"], result)
         self.assertTrue(result["obstacle_stop"]["would_block"])
         self.assertEqual(self.sent, [])
+
+    def stream(self, lines, *, duration=0.6, idle_timeout=0.4, delay=0.05, **extra):
+        """Run publish-stream with *lines* fed to its stdin over time; return what it printed at the end."""
+        import os
+
+        read_end, write_end = os.pipe()
+        old_stdin = sys.stdin
+        sys.stdin = os.fdopen(read_end, "r")
+
+        def feed():
+            for line in lines:
+                os.write(write_end, (json.dumps(line) + "\n").encode())
+                time.sleep(delay)
+            if extra.pop("close", True):
+                os.close(write_end)
+
+        feeder = threading.Thread(target=feed)
+        feeder.start()
+        try:
+            ros2_topic.cmd_topics_publish_stream(self.args(max_vel=0.15, max_ang=0.6, rate=40.0, duration=duration,
+                                                           idle_timeout=idle_timeout, **extra))
+        finally:
+            feeder.join()
+            sys.stdin = old_stdin
+        return self.results[-1]
+
+    def test_a_stream_carries_all_three_velocities_together_clamped_and_ends_at_zero(self):
+        result = self.stream([{"vx": 0.1, "vy": -0.05, "wz": 0.3}, {"vx": 0.9, "vy": 0.0, "wz": -2.0}] * 3, no_obstacle_stop=True)
+        self.assertEqual(result["ended_by"], "end of input", result)
+        self.assertIn((0.1, -0.05, 0.3), self.sent)                       # a blend of forward, strafe and turn goes out as one command
+        self.assertIn((0.15, 0.0, -0.6), self.sent)                       # clamped to --max-vel / --max-ang
+        self.assertEqual(self.sent[-4:], [(0.0, 0.0, 0.0)] * 4)           # and the robot is stopped when the input ends
+
+    def test_a_silent_controller_stops_the_robot_and_an_obstacle_cuts_only_the_driving(self):
+        self.stream([{"vx": 0.1, "vy": 0.0, "wz": 0.3}], duration=1.2, idle_timeout=0.15, close=False, no_obstacle_stop=True)
+        before = self.sent.index((0.1, 0.0, 0.3))
+        self.assertIn((0.0, 0.0, 0.0), self.sent[before:])                # dead-man: no new command, so zero
+        self.sent.clear()
+        self.scan = fakes.scan([(0, 0.3, 20)])                            # something close ahead
+        result = self.stream([{"vx": 0.1, "vy": 0.0, "wz": 0.3}] * 4)
+        self.assertGreater(result["blocked_ticks"], 0, result)
+        self.assertFalse([s for s in self.sent if s[0] > 0])              # no forward motion at all ...
+        self.assertIn((0.0, 0.0, 0.3), self.sent)                         # ... while turning goes on
 
 
 if __name__ == "__main__":

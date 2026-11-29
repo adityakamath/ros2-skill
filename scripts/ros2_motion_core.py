@@ -718,7 +718,7 @@ LOCK_PATH = Path(__file__).resolve().parent.parent / ".artifacts" / "motion.lock
 
 # (command, subcommand) pairs that drive the robot and must not overlap.
 MOTION_COMMANDS = frozenset({
-    ("topics", "publish-until"), ("topics", "publish-sequence"),
+    ("topics", "publish-until"), ("topics", "publish-sequence"), ("topics", "publish-stream"),
     ("nav2", "go"), ("nav2", "go-waypoints"), ("nav2", "rotate"), ("nav2", "move-timed"),
 })
 

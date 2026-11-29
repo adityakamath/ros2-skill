@@ -31,6 +31,7 @@ MIN_POINTS_SCAN, MIN_POINTS_INSIDE = 2, 5
 MIN_POINTS_DENSE, SPARSE_CLOUD = 10, 100
 MAX_CLOUD_POINTS = 20000
 DEPTH_STRIDE = 4
+DEPTH_MIN_RANGE_M = 0.30     # nearer than this a depth camera's floor and edges are noise (seen on a Gemini 2): not used
 DENSE_EVAL_PERIOD_S = 0.08
 SECTOR_HALF_DEG, SECTOR_MAX_GAP_DEG = 30.0, 15.0   # a scan covers a direction only without a wider blind patch around it
 MIN_COVER_POINTS, MIN_COVER_SIDE = 5, 2   # cloud returns near the direction of travel, and per side of it
@@ -300,7 +301,7 @@ def depth_points(msg, k):
     image = _bytes(msg.data)[: int(msg.height) * int(msg.step)].reshape(int(msg.height), int(msg.step))
     image = image[::DEPTH_STRIDE, : int(msg.width) * size]
     image = np.ascontiguousarray(image).view(dtype)[:, ::DEPTH_STRIDE].astype(np.float64) * scale
-    valid = np.isfinite(image) & (image > 0)
+    valid = np.isfinite(image) & (image >= DEPTH_MIN_RANGE_M)   # nearer is the blind zone: no view, so no coverage either
     rows, cols = np.nonzero(valid)
     z = image[rows, cols]
     u, v = cols * DEPTH_STRIDE, rows * DEPTH_STRIDE

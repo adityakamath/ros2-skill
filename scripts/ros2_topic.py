@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import sys
 import threading
 import time
 
@@ -964,6 +965,116 @@ def cmd_topics_publish_sequence(args):
             elif inactive:
                 ros2_obstacle.annotate(result, inactive)
             output(result)
+    except Exception as e:
+        output({"error": str(e)})
+    finally:
+        guard.close()
+
+
+def cmd_topics_publish_stream(args):
+    """Publish velocity commands as they arrive on stdin, at a steady rate: smooth, closed-loop control from outside.
+
+    One JSON object per line: ``{"vx": m/s, "vy": m/s, "wz": rad/s}``. The latest command is repeated every tick. It
+    carries everything a one-shot publish has: clamping to ``--max-vel`` / ``--max-ang``, the safety validator, the
+    obstacle stop (linear motion is cut, turning continues, and it resumes when the way clears), one motion command at a
+    time, and `estop`. A command older than ``--idle-timeout`` counts as zero, so a controller that dies stops the
+    robot; so does end of input, ``--duration``, or an error. Events (blocked / clear) go to stderr as JSON lines.
+    """
+    import select
+
+    if not args.topic:
+        return output({"error": "topic argument is required"})
+    if args.max_vel is None or args.max_ang is None:
+        return output({"error": "--max-vel and --max-ang are required for a stream (take them from the profile's limits)"})
+    rate = float(args.rate or 20.0)
+    period = 1.0 / rate
+    err, guard_cfg = prepare_guard(args, {"linear": {"x": float(args.max_vel), "y": 0.0, "z": 0.0}, "angular": {"z": 0.0}},
+                                   args.topic, args.msg_type or "")
+    if err:
+        return output(err)
+    try:
+        heartbeat_touch()
+    except Exception:
+        pass
+    guard = ros2_obstacle.CommandGuard(guard_cfg)
+    try:
+        with ros2_context(), guard:
+            temp_node = ROS2CLI("temp")
+            msg_type = resolve_topic_type(temp_node, args.topic, args.msg_type)
+            temp_node.destroy_node()
+            if not msg_type or not ros2_obstacle.is_twist_type(msg_type):
+                return output({"error": f"publish-stream needs a Twist or TwistStamped topic, got {msg_type}"})
+            msg_class = get_msg_type(msg_type)
+            publisher = TopicPublisher(args.topic, msg_type)
+            if publisher.pub is None:
+                return output({"error": f"Failed to create publisher for {msg_type}"})
+            stamped = msg_type.endswith("TwistStamped")
+
+            def payload(vx, vy, wz):
+                twist = {"linear": {"x": vx, "y": vy, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": wz}}
+                return {"header": {"stamp": {"sec": 0}, "frame_id": ""}, "twist": twist} if stamped else twist
+
+            def event(**fields):
+                print(json.dumps(fields), file=sys.stderr, flush=True)
+
+            command, armed, blocked, buffer = (0.0, 0.0, 0.0), None, None, ""
+            last_command_at, ticks, blocked_ticks, ended = time.time(), 0, 0, "duration"
+            deadline = time.time() + float(args.duration or 60.0)
+            last_sent = payload(0.0, 0.0, 0.0)
+            try:
+                while time.time() < deadline:
+                    tick = time.time()
+                    if select.select([sys.stdin], [], [], 0)[0]:
+                        chunk = os.read(sys.stdin.fileno(), 65536)
+                        if not chunk:
+                            ended = "end of input"
+                            break
+                        buffer += chunk.decode("utf-8", "replace")
+                        *lines, buffer = buffer.split("\n")
+                        for line in lines:
+                            try:
+                                got = json.loads(line)
+                                command = (float(got.get("vx", 0.0)), float(got.get("vy", 0.0)), float(got.get("wz", 0.0)))
+                                last_command_at = tick
+                            except (ValueError, TypeError, AttributeError):
+                                event(event="ignored", line=line[:80])
+                    if tick - last_command_at > float(args.idle_timeout):
+                        command = (0.0, 0.0, 0.0)
+                    data, _notes = _clamp_velocity(payload(*command), args.max_vel, args.max_ang)
+                    ok, action, modified, _detail = validate_publish(args.topic, data, msg_type)
+                    if not ok:
+                        data = payload(0.0, 0.0, 0.0)
+                    elif action == "cap" and isinstance(modified, dict):
+                        data = modified
+                    body = data.get("twist", data)
+                    vx, vy, wz = body["linear"]["x"], body["linear"]["y"], body["angular"]["z"]
+                    if guard.active and math.hypot(vx, vy) >= 1e-3:
+                        moved = armed is None or max(abs(vx - armed[0]), abs(vy - armed[1])) > 0.03 or abs(wz - armed[2]) > 0.15
+                        trip = guard.arm(data, threading.Event()) if (moved or blocked) else guard.poll()
+                        if trip:
+                            if not blocked:
+                                event(event="blocked", stopped_by=trip["stopped_by"], obstacle=trip["obstacle"])
+                            blocked, armed = trip, None
+                            body["linear"]["x"] = body["linear"]["y"] = 0.0   # turning goes on, driving does not
+                        else:
+                            if blocked:
+                                event(event="clear")
+                            blocked, armed = None, (vx, vy, wz)
+                    elif guard.active and armed is not None:
+                        guard.pause()
+                        armed = blocked = None
+                    blocked_ticks += 1 if blocked else 0
+                    last_sent = data
+                    publisher.pub.publish(dict_to_msg(msg_class, data))
+                    ticks += 1
+                    time.sleep(max(0.0, period - (time.time() - tick)))
+            finally:
+                _zero_burst(publisher, msg_class, last_sent)
+            result = {"success": True, "ended_by": ended, "published_count": ticks, "blocked_ticks": blocked_ticks,
+                      "rate_hz": rate}
+            output(guard.annotate(result, met=True) if guard.host is not None else result)
+    except KeyboardInterrupt:
+        output({"success": False, "cancelled": True, "error": "interrupted: velocity zeroed"})
     except Exception as e:
         output({"error": str(e)})
     finally:

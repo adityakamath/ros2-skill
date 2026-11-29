@@ -519,6 +519,17 @@ def build_parser():
     p.add_argument("--dry-run", dest="dry_run", action="store_true", default=False,
                    help="Validate topic type and payload without publishing")
     _add_obstacle_flags(p)
+    p = tsub.add_parser("publish-stream", help="Publish velocity commands read from stdin (JSON lines {vx, vy, wz}) at a steady "
+                        "rate, with limits, the obstacle stop and a dead-man timeout: smooth control from an outside loop")
+    p.add_argument("topic", nargs="?", help="Velocity topic (Twist or TwistStamped)")
+    p.add_argument("--msg-type", dest="msg_type", default=None, help="Message type (auto-detected if not provided)")
+    p.add_argument("--rate", type=float, default=20.0, help="Publish rate in Hz (default: 20)")
+    p.add_argument("--max-vel", dest="max_vel", type=float, default=None, help="Required. Clamp linear velocity to ±N m/s")
+    p.add_argument("--max-ang", dest="max_ang", type=float, default=None, help="Required. Clamp angular.z to ±N rad/s")
+    p.add_argument("--idle-timeout", dest="idle_timeout", type=float, default=0.4,
+                   help="Seconds without a new command after which the robot is commanded to stop (default 0.4)")
+    p.add_argument("--duration", type=float, default=60.0, help="Longest the stream may run, seconds (default 60)")
+    _add_obstacle_flags(p)
     p = tsub.add_parser("publish-until",
                         help="Publish until a monitor-topic condition is met")
     p.add_argument("topic", nargs="?", help="Topic name to publish to (e.g. /cmd_vel)")
@@ -2016,6 +2027,7 @@ DISPATCH = {
     ("topics", "depth-point"): ("ros2_topic", "cmd_topics_depth_point"),
     ("topics", "publish"): ("ros2_topic", "cmd_topics_publish"),
     ("topics", "publish-sequence"): ("ros2_topic", "cmd_topics_publish_sequence"),
+    ("topics", "publish-stream"): ("ros2_topic", "cmd_topics_publish_stream"),
     ("topics", "publish-until"): ("ros2_topic", "cmd_topics_publish_until"),
     ("topics", "hz"): ("ros2_topic", "cmd_topics_hz"),
     ("topics", "find"): ("ros2_topic", "cmd_topics_find"),

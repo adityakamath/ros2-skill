@@ -598,6 +598,39 @@ obstacle stop (on by default for base velocity commands with linear motion):
                         Footprint radius in metres, when the profile has none
 ```
 
+### CLI topics publish-stream
+
+```
+usage: ros2_cli.py topics publish-stream [-h] [--msg-type MSG_TYPE] [--rate RATE]
+                                         [--max-vel MAX_VEL] [--max-ang MAX_ANG]
+                                         [--idle-timeout IDLE_TIMEOUT] [--duration DURATION]
+                                         [--obstacle-stop CLEARANCE] [--no-obstacle-stop]
+                                         [--robot-radius ROBOT_RADIUS]
+                                         [topic]
+
+positional arguments:
+  topic                 Velocity topic (Twist or TwistStamped)
+
+options:
+  -h, --help            show this help message and exit
+  --msg-type MSG_TYPE   Message type (auto-detected if not provided)
+  --rate RATE           Publish rate in Hz (default: 20)
+  --max-vel MAX_VEL     Required. Clamp linear velocity to ±N m/s
+  --max-ang MAX_ANG     Required. Clamp angular.z to ±N rad/s
+  --idle-timeout IDLE_TIMEOUT
+                        Seconds without a new command after which the robot is commanded to stop
+                        (default 0.4)
+  --duration DURATION   Longest the stream may run, seconds (default 60)
+
+obstacle stop (on by default for base velocity commands with linear motion):
+  --obstacle-stop CLEARANCE
+                        Free distance in metres to keep from an obstacle (default 0.15); also
+                        refuses to run if the move cannot be guarded
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --robot-radius ROBOT_RADIUS
+                        Footprint radius in metres, when the profile has none
+```
+
 ### CLI topics publish-until
 
 ```

@@ -97,6 +97,29 @@ python3 scripts/ros2_cli.py estop                             # also halts a mov
 
 ---
 
+### Following an object smoothly (visual servoing on a holonomic base)
+
+Stream velocity into `publish-stream` from a detection loop. The CLI keeps the limits, the obstacle stop and `estop`; the loop only decides `vx`, `vy`, `wz`. Core of the loop that kept a purple box centred at 0.25 m while it was moved by hand (LeKiwi, Gemini 2 colour + depth):
+
+```python
+stream = subprocess.Popen(["python3", CLI, "topics", "publish-stream", "/cmd_vel_teleop", "--max-vel", "0.15", "--max-ang", "0.6",
+                           "--rate", "20", "--idle-timeout", "0.4", "--duration", "60"], stdin=subprocess.PIPE, text=True, bufsize=1)
+KW, KY, KD, KX, TARGET = 0.7, 0.55, 0.12, 0.8, 0.25
+while True:                                   # once per camera frame
+    blob = largest_blob(hsv_mask(image, lo=(105, 50, 70), hi=(150, 255, 255)))     # centroid (u, v), bottom row
+    err = lowpass(atan((u - cx) / fx))                                              # + = target to the right
+    dist = depth_at(u, v) if depth_ok else CAM_HEIGHT * fy / (bottom_row - cy)      # floor geometry when depth is missing (< 0.3 m)
+    wz = clip(-(KW * err + KD * d_err), -0.6, 0.6)                                  # turn ...
+    vy = clip(-KY * dist * tan(err), -0.12, 0.12)                                   # ... and strafe, together
+    vx = clip(KX * (dist - TARGET), 0, 0.12) * max(0.35, 1 - abs(degrees(err)) / 35)
+    vx, vy, wz = slew(vx, ...), slew(vy, ...), slew(wz, ...)                        # limit the change per update
+    stream.stdin.write(json.dumps({"vx": vx, "vy": vy, "wz": wz}) + "\n")
+```
+
+Decay the command to zero when the target leaves the view; close `stdin` to end (the robot is zeroed). Details and numbers: RULES-MOTION.md Rule 26.
+
+---
+
 ## 1. Graph Exploration — Topics, Nodes, Services, Actions
 
 **Path B (no profile) workflow — run these to map an unknown live system. In Path A (profile loaded), these commands are diagnostic-only; do NOT run them to resolve names the profile already provides (Rule 14).**
