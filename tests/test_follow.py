@@ -126,6 +126,10 @@ class TestFollower(unittest.TestCase):
             out = f.lost(2.0 + i * 0.05)
         self.assertEqual(out, (0.0, 0.0, 0.0))
 
+    def test_the_profile_drive_types_that_can_strafe(self):
+        for kind, strafes in (('holonomic_omni', True), ('holonomic_mecanum', True), ('differential', False), ('ackermann', False), (None, False)):
+            self.assertEqual(follow.is_holonomic(kind), strafes, kind)
+
     def test_keep_centered_never_drives_forward(self):
         f = follow.Follower(500.0, 500.0, 320.0, 180.0, target_m=None)
         self.assertEqual(f.update(follow.Detection(450, 200, 300, 60), 0.0)[0], 0.0)

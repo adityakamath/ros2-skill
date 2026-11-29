@@ -12,7 +12,7 @@ The agent reads `SKILL.md` (short) and loads `references/` on demand. Static fac
 
 ## Install
 
-Needs python3, `rclpy`, a sourced ROS 2 environment (Kilted or Jazzy), and `tmux` for `launch`/`run`. Optional: `opencv-python` + `numpy` (`topics capture-image`), `requests` (`discord_tools.py`).
+Needs python3, `rclpy`, a sourced ROS 2 environment (Kilted or Jazzy), and `tmux` for `launch`/`run`. Optional: `opencv-python` + `numpy` (`topics capture-image`, `follow`), `requests` (`discord_tools.py`).
 
 ```bash
 git clone https://github.com/adityakamath/ros2-skill ~/.claude/skills/ros2-skill
@@ -24,11 +24,15 @@ Then ask Claude, e.g. "what topics are there?", "drive forward 1 m", "look aroun
 
 ## Speed
 
-`plan "<goal>" --run` compiles and runs a plain goal in one call. The fast daemon (`daemon-fast`, started automatically on the first command that benefits, 30-minute idle exit, `ROS2_SKILL_NO_FASTD=1` to disable) keeps the sensors and the velocity publisher warm: `snapshot` and `look` answer in about 0.3 s, and a closed-loop move starts about 0.15 s after the command. Halting a daemon-hosted move works from Ctrl-C, `kill`, `estop`, or a lost daemon (the controller's `cmd_vel_timeout` ends it); see `references/RULES-MOTION.md`.
+`plan "<goal>" --run` compiles and runs a plain goal in one call. The fast daemon (`daemon-fast`, started automatically on the first command that benefits, 120-minute idle exit, `ROS2_SKILL_NO_FASTD=1` to disable) keeps the sensors and the velocity publisher warm: `snapshot` and `look` answer in about 0.3 s, and a closed-loop move starts about 0.15 s after the command. Halting a daemon-hosted move works from Ctrl-C, `kill`, `estop`, or a lost daemon (the controller's `cmd_vel_timeout` ends it); see `references/RULES-MOTION.md`.
 
 ## Obstacle stop
 
 Every base command with a linear velocity checks the whole path it is about to sweep in every LaserScan, point cloud and depth image the profile lists, and watches a running Nav2 collision monitor. It does not start towards an obstacle, stops short of one, and stops when a sensor watching the way is lost (dropped frames get a short grace while another still watches). If the profile knows no range sensor, the move is refused (`--no-obstacle-stop` per command, or `profile set-obstacle --no-sensors` for a robot without any). A single velocity message is zeroed after 0.5 s. "Drive forward until obstacle" is one call. It needs `numpy` (installed with ROS 2). It is not a safety-rated function: it cannot see what no sensor sees, and does not cover turning on the spot or Nav2 goals. See `references/RULES-MOTION.md` Rule 25.
+
+## Following a target
+
+`follow` keeps a visual target centred and at a distance, with forward, strafe and turn blended into one smooth velocity (`topics publish-stream`, so the limits, obstacle stop and `estop` apply). Targets: `--color`, `--shape`, `--marker aruco|apriltag`, `--template IMAGE`, or your own `--detector FILE.py:FUNC`; `plan "follow the purple box"` works too. See `references/EXAMPLES.md` and Rule 26 in `references/RULES-MOTION.md`.
 
 ## Layout
 

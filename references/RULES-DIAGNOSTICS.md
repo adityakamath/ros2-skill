@@ -21,7 +21,7 @@ On any error (wrong subcommand, bad flag, type mismatch, timeout, odd output): i
 
 ### Session errors (tmux)
 
-Launch, run and component sessions are the user's to start and stop (SKILL.md hard constraint 1). Diagnose from the JSON, then give the user the exact recovery command:
+Launch, run and component sessions stay up across prompts; restart one only when it has failed or the user asks (SKILL.md hard constraint 1). Diagnose from the JSON, then give the user the exact recovery command:
 
 | Condition | What to tell the user |
 |---|---|

@@ -621,7 +621,7 @@ python3 scripts/ros2_cli.py topics battery --topic <BATTERY_TOPIC>
 
 ## 13. Launch Management
 
-> Under Claude, the user starts, restarts and kills processes: the agent gives them the command (SKILL.md hard constraint 1). `list` is read-only.
+> Under Claude, the stack is started when the user asks or when it is down and needed, then left running; it is killed or restarted only when the user asks or it has failed (SKILL.md hard constraint 1). `list` is read-only.
 
 ```bash
 # List running launch sessions
@@ -653,7 +653,7 @@ python3 scripts/ros2_cli.py launch foxglove 9000
 
 ## 14. Run Management
 
-> Under Claude, the user starts, restarts and kills processes: the agent gives them the command (SKILL.md hard constraint 1). `list` is read-only.
+> Under Claude, the stack is started when the user asks or when it is down and needed, then left running; it is killed or restarted only when the user asks or it has failed (SKILL.md hard constraint 1). `list` is read-only.
 
 ```bash
 # List running run sessions
@@ -717,7 +717,7 @@ component load /my_container demo_nodes_cpp demo_nodes_cpp::Talker --node-name m
 component unload /my_container 1
 ```
 
-**Standalone** (start container + load in one command). The user runs these two commands (SKILL.md hard constraint 1):
+**Standalone** (start container + load in one command). Run these two commands only when the user asks (SKILL.md hard constraint 1):
 ```bash
 python3 scripts/ros2_cli.py component standalone demo_nodes_cpp demo_nodes_cpp::Talker
 # → starts /standalone_talker container in tmux, loads Talker, returns session + unique_id

@@ -769,6 +769,11 @@ def _profile_facts():
     return summary, binding, depth
 
 
+def is_holonomic(drive_type):
+    """Profile ``drive_type`` of a base that can strafe (``holonomic_omni``, ``holonomic_mecanum``, ...)."""
+    return any(k in str(drive_type or "").lower() for k in ("holonomic", "omni", "mecanum"))
+
+
 def cmd_follow(args):
     from ros2_utils import output
     """Follow the target until --duration, Ctrl-C, or the stream ends; the final JSON says why it ended."""
@@ -782,7 +787,7 @@ def cmd_follow(args):
     max_ang = args.max_ang or binding.get("angular_z")
     if not topic or not max_vel or not max_ang:
         return output({"error": "no velocity topic or speed limits in the profile: pass --topic, --max-vel and --max-ang"})
-    holonomic = args.drive == "holonomic" or (args.drive == "auto" and str(summary.get("drive_type") or "").lower() in ("omni", "mecanum", "holonomic", "omnidirectional", "omni_wheel"))
+    holonomic = args.drive == "holonomic" or (args.drive == "auto" and is_holonomic(summary.get("drive_type")))
     max_vel = min(float(max_vel), args.speed)
 
     import numpy as np
