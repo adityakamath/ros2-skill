@@ -359,9 +359,9 @@ def build_parser():
         p.add_argument("--trace", action="store_true", default=False,
                        help="Include what the controller saw and commanded every quarter second (bearing, turn rate, target width) in the result")
         p.add_argument("--no-search", dest="no_search", action="store_true", default=False,
-                       help="Do not turn to look for the target when it is not in view (default: turn towards where it was last seen, until it is found)")
-        p.add_argument("--search-turns", dest="search_turns", type=float, default=None,
-                       help="Give up searching after this many full turns (default: keep turning until the target is found or --duration ends)")
+                       help="Do not turn to look for the target when it is not in view (default: turn towards where it was last seen, up to one full turn, then stop)")
+        p.add_argument("--search-turns", dest="search_turns", type=float, default=1.0,
+                       help="Give up and stop after searching this many full turns (default 1)")
         p.add_argument("--search-speed", dest="search_speed", type=float, default=0.4, help="Turning speed while searching, rad/s (default 0.4)")
         p.add_argument("--no-obstacle-stop", dest="no_obstacle_stop", action="store_true", default=False, help="Drive without obstacle detection. Only when the user asks for that")
 

@@ -160,10 +160,9 @@ options:
   --trace               Include what the controller saw and commanded every quarter second
                         (bearing, turn rate, target width) in the result
   --no-search           Do not turn to look for the target when it is not in view (default: turn
-                        towards where it was last seen, until it is found)
+                        towards where it was last seen, up to one full turn, then stop)
   --search-turns SEARCH_TURNS
-                        Give up searching after this many full turns (default: keep turning until
-                        the target is found or --duration ends)
+                        Give up and stop after searching this many full turns (default 1)
   --search-speed SEARCH_SPEED
                         Turning speed while searching, rad/s (default 0.4)
   --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
@@ -218,10 +217,9 @@ options:
   --trace               Include what the controller saw and commanded every quarter second
                         (bearing, turn rate, target width) in the result
   --no-search           Do not turn to look for the target when it is not in view (default: turn
-                        towards where it was last seen, until it is found)
+                        towards where it was last seen, up to one full turn, then stop)
   --search-turns SEARCH_TURNS
-                        Give up searching after this many full turns (default: keep turning until
-                        the target is found or --duration ends)
+                        Give up and stop after searching this many full turns (default 1)
   --search-speed SEARCH_SPEED
                         Turning speed while searching, rad/s (default 0.4)
   --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that

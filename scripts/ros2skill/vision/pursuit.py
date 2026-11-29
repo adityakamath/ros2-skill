@@ -207,7 +207,7 @@ def build_follower(params, k):
                     holonomic=bool(params["holonomic"]) and not track, camera_height_m=params.get("camera_height"),
                     object_width_m=params.get("size"), max_vx=max_vel * 0.8, max_vy=max_vel * 0.8,
                     max_wz=float(params["max_ang"]), search=not params.get("no_search"),
-                    search_speed=params.get("search_speed", 0.4), search_turns=params.get("search_turns"), allow_reverse=bool(params.get("reverse", True)))
+                    search_speed=params.get("search_speed", 0.4), search_turns=params.get("search_turns", 1.0), allow_reverse=bool(params.get("reverse", True)))
 
 
 def final_result(params, run, follower, stream_stats, extra=None):

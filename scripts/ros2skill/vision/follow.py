@@ -243,7 +243,7 @@ class Follower:
     SEARCH_TURN_RAD = 2 * math.pi + 0.35   # one full turn and a little more: the unit of `search_turns`
 
     def __init__(self, fx, fy, cx, cy, target_m=None, holonomic=True, camera_height_m=None, object_width_m=None,
-                 max_vx=0.12, max_vy=0.12, max_wz=0.6, search=True, search_speed=0.4, allow_reverse=True, search_turns=None):
+                 max_vx=0.12, max_vy=0.12, max_wz=0.6, search=True, search_speed=0.4, allow_reverse=True, search_turns=1.0):
         self.fx, self.fy, self.cx, self.cy = fx, fy, cx, cy
         self.target_m, self.holonomic = target_m, holonomic
         self.camera_height_m, self.object_width_m = camera_height_m, object_width_m
@@ -251,7 +251,7 @@ class Follower:
         self.vx = self.vy = self.wz = 0.0
         self.search, self.search_speed = search, min(search_speed, max_wz)
         self.allow_reverse = allow_reverse   # back away when closer than the target distance
-        self.max_search_rad = None if search_turns is None else search_turns * self.SEARCH_TURN_RAD   # None: search until found
+        self.max_search_rad = None if search_turns is None else search_turns * self.SEARCH_TURN_RAD   # full turns before giving up; None: no limit
         self.search_turned = 0.0      # radians turned while searching since the target was last seen
         self.search_direction = 1.0   # + = counter-clockwise (left); towards where the target was last seen
         self.exhausted = False        # a full turn without finding it
@@ -304,7 +304,7 @@ class Follower:
         """Velocity after a frame without the target.
 
         Gone for half a second: ease to a stop. Gone for ``SEARCH_AFTER_S``: turn on the spot towards where it was last
-        seen (left when it was never seen), until it is found again or, if ``search_turns`` is set, that many full turns, then stop and set ``exhausted``.
+        seen (left when it was never seen), until it is found again or ``search_turns`` full turns (default 1) have been made, then stop and set ``exhausted``.
         """
         if self._lost_at is None:
             self._lost_at = self.last_seen if self.last_seen is not None else now
@@ -379,7 +379,7 @@ def prepare_params(args, track):
         holonomic=drive == "holonomic" or (drive == "auto" and is_holonomic(summary.get("drive_type"))),
         distance=getattr(args, "distance", 0.5), until_reached=getattr(args, "until_reached", False),
         reverse=not getattr(args, "no_reverse", False), duration=float(args.duration), no_search=bool(args.no_search),
-        search_speed=args.search_speed, search_turns=getattr(args, "search_turns", None), tolerance=getattr(args, "tolerance", 3.0), hold=getattr(args, "hold", False),
+        search_speed=args.search_speed, search_turns=getattr(args, "search_turns", 1.0), tolerance=getattr(args, "tolerance", 3.0), hold=getattr(args, "hold", False),
         trace=getattr(args, "trace", False),
         depth_topic=None if track or getattr(args, "no_depth", False) else (getattr(args, "depth_topic", None) or (depth_source or {}).get("topic")))
     if not params["image_topic"]:

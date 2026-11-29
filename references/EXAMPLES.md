@@ -114,7 +114,7 @@ CLI plan "find the purple box and track it until I tell you to stop" --run   # t
 CLI plan "find the purple box and follow it at 0.3 m until I tell you to stop" --run    # same, from a plain goal
 ```
 
-`follow` blends forward, strafe and turn into one smooth command (damped, slew-limited), drives it through `publish-stream` (limits, obstacle stop, `estop`), turns on the spot towards where the target left the view to find it again (until it is found, or `--search-turns N` full turns at most, then stops with `ended_by: "target not found"`), and ends after `--duration`, and reports `target_seen_frames`, `final_bearing_deg` and `final_distance_m`. Distance comes from depth, else `--size`, else the floor line under the target (`--camera-height`). For any other control law, feed `publish-stream` yourself (RULES-MOTION Rule 26).
+`follow` blends forward, strafe and turn into one smooth command (damped, slew-limited), drives it through `publish-stream` (limits, obstacle stop, `estop`), turns on the spot towards where the target left the view to find it again (one full turn by default, or `--search-turns N`, then stops with `ended_by: "target not found"`), and ends after `--duration`, and reports `target_seen_frames`, `final_bearing_deg` and `final_distance_m`. Distance comes from depth, else `--size`, else the floor line under the target (`--camera-height`). For any other control law, feed `publish-stream` yourself (RULES-MOTION Rule 26).
 
 ---
 

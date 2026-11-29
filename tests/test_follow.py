@@ -215,8 +215,8 @@ class TestFollower(unittest.TestCase):
         f.update(follow.Detection(320, 200, 245, 60), 20.0)
         self.assertEqual((f.search_turned, f.exhausted), (0.0, False))
 
-    def test_it_keeps_searching_until_the_target_is_found(self):
-        f = self.follower()
+    def test_a_search_with_no_limit_keeps_turning_until_the_target_is_found(self):
+        f = self.follower(search_turns=None)
         out = self.lose(f, 120.0)                     # many turns
         self.assertFalse(f.exhausted)
         self.assertGreater(abs(out[2]), 0.3)
@@ -230,8 +230,8 @@ class TestFollower(unittest.TestCase):
         f.update(follow.Detection(320, 200, 300, 60), 20.0, depth_m=0.4)
         self.assertAlmostEqual(f.distance, 0.4, places=3)
 
-    def test_a_search_limit_gives_up_and_stops_after_that_many_turns(self):
-        f = self.follower(search_turns=1)
+    def test_one_full_turn_without_the_target_is_the_default_limit_then_it_stops(self):
+        f = self.follower()
         out = self.lose(f, 40.0)
         self.assertTrue(f.exhausted)
         self.assertAlmostEqual(out[2], 0.0, places=1)
