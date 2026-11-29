@@ -737,11 +737,11 @@ class TestFastDaemonIntrospection(unittest.TestCase):
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         import ros2_cli
         from ros2skill.ros import topic as topic_cmds
-        from ros2skill.ros import service as ros2_service
+        from ros2skill.ros import service as service_cmds
         from ros2skill.ros import action as action_cmds
         cls.ros2_cli = ros2_cli
         cls.ros2_topic = topic_cmds
-        cls.ros2_service = ros2_service
+        cls.ros2_service = service_cmds
         cls.ros2_action = action_cmds
 
     def test_topic_and_service_fast_paths(self):
@@ -857,7 +857,7 @@ class TestGlobalOverrides(unittest.TestCase):
         with patch("ros2skill.ros.service.rclpy"), \
              patch("ros2skill.ros.service.output"), \
              patch("ros2skill.ros.service.ROS2CLI") as mock_node_cls:
-            from ros2skill.ros import service as ros2_service
+            from ros2skill.ros import service as service_cmds
             mock_client = MagicMock()
             mock_client.wait_for_service.side_effect = [False, False, True]
             mock_node_cls.return_value.create_client.return_value = mock_client
@@ -868,7 +868,7 @@ class TestGlobalOverrides(unittest.TestCase):
                                        extra_request=None, request="{}", timeout=1.0,
                                        retries=3, global_timeout=None)
             with patch("ros2skill.ros.service.get_srv_type"), patch("ros2skill.ros.service.time"):
-                ros2_service.cmd_services_call(svc_args)
+                service_cmds.cmd_services_call(svc_args)
             self.assertEqual(mock_client.wait_for_service.call_count, 3)
 
 
