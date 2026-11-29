@@ -5537,12 +5537,12 @@ class TestProfileContext(unittest.TestCase):
 
 
 class TestSystem(unittest.TestCase):
-    """Unit tests for ros2_system: cmd_system_battery/shutdown/reboot."""
+    """Unit tests for system_cmds: cmd_system_battery/shutdown/reboot."""
 
     @classmethod
     def setUpClass(cls):
-        from ros2skill.core import system as ros2_system
-        cls.mod = ros2_system
+        from ros2skill.core import system as system_cmds
+        cls.mod = system_cmds
 
     # ---- helpers -----------------------------------------------------------
 
