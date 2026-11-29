@@ -41,7 +41,8 @@ ros2_topic, IMPORT_ERROR = _import_topic()
 
 
 def speed(msg):
-    return (msg["linear"]["x"], msg["linear"]["y"], msg["angular"]["z"])
+    lin, ang = msg.get("linear", {}), msg.get("angular", {})
+    return (lin.get("x", 0.0), lin.get("y", 0.0), ang.get("z", 0.0))
 
 
 @unittest.skipIf(fakes.np is None or ros2_topic is None, f"needs numpy and an importable ros2_topic: {IMPORT_ERROR}")
@@ -152,6 +153,30 @@ class TestInProcessPublish(unittest.TestCase):
         self.assertFalse(result["success"])
         self.assertFalse([s for s in self.sent if s[0] < 0])
         self.assertEqual(self.sent[-1], (0.0, 0.0, 0.0))
+
+    def test_a_step_without_velocity_after_a_trip_still_withdraws_the_previous_command(self):
+        # the trip becomes visible between the steps: the next payload ({}) carries no velocity, the last one did
+        trips = types.SimpleNamespace(on=False)
+
+        def tripped(_self):
+            return {"stopped_by": "obstacle", "obstacle": {}} if len(self.sent) >= 2 and trips.on else None
+
+        trips.on = True
+        with patch.object(ros2_obstacle.CommandGuard, "tripped", property(tripped)):
+            result = self.sequence([fakes.twist(0.2), {}], [0.12, 0.1])
+        self.assertEqual(result["stopped_at_index"], 1, result)
+        self.assertEqual(self.sent[-3:], [(0.0, 0.0, 0.0)] * 3)
+
+    def test_a_sequence_that_never_drives_publishes_no_stop(self):
+        result = self.sequence([fakes.twist(), {}], [0.05, 0.05])
+        self.assertTrue(result["success"], result)
+
+    def test_a_dry_run_shows_the_obstacle_stop_instead_of_refusing(self):
+        with patch("ros2_profile_context.guard_inputs", lambda: ({}, {})):
+            result = self.publish(fakes.twist(0.2), dry_run=True)
+        self.assertTrue(result["dry_run"], result)
+        self.assertTrue(result["obstacle_stop"]["would_block"])
+        self.assertEqual(self.sent, [])
 
 
 if __name__ == "__main__":

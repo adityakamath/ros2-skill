@@ -289,6 +289,21 @@ def slow_move(distance_m, commanded_mps, duration_s, ramp_s=3.0):
             "hint": "finished but slowly: a limiter (collision monitor) probably cut the speed; `snapshot --only scan` shows what is close"}
 
 
+def odom_topic_of(summary):
+    """The odometry topic a profile names: a fusion input called ``odom<N>`` (robot_localization's naming), else one
+    whose name says odom, else ``odom_frame_ids.odom_topic``. Never an ``imu0`` / ``pose0`` / ``twist0`` input."""
+    summary = summary or {}
+    fused = (summary.get("localization_config") or {}).get("fused_sources") or {}
+    named = sorted((k, v) for k, v in fused.items() if re.fullmatch(r"odom\d*", str(k)) and v)
+    if named:
+        return named[0][1]
+    guess = next((v for v in fused.values() if v and "odom" in str(v).lower()), None)
+    if guess:
+        return guess
+    topic = (summary.get("odom_frame_ids") or {}).get("odom_topic")
+    return "/" + str(topic).lstrip("/") if topic else None
+
+
 def _number(args, name):
     value = getattr(args, name, None)
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
@@ -323,9 +338,12 @@ def prepare_guard(args, msg_data, topic, msg_type=""):
     except Exception as exc:  # never drive on as if there were nothing to look at
         if disabled and not until:
             return None, {"active": False, "reason": "disabled with --no-obstacle-stop"}
-        return {"error": f"obstacle stop could not be set up: {type(exc).__name__}: {exc}", "blocked": True,
-                "obstacle_stop_blocked": True}, None
+        guard = {"error": f"obstacle stop could not be set up: {type(exc).__name__}: {exc}", "blocked": True,
+                 "obstacle_stop_blocked": True}
     if "error" in guard:
+        if getattr(args, "dry_run", False) is True:   # a dry run drives nothing: say what a real run would meet
+            return None, {"active": False, "would_block": True, "reason": guard["error"],
+                          **({"hint": guard["hint"]} if guard.get("hint") else {})}
         return guard, None
     return None, guard
 

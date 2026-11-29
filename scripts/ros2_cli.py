@@ -1518,8 +1518,11 @@ def build_parser():
     p.add_argument("--transport", default=None, metavar="TRANSPORT",
                    help="Persist the active transport profile (e.g. dds, zenoh, rosbridge)")
 
-    psub.add_parser("context",
-                    help="The whole robot stack in one compact answer; creates or updates the profile if needed")
+    pc = psub.add_parser("context",
+                         help="The whole robot stack in one compact answer; creates or updates the profile if needed")
+    pc.add_argument("--wait", action="store_true", default=False,
+                    help="Wait for a scan that is needed (minutes on a big workspace) instead of answering at once "
+                         "from the existing profile while it runs in the background")
     p = psub.add_parser("set-obstacle", help="Store what the obstacle stop needs and the scan cannot know")
     p.add_argument("--radius", type=float, default=None, help="Metres from the base centre to the robot's furthest part")
     p.add_argument("--max-height", dest="max_height", type=float, default=None,

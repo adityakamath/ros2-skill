@@ -16,7 +16,7 @@ MSG_TYPES = {SCAN: "sensor_msgs/msg/LaserScan", CLOUD: "sensor_msgs/msg/PointClo
 # Topic name tokens that mark map-like, visualisation or re-encoded data rather than a sensor.
 _NOT_SENSOR = frozenset({"costmap", "map", "voxel", "voxels", "particle", "particles", "marker", "markers", "octomap",
                          "rtabmap", "global", "plan", "compressed", "compresseddepth", "debug", "mask", "goal",
-                         "trajectory", "cost", "matched", "accumulated"})
+                         "trajectory", "cost", "matched", "accumulated", "visualization", "visualisation", "viz", "slam"})
 _NOT_SENSOR_NAMES = frozenset({"cloud_registered", "cloud_registered_body"})   # odometry output, not a sensor view
 _STEREO_DEPTH = re.compile(r"(^|/)stereo/image(_raw|_rect_raw|_rect)?$")   # e.g. depthai: /oak/stereo/image_raw
 _CLOUD_NAMES = ("points", "pointcloud", "point_cloud", "cloud", "pointcloud2")
@@ -39,6 +39,12 @@ def looks_like_sensor(topic):
         return False
     tokens = {t for s in segments for t in s.lower().split("_")}
     return not (tokens & _NOT_SENSOR)
+
+
+def drop_derived(sources):
+    """*sources* without entries found live that are not a sensor's own view (a profile saved before the rule existed
+    can hold ``/slam_toolbox/scan_visualization``). Entries from the workspace or from a person are kept."""
+    return [s for s in sources or [] if not (s.get("from") == "live" and not looks_like_sensor(s["topic"]))]
 
 
 def _is_depth_image(topic):

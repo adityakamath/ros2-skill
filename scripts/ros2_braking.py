@@ -63,8 +63,8 @@ def cmd_braking(args):
     from ros2_profile import load_profile_summary
     from ros2_utils import ros2_context
     summary = load_profile_summary(readonly=True)
-    fused = ((summary or {}).get("localization_config") or {}).get("fused_sources") or {}
-    odom = next(iter(fused.values()), None)
+    from ros2_motion_core import odom_topic_of
+    odom = odom_topic_of(summary)
     if not summary or not odom:
         return output({"error": "braking measure needs a profile with a base velocity topic and fused odometry"})
     if not 0.1 <= args.distance <= 1.0 or not 0.05 <= args.speed <= 0.5:

@@ -1734,8 +1734,8 @@ def _profile_odom_topic() -> Optional[str]:
     """Odometry topic from the loaded profile (first fused source), or None."""
     try:
         from ros2_profile import load_profile_summary
-        fused = (load_profile_summary(readonly=True) or {}).get("localization_config", {}).get("fused_sources") or {}
-        return next(iter(fused.values()), None)
+        from ros2_motion_core import odom_topic_of
+        return odom_topic_of(load_profile_summary(readonly=True))
     except Exception:
         return None
 

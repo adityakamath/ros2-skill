@@ -42,10 +42,22 @@ LOSS_GRACE_S, LOSS_GRACE_MAX_S = 1.0, 2.0   # a lost sensor, while another still
 ONE_SHOT_S = 0.5             # how long a single velocity message is watched before it is zeroed
 DEFAULT_PERIOD_S = 0.1       # assumed sensor period until two messages have been seen
 MONITOR_RATIO, MONITOR_HOLD_S = 0.5, 0.5
+MAX_ACQUISITION_AGE_S = 1.0  # a view older than this when it arrives (stamp vs clock) is a delayed one, not a current one
+MAX_CLOCK_DOMAIN_GAP_S = 3600.0   # a stamp further off than this is in another clock domain (sim time): no judgement
+INVALID_SOURCE = "invalid source"   # polygon name nav2_collision_monitor reports when a source times out
 HEAVY_BYTES, HEAVY_IDLE_S = 1_500_000, 60.0   # large clouds are unsubscribed in the daemon after this long unused
 _ACTION_STOP = 1             # nav2_msgs/msg/CollisionMonitorState.STOP
 
 TWIST_TYPES = {f"geometry_msgs{q}{t}" for q in ("/msg/", "/") for t in ("Twist", "TwistStamped")}
+
+
+def is_twist_type(msg_type):
+    """True for every spelling ``get_msg_type`` accepts of Twist / TwistStamped (``geometry_msgs/msg/Twist``,
+    ``geometry_msgs.msg.Twist``, ``geometry_msgs/Twist``, a trailing ``:`` or whitespace)."""
+    text = str(msg_type or "").strip().replace(".", "/")
+    parts = [p for p in text.split("/") if p]
+    return len(parts) >= 2 and parts[0] == "geometry_msgs" and parts[-1] in ("Twist", "TwistStamped") \
+        and (len(parts) == 2 or parts[1] == "msg")
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +118,7 @@ def resolve(summary, msg_data, topic, msg_type="", overrides=None, clearance=Non
             return block("--until-obstacle cannot be combined with --no-obstacle-stop")
         return {"active": False, "reason": "disabled with --no-obstacle-stop"}
     velocity = twist_of(msg_data)
-    if velocity is None or (msg_type and msg_type not in TWIST_TYPES):
+    if velocity is None or (msg_type and not is_twist_type(msg_type)):
         return skip("not a velocity command")
     if not is_base_topic(topic, summary):
         return skip(f"{topic} is not a base velocity topic in the profile")
@@ -115,7 +127,8 @@ def resolve(summary, msg_data, topic, msg_type="", overrides=None, clearance=Non
     sensing = dict((summary or {}).get("obstacle_sensing") or {})
     overrides = overrides or {}
     ignored = set(overrides.get("ignore_sources") or [])
-    listed = list(sensing.get("sources") or [])
+    import ros2_range_sources
+    listed = ros2_range_sources.drop_derived(sensing.get("sources"))
     known = {s.get("topic") for s in listed}
     listed += [s for s in overrides.get("add_sources") or [] if s.get("topic") not in known]
     sources = [s for s in listed if s.get("topic") not in ignored]
@@ -231,6 +244,15 @@ def _bytes(data):
     return np.asarray(data, dtype=np.uint8) if isinstance(data, list) else np.frombuffer(data, dtype=np.uint8)
 
 
+def _cloud_stride(total, width):
+    """Thinning step for an (organized) cloud: about ``MAX_CLOUD_POINTS`` kept, and never a divisor of the row width
+    (else every row keeps the same columns and a narrow obstacle between them is never seen)."""
+    stride = max(1, -(-total // MAX_CLOUD_POINTS))
+    while stride > 1 and math.gcd(stride, max(width, 1)) != 1:
+        stride += 1
+    return stride
+
+
 def cloud_points(msg):
     """The finite x, y, z of a PointCloud2 as ``(N,3)``, thinned to about ``MAX_CLOUD_POINTS``. Also the total count."""
     import numpy as np
@@ -248,7 +270,7 @@ def cloud_points(msg):
     row = int(msg.row_step) or width * step
     data = _bytes(msg.data)
     data = data[: height * row].reshape(height, row)[:, : width * step].reshape(total, step)
-    stride = max(1, total // MAX_CLOUD_POINTS)
+    stride = _cloud_stride(total, width)
     data = data[::stride]
     order = ">" if msg.is_bigendian else "<"
     columns = []
@@ -370,7 +392,11 @@ def evaluate(kind, parsed, rotation, translation, velocity, trigger, sensing):
             covers = bool(offsets.size >= MIN_COVER_POINTS and (offsets <= 0).sum() >= MIN_COVER_SIDE
                           and (offsets >= 0).sum() >= MIN_COVER_SIDE)
         else:
-            covers = _depth_covered(view, rotation, travel)
+            column, row, valid = view
+            usable = valid.copy()   # a pixel that sees the robot's own cover says nothing about the path
+            rows, cols = np.nonzero(valid)
+            usable[rows[~outside], cols[~outside]] = False
+            covers = _depth_covered((column, row, usable), rotation, travel)
         points = points[(height >= MIN_HEIGHT_M) & (height <= sensing["max_height"]) & outside]
     distance, inside = travel_distance(points[:, :2], vx, vy, wz, radius)
     finite = np.isfinite(distance)
@@ -404,6 +430,18 @@ def evaluate(kind, parsed, rotation, translation, velocity, trigger, sensing):
 # ROS side
 # ---------------------------------------------------------------------------
 
+def raw_stamp(buf):
+    """``header.stamp`` (seconds) of a serialized sensor_msgs message (CDR), or None. The header comes first."""
+    try:
+        data = bytes(buf[:12])
+        order = "<" if data[1] == 1 else ">"
+        sec = int.from_bytes(data[4:8], "little" if order == "<" else "big", signed=True)
+        nanosec = int.from_bytes(data[8:12], "little" if order == "<" else "big", signed=False)
+    except (IndexError, TypeError, ValueError):
+        return None
+    return sec + nanosec * 1e-9 if sec or nanosec else None
+
+
 class _Slot:
     def __init__(self, source):
         self.topic = source["topic"]
@@ -425,6 +463,7 @@ class _Slot:
         self.last_ok = None      # when a message was last evaluated successfully
         self.covered_at = None   # receipt time of the newest message that covered the armed motion
         self.expect = None       # (receipt time, distance) of what that message saw next on the path
+        self.late = None         # (seconds old, receipt time) of the latest view that arrived too old to count
 
     def stale_after(self):
         return min(STALE_MAX_S, max(STALE_MIN_S, 3.0 * self.period)) if self.period else STALE_MIN_S
@@ -449,6 +488,7 @@ class ObstacleGuard:
         self.stop_event = None
         self.tripped = None
         self.armed_at = 0.0
+        self.moving_since = None   # when the caller started commanding the move: nothing is "driven" before that
         self.nearest = None
         self.used = set()
         self.last_used = clock()
@@ -522,14 +562,30 @@ class ObstacleGuard:
     def _on_info(self, slot, msg):
         slot.k = list(msg.k)
 
+    def _acquisition_age(self, msg, raw):
+        """Seconds between a view being taken (its header stamp) and now on the ROS clock; None when it cannot be told
+        (no stamp, or the stamp is in another clock domain such as simulation time)."""
+        try:
+            stamp = raw_stamp(msg) if raw else msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            if not stamp:
+                return None
+            age = self.node.get_clock().now().nanoseconds * 1e-9 - stamp
+        except Exception:
+            return None
+        return age if abs(age) < MAX_CLOCK_DOMAIN_GAP_S else None
+
     def _on_data(self, slot, msg):
         now = self.clock()
+        age = self._acquisition_age(msg, slot.raw)
         with self.lock:
             if slot.msg is not None:
                 gap = now - slot.stamp
                 if gap < 5.0:
                     slot.period = gap if slot.period is None else 0.7 * slot.period + 0.3 * gap
-            slot.msg, slot.stamp = msg, now
+            if age is not None and age > MAX_ACQUISITION_AGE_S:
+                slot.late = (round(age, 2), now)   # delivery works but the view is old: it must not authorize motion
+                return
+            slot.msg, slot.stamp, slot.late = msg, now, None
             if slot.raw:
                 slot.size = len(msg)
             if self.motion is None or self.tripped is not None:
@@ -545,7 +601,11 @@ class ObstacleGuard:
             self.monitor["state"] = (int(getattr(msg, "action_type", 0)), str(getattr(msg, "polygon_name", "")))
             self.monitor["state_at"] = self.clock()
             if self.motion is not None and self.tripped is None and self.monitor["state"][0] == _ACTION_STOP:
-                self._trip("collision_monitor", {"action": "stop", "polygon": self.monitor["state"][1]})
+                if self.monitor["state"][1].strip().lower() == INVALID_SOURCE:   # a fault, not an obstacle
+                    self._trip("sensor_lost", {"reason": "the collision monitor reports an invalid source (a sensor it "
+                                                         "watches timed out)", "polygon": self.monitor["state"][1]})
+                else:
+                    self._trip("collision_monitor", {"action": "stop", "polygon": self.monitor["state"][1]})
 
     def _on_velocity(self, key, msg):
         body = getattr(msg, "twist", msg)
@@ -622,7 +682,8 @@ class ObstacleGuard:
         now, covering, unavailable = self.clock(), [], {}
         for slot in self.slots:
             if not slot.fresh(now):
-                unavailable[slot.topic] = "no data" if slot.msg is None else "stale data"
+                late = f"late data (views {slot.late[0]} s old)" if slot.late and now - slot.late[1] < 2.0 else None
+                unavailable[slot.topic] = late or ("no data" if slot.msg is None else "stale data")
                 continue
             result = self._evaluate(slot)
             if result is None:
@@ -639,13 +700,15 @@ class ObstacleGuard:
     def _expect_overdue(self, now):
         """Something a sensor saw on the path stays there while that sensor sends nothing better: stop when the
         distance driven since would have brought the robot to it (late frames, or a camera now too close to see)."""
+        if self.moving_since is None:   # the caller still holds the robot: no distance has been driven
+            return
         speed = math.hypot(self.motion["velocity"][0], self.motion["velocity"][1])
         for slot in self.slots:
             if self.tripped is not None or slot.expect is None or slot.expect[1] is None:
                 continue
             stamp, distance = slot.expect
             period = min(slot.period or DEFAULT_PERIOD_S, STALE_MAX_S)
-            late = now - max(stamp, self.armed_at) - period
+            late = now - max(stamp, self.moving_since) - period
             if late > 0 and distance - speed * late <= self.motion["trigger"] + speed * period:
                 self._trip("obstacle", {"source": slot.topic, "distance_m": round(max(0.0, distance - speed * late), 3),
                                         "estimated": True})
@@ -673,6 +736,7 @@ class ObstacleGuard:
             self.motion = {"velocity": tuple(velocity), "move": move,
                            "trigger": trigger_distance(speed, move["clearance"], move["decel"])}
             self.stop_event, self.tripped, self.nearest, self.used = stop_event, None, None, set()
+            self.moving_since = None
             self.monitor["low_since"] = None
             for slot in self.slots:
                 slot.covered_at = slot.expect = slot.result = None
@@ -689,9 +753,11 @@ class ObstacleGuard:
                 covered_at = covered_at or now
                 discovering = any(s.since is not None and now - s.since < DISCOVERY_S for s in waiting)
                 if not waiting or (now - covered_at >= SETTLE_S and not discovering):
+                    self.moving_since = self.clock()
                     return None
             if now - started >= timeout:
                 if covering:
+                    self.moving_since = self.clock()
                     return None
                 with self.lock:
                     for slot in self.slots:   # say "nothing is publishing" rather than a bare "no data"
@@ -779,7 +845,7 @@ class ObstacleGuard:
 
     def disarm(self):
         with self.lock:
-            self.motion, self.stop_event, self.last_used = None, None, self.clock()
+            self.motion, self.stop_event, self.last_used, self.moving_since = None, None, self.clock(), None
 
 
 class GuardHost:

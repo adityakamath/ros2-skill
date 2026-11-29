@@ -17,6 +17,8 @@ Scan strategy (static-first):
 Output: .profiles/robot_profile.json next to this file's parent directory.
 """
 
+import contextlib
+import fcntl
 import json
 import math
 import os
@@ -24,6 +26,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import threading
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -3486,13 +3489,74 @@ def _load_profile(name="robot"):
         return None
 
 
+_USER_KEYS = ("annotations", "camera_rotation_overrides", "safety_overrides", "obstacle_overrides")
+_LOCK_STATE = {"thread": None, "depth": 0}
+_LOCK_GUARD = threading.RLock()
+
+
+@contextlib.contextmanager
+def profile_lock():
+    """Serialise read-modify-write of profile files across processes (flock on ``.profiles/.lock``) and threads.
+
+    Re-entrant: ``update_profile`` takes it and ``_save_profile`` takes it again.
+    """
+    with _LOCK_GUARD:
+        outer = _LOCK_STATE["depth"] == 0
+        handle = None
+        if outer:
+            _PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+            handle = open(_PROFILES_DIR / ".lock", "a")
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            except OSError:
+                pass
+        _LOCK_STATE["depth"] += 1
+        try:
+            yield
+        finally:
+            _LOCK_STATE["depth"] -= 1
+            if handle is not None:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_UN)
+                finally:
+                    handle.close()
+
+
 def _save_profile(profile, name="robot"):
-    """Write the profile dict to disk as JSON."""
+    """Write the profile dict to disk as JSON.
+
+    Settings a person made (annotations, overrides) are carried over from the file on disk when *profile* has none:
+    a scan that took minutes must not drop what ``profile set-obstacle`` stored meanwhile.
+    """
     p = _profile_path(name)
-    temporary = p.with_name(f"{p.name}.{os.getpid()}.tmp")   # readers never see a half-written profile
-    temporary.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(temporary, p)
+    with profile_lock():
+        if p.exists():
+            try:
+                current = json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                current = None
+            if isinstance(current, dict):
+                for key in _USER_KEYS:
+                    if key not in profile and key in current:
+                        profile[key] = current[key]
+        temporary = p.with_name(f"{p.name}.{os.getpid()}.tmp")   # readers never see a half-written profile
+        temporary.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, p)
     return str(p)
+
+
+def update_profile(name, mutate):
+    """Read the profile, let ``mutate(profile)`` change it, write it back, all under the profile lock.
+
+    *mutate* returns False to say nothing changed (nothing is written). Returns the profile, or None when absent.
+    """
+    with profile_lock():
+        profile = _load_profile(name)
+        if profile is None:
+            return None
+        if mutate(profile) is not False:
+            _save_profile(profile, name=name)
+        return profile
 
 
 def _normalize_profile_namespace(namespace):

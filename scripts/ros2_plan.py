@@ -14,6 +14,8 @@ import shlex
 import sys
 import time
 
+from ros2_motion_core import odom_topic_of
+
 _NUM = r"(-?\d+(?:\.\d+)?)"
 _MAX_LINEAR_M = 50.0     # RULES-MOTION Rule 22 ceilings
 _MAX_ROTATION_DEG = 3600.0
@@ -72,8 +74,7 @@ class _Ctx:
         types = {t.get("topic"): t.get("type") for t in s.get("velocity_topics", []) if isinstance(t, dict)}
         self.vtype = types.get(s.get("cmd_vel_topic")) or "geometry_msgs/msg/Twist"
         self._typed = bool(types.get(s.get("cmd_vel_topic")))
-        fused = (s.get("localization_config") or {}).get("fused_sources") or {}
-        self.odom = next(iter(fused.values()), None) or "<ODOM_TOPIC>"
+        self.odom = odom_topic_of(s) or "<ODOM_TOPIC>"
         binding = (s.get("safety_limits") or {}).get("binding") or {}
         self.max_lin = float(binding.get("linear_x", 0.5))
         self.max_lin_y = float(binding.get("linear_y", self.max_lin))
@@ -129,9 +130,11 @@ def _step_until_obstacle(m, ctx, warn):
     rest = _SPEED.sub("", _GAP.sub("", _LIMIT.sub("", rest)))
     before, _, target = rest.partition(" until ") if " until " in rest else rest.partition("until ")
     target = " ".join(target.split()).strip(" ,.")
-    leading = _LEADING.match(before)   # "drive forward 2 m (or) until ...": the distance is the limit
+    leading = _LEADING.match(before)   # "drive forward 2 m (or) until ...": the distance is a limit too
     if leading:
-        limit, before = limit or leading, ""
+        # two limits ("drive 2 m or until obstacle, up to 5 m"): the stricter one holds
+        limit = min((x for x in (limit, leading) if x), key=lambda found: _metres(*found.groups()))
+        before = ""
     if before.strip(" ,") or not _OBSTACLE.match(target) or not (target or gap):
         return warn("only 'until an obstacle / wall / something is in the way' (optionally '30 cm from' it, "
                     "'up to N m', 'at N m/s') is supported")
@@ -535,8 +538,14 @@ def run_plan(plan, run_cli_fn, odom_topic):
         guarded = out.get("stopped_by") in ("obstacle", "collision_monitor", "sensor_lost", "no_sensor") \
             or bool(out.get("obstacle_stop_blocked"))
         if out.get("limited_downstream") or guarded:
-            run_cli_fn(["stop", "--verify-odom-topic", odom_topic] if odom_topic else ["stop"])
+            stop, _rc = run_cli_fn(["stop", "--verify-odom-topic", odom_topic] if odom_topic else ["stop"])
             report["cause"] = out.get("error") if guarded else out["limited_downstream"]
+            if odom_topic and not stop.get("verified_stationary"):   # an unconfirmed stop is unsafe (RULES-MOTION Rule 18)
+                run_cli_fn(["estop", "--verify-odom-topic", odom_topic])
+                report["estop"] = ("engaged: the stop did not confirm that the robot is stationary "
+                                   f"({stop.get('verify_error') or 'still moving'}); release it from the joystick or "
+                                   "`services call <estop> '{\"data\": false}'`")
+                return
             why = "the obstacle stop ended it" if guarded else "the move was limited downstream"
             report["estop"] = f"not latched: stopped normally ({why})"
             return
@@ -632,8 +641,7 @@ def cmd_plan(args):
                        "warnings": result["warnings"], "steps": [s["text"] for s in result["steps"]]})
     if getattr(args, "run", False):
         from ros2_motion_lock import motion_lock
-        fused = ((summary or {}).get("localization_config") or {}).get("fused_sources") or {}
-        odom = next(iter(fused.values()), None)
+        odom = odom_topic_of(summary)
         from ros2_utils import _FASTD_SOCKET
         import contextlib
         # With the fast daemon up, nothing in the plan needs rclpy in this process; a command that falls back opens its own.

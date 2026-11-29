@@ -2444,10 +2444,12 @@ options:
 ### CLI profile context
 
 ```
-usage: ros2_cli.py profile context [-h]
+usage: ros2_cli.py profile context [-h] [--wait]
 
 options:
   -h, --help  show this help message and exit
+  --wait      Wait for a scan that is needed (minutes on a big workspace) instead of answering at
+              once from the existing profile while it runs in the background
 ```
 
 ### CLI profile set-obstacle

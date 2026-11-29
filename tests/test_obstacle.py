@@ -847,7 +847,7 @@ class TestPlan(unittest.TestCase):
             calls.append(argv[0])
             if argv[:2] == ["topics", "publish-until"]:
                 return ros2_obstacle.resolve({}, twist(0.2), "/cmd_vel"), 0
-            return {}, 0
+            return ({"verified_stationary": True} if argv[0] == "stop" else {}), 0
 
         self.assertFalse(ros2_plan.run_plan(plan, run, "/odom")["ok"])
         self.assertNotIn("estop", calls)
@@ -861,13 +861,52 @@ class TestPlan(unittest.TestCase):
             calls.append(argv[0])
             if argv[:2] == ["topics", "publish-until"]:
                 return {"success": False, "stopped_by": "obstacle", "error": "stopped for an obstacle"}, 0
-            return {}, 0
+            return ({"verified_stationary": True} if argv[0] == "stop" else {}), 0
 
         report = ros2_plan.run_plan(plan, run, "/odom")
         self.assertFalse(report["ok"])
         self.assertIn("stop", calls)
         self.assertNotIn("estop", calls)
         self.assertEqual(report["steps"][-1]["result"]["stopped_by"], "obstacle")
+
+    def test_an_unconfirmed_stop_escalates_to_the_estop(self):
+        for stop_result in ({"verified_stationary": False}, {"verify_error": "no fresh message on /odom"}, {}):
+            plan = self.compile("drive forward 1 m")
+            plan["preflight"] = None
+            calls = []
+
+            def run(argv, stop_result=stop_result):
+                calls.append(argv[0])
+                if argv[:2] == ["topics", "publish-until"]:
+                    return {"success": False, "stopped_by": "obstacle", "error": "stopped for an obstacle"}, 0
+                return (stop_result if argv[0] == "stop" else {}), 0
+
+            report = ros2_plan.run_plan(plan, run, "/odom")
+            self.assertIn("estop", calls, stop_result)
+            self.assertIn("did not confirm", report["estop"])
+            self.assertIn("obstacle", report["cause"])
+
+    def test_without_an_odometry_topic_the_stop_cannot_be_verified_and_does_not_escalate(self):
+        plan = self.compile("drive forward 1 m")
+        plan["preflight"] = None
+        calls = []
+
+        def run(argv):
+            calls.append(argv[0])
+            if argv[:2] == ["topics", "publish-until"]:
+                return {"success": False, "stopped_by": "obstacle", "error": "stopped for an obstacle"}, 0
+            return {}, 0
+
+        ros2_plan.run_plan(plan, run, None)
+        self.assertNotIn("estop", calls)
+
+    def test_the_stricter_of_two_distance_limits_holds(self):
+        result = self.compile("drive forward 2 m or until obstacle, up to 5 m")
+        self.assertIn("--delta 2 ", result["steps"][-1]["commands"][0])
+        result = self.compile("drive forward 5 m or until obstacle, up to 2 m")
+        self.assertIn("--delta 2 ", result["steps"][-1]["commands"][0])
+        self.assertIn("--delta 3 ", self.compile("drive forward until obstacle, up to 3 m")["steps"][-1]["commands"][0])
+        self.assertIn("--delta 4 ", self.compile("drive forward 4 m or until obstacle")["steps"][-1]["commands"][0])
 
 
 class TestRangeSources(unittest.TestCase):
@@ -994,6 +1033,17 @@ class TestProfileContext(unittest.TestCase):
         with patch.dict(os.environ, {"ROS2_SKILL_NO_AUTOPROFILE": ""}):
             built, _overrides = self.context.guard_inputs()
         self.assertEqual(built["obstacle_sensing"]["footprint_radius_m"], 0.2)
+
+    def test_a_motion_command_starts_the_scan_in_the_background_and_does_not_wait_for_it(self):
+        started = []
+        env = {"ROS2_SKILL_NO_AUTOPROFILE": "", "ROS2_SKILL_NO_AUTOSTART": ""}
+        with patch.dict(os.environ, env), \
+                patch.object(self.context, "start_background_scan", lambda command, argv: started.append((command, argv)) or
+                             {"pid": 1, "started": time.time(), "command": command}), \
+                patch.object(self.context, "_run_scan", side_effect=AssertionError("a motion command must not scan")):
+            summary, _overrides = self.context.guard_inputs()
+        self.assertEqual(summary, {})
+        self.assertEqual([c for c, _ in started], ["scan"])
 
     def test_never_fails(self):
         with patch.object(self.context, "ensure_current", side_effect=RuntimeError("boom")):

@@ -899,10 +899,9 @@ def cmd_topics_publish_sequence(args):
 
             stopped_at = None
             total_published = 0
-            last_msg_data = staged_messages[0] if staged_messages else {}
+            last_velocity = None   # the last velocity command that went out: what a stop has to withdraw
             try:
                 for idx, (msg_data, dur) in enumerate(zip(staged_messages, durations)):
-                    last_msg_data = msg_data
                     msg = dict_to_msg(msg_class, msg_data)
                     previous = staged_messages[idx - 1] if idx else None
 
@@ -920,6 +919,8 @@ def cmd_topics_publish_sequence(args):
                     step_interval = interval
                     if step_guards[idx] and step_guards[idx].get("active"):
                         step_interval = min(interval, ros2_obstacle.MAX_PUBLISH_INTERVAL_S)
+                    if _has_velocity_fields(msg_data):
+                        last_velocity = msg_data
                     if dur > 0:
                         end_time = time.time() + dur
                         while time.time() < end_time:
@@ -941,8 +942,8 @@ def cmd_topics_publish_sequence(args):
                 # exception, or KeyboardInterrupt). Applies only to Twist / TwistStamped
                 # payloads; silently skipped for other message types so non-motion
                 # sequences are unaffected.
-                if _has_velocity_fields(last_msg_data):
-                    _zero_burst(publisher, msg_class, last_msg_data, count=3)
+                if last_velocity is not None:
+                    _zero_burst(publisher, msg_class, last_velocity, count=3)
 
             result = {"success": True, "published_count": total_published, "topic": topic,
                       "rate": rate}
