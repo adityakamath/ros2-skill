@@ -240,13 +240,21 @@ class Follower:
 
     KW, KY, KD, KX = 0.7, 0.55, 0.12, 0.8   # rotate, strafe, damping, forward gains
 
+    SEARCH_AFTER_S = 1.0   # lost this long: turn on the spot to find it again
+    SEARCH_TURN_RAD = 2 * math.pi + 0.35   # a full turn and a little more, then give up
+
     def __init__(self, fx, fy, cx, cy, target_m=None, holonomic=True, camera_height_m=None, object_width_m=None,
-                 max_vx=0.12, max_vy=0.12, max_wz=0.6):
+                 max_vx=0.12, max_vy=0.12, max_wz=0.6, search=True, search_speed=0.4):
         self.fx, self.fy, self.cx, self.cy = fx, fy, cx, cy
         self.target_m, self.holonomic = target_m, holonomic
         self.camera_height_m, self.object_width_m = camera_height_m, object_width_m
         self.max_vx, self.max_vy, self.max_wz = max_vx, max_vy, max_wz
         self.vx = self.vy = self.wz = 0.0
+        self.search, self.search_speed = search, min(search_speed, max_wz)
+        self.search_turned = 0.0      # radians turned while searching since the target was last seen
+        self.search_direction = 1.0   # + = counter-clockwise (left); towards where the target was last seen
+        self.exhausted = False        # a full turn without finding it
+        self._lost_at, self._last_lost_call = None, None
         self.bearing = None      # smoothed horizontal angle to the target, rad, + = right
         self.distance = None     # smoothed distance, m
         self._prev = None
@@ -265,6 +273,8 @@ class Follower:
     def update(self, det, now, depth_m=None):
         """Velocity ``(vx, vy, wz)`` for a frame in which the target was seen at *det*."""
         self.last_seen = now
+        self._lost_at = self._last_lost_call = None
+        self.search_turned, self.exhausted = 0.0, False
         raw = math.atan((det.u - self.cx) / self.fx)
         self.bearing = raw if self._prev is None else 0.6 * self.bearing + 0.4 * raw
         rate = 0.0 if self._prev is None else (self.bearing - self._prev[0]) / max(1e-3, now - self._prev[1])
@@ -278,12 +288,30 @@ class Follower:
         vx = 0.0
         if self.target_m is not None and self.distance:
             vx = _clip(self.KX * (d - self.target_m), 0.0, self.max_vx) * max(0.35, 1 - abs(math.degrees(self.bearing)) / 35)
+        if abs(self.bearing) > 1e-3:
+            self.search_direction = -1.0 if self.bearing > 0 else 1.0   # it was to the right: turn clockwise (negative wz)
         self.vx, self.vy, self.wz = _slew(self.vx, vx, 0.012), _slew(self.vy, vy, 0.012), _slew(self.wz, wz, 0.05)
         return self.vx, self.vy, self.wz
 
     def lost(self, now):
-        """Velocity after a frame without the target: ease to a stop once it has been gone for half a second."""
-        if self.last_seen is None or now - self.last_seen > 0.5:
+        """Velocity after a frame without the target.
+
+        Gone for half a second: ease to a stop. Gone for ``SEARCH_AFTER_S``: turn on the spot towards where it was last
+        seen (left when it was never seen), up to one full turn, then stop and set ``exhausted``.
+        """
+        if self._lost_at is None:
+            self._lost_at = self.last_seen if self.last_seen is not None else now
+        dt = 0.0 if self._last_lost_call is None else min(0.2, max(0.0, now - self._last_lost_call))
+        self._last_lost_call = now
+        gone_for = now - self._lost_at
+        if self.search and not self.exhausted and gone_for > self.SEARCH_AFTER_S:
+            self.vx, self.vy = _slew(self.vx, 0, 0.02), _slew(self.vy, 0, 0.02)
+            self.wz = _slew(self.wz, self.search_direction * self.search_speed, 0.05)
+            self.search_turned += abs(self.wz) * dt
+            if self.search_turned >= self.SEARCH_TURN_RAD:
+                self.exhausted = True
+            self._prev = None
+        elif self.last_seen is None or gone_for > 0.5 or self.exhausted:
             self.vx, self.vy, self.wz = _slew(self.vx, 0, 0.02), _slew(self.vy, 0, 0.02), _slew(self.wz, 0, 0.1)
             self._prev = None
         return self.vx, self.vy, self.wz
@@ -306,8 +334,20 @@ def is_holonomic(drive_type):
 
 
 def cmd_follow(args):
+    """Follow: track the target and drive to ``--distance`` from it, until --duration, Ctrl-C or the stream ends."""
+    return _pursue(args, track=False)
+
+
+def cmd_track(args):
+    """Track: find the target and turn on the spot until it is centred within ``--tolerance``; no driving.
+
+    Ends once aligned (``--hold`` keeps it aligned as the target moves, until --duration).
+    """
+    return _pursue(args, track=True)
+
+
+def _pursue(args, track):
     from ros2skill.core.utils import output
-    """Follow the target until --duration, Ctrl-C, or the stream ends; the final JSON says why it ended."""
     try:
         detector = build_detector(args)
     except (ValueError, ImportError, AttributeError, OSError) as exc:
@@ -318,8 +358,9 @@ def cmd_follow(args):
     max_ang = args.max_ang or binding.get("angular_z")
     if not topic or not max_vel or not max_ang:
         return output({"error": "no velocity topic or speed limits in the profile: pass --topic, --max-vel and --max-ang"})
-    holonomic = args.drive == "holonomic" or (args.drive == "auto" and is_holonomic(summary.get("drive_type")))
-    max_vel = min(float(max_vel), args.speed)
+    drive = getattr(args, "drive", "auto")
+    holonomic = drive == "holonomic" or (drive == "auto" and is_holonomic(summary.get("drive_type")))
+    max_vel = min(float(max_vel), getattr(args, "speed", 0.15))
 
     import numpy as np
     import rclpy
@@ -346,7 +387,7 @@ def cmd_follow(args):
         if image_topic.endswith(("/compressed", "compressedDepth")):
             return output({"error": f"{image_topic} is a compressed image; pass the raw topic with --image-topic"})
         info_topic = args.info_topic or image_topic.rsplit("/", 1)[0] + "/camera_info"
-        depth_topic = args.depth_topic or (depth_source or {}).get("topic")
+        depth_topic = None if track else (getattr(args, "depth_topic", None) or (depth_source or {}).get("topic"))
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
 
         def on_image(msg):
@@ -359,7 +400,7 @@ def cmd_follow(args):
 
         node.create_subscription(CameraInfo, info_topic, lambda m: state.__setitem__("info", list(m.k)), qos)
         node.create_subscription(Image, image_topic, on_image, qos)
-        if depth_topic and not args.no_depth:
+        if depth_topic and not getattr(args, "no_depth", False):
             node.create_subscription(Image, depth_topic, on_depth, qos)
 
         def spin(seconds):
@@ -374,9 +415,9 @@ def cmd_follow(args):
         if state["info"] is None or state["img"] is None:
             return output({"error": f"no camera data on {image_topic} / {info_topic}"})
         k = state["info"]
-        follower = Follower(k[0], k[4], k[2], k[5], target_m=None if args.keep_centered else args.distance, holonomic=holonomic,
-                            camera_height_m=args.camera_height, object_width_m=args.size, max_vx=max_vel * 0.8,
-                            max_vy=max_vel * 0.8, max_wz=max_ang)
+        follower = Follower(k[0], k[4], k[2], k[5], target_m=None if track else args.distance, holonomic=holonomic and not track,
+                            camera_height_m=getattr(args, "camera_height", None), object_width_m=getattr(args, "size", None), max_vx=max_vel * 0.8,
+                            max_vy=max_vel * 0.8, max_wz=max_ang, search=not args.no_search, search_speed=args.search_speed)
 
         def depth_at(det):
             d = state["depth"]
@@ -396,6 +437,8 @@ def cmd_follow(args):
             cmd.append("--no-obstacle-stop")
         stream = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
                                   env=dict(os.environ, ROS2_SKILL_LOCK_PARENT=str(os.getpid())))   # a plan's lock covers this child
+        tolerance, hold = math.radians(getattr(args, "tolerance", 3.0)), getattr(args, "hold", False)
+        aligned_since = None
         t0, frames, seen, ended = time.time(), 0, 0, "duration"
         try:
             while time.time() - t0 < args.duration:
@@ -414,8 +457,17 @@ def cmd_follow(args):
                 if det:
                     seen += 1
                     vx, vy, wz = follower.update(det, now, depth_at(det))
+                    if track:
+                        aligned_since = (aligned_since or now) if abs(follower.bearing) <= tolerance else None
+                        if aligned_since and not hold and now - aligned_since >= 0.5:
+                            ended = "aligned"   # centred within the tolerance for half a second: tracking is done
+                            break
                 else:
+                    aligned_since = None
                     vx, vy, wz = follower.lost(now)
+                    if follower.exhausted and abs(wz) < 0.01:
+                        ended = "target not found"   # a full turn without it: stop here rather than wander
+                        break
                 try:
                     stream.stdin.write(json.dumps({"vx": round(vx, 4), "vy": round(vy, 4), "wz": round(wz, 4)}) + "\n")
                     stream.stdin.flush()
@@ -431,7 +483,8 @@ def cmd_follow(args):
     except ValueError:
         stream_result = {"raw": out[:200]}
     failed = "error" in stream_result or stream_result.get("success") is False
-    result = {"success": ended in ("duration", "interrupted") and not failed, "ended_by": ended,
+    result = {"success": ended in ("duration", "interrupted", "aligned") and not failed, "mode": "track" if track else "follow",
+              "ended_by": ended,
               "seconds": round(time.time() - t0, 1), "frames": frames, "target_seen_frames": seen,
               "final_bearing_deg": None if follower.bearing is None else round(math.degrees(follower.bearing), 1),
               "final_distance_m": None if follower.distance is None else round(follower.distance, 2), "stream": stream_result}
@@ -440,7 +493,12 @@ def cmd_follow(args):
             result[key] = stream_result[key]
     if err.strip():
         result["stream_events"] = err.strip()[-400:]
-    if not seen:
+    if track and follower.bearing is not None:
+        result["aligned"] = abs(follower.bearing) <= tolerance
+        result["tolerance_deg"] = getattr(args, "tolerance", 3.0)
+    if ended == "target not found":
+        result["warning"] = "turned a full circle without finding the target; stopped"
+    elif not seen:
         result["warning"] = "the target was never seen"
     return output(result)
 

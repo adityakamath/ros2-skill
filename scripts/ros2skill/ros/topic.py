@@ -107,12 +107,57 @@ def cmd_stop(args):
     return cmd_estop(args)
 
 
+def _estop_release(args):
+    """Release an engaged e-stop once the emergency is over: nothing is moving and the robot reads stationary.
+
+    Zero velocity goes out and is verified first (``stop``); a robot that still moves, or a motion command that is still
+    running, means the emergency is not over and the service is left engaged.
+    """
+    import subprocess
+
+    from ros2skill.motion.core import current_owner, odom_topic_of
+    from ros2skill.paths import CLI_PATH
+    from ros2skill.profile.profile import load_profile_summary
+
+    summary = load_profile_summary(readonly=True) or {}
+    service = getattr(args, "service", None) or (summary.get("estop_config") or {}).get("service_name")
+    if not service:
+        return output({"error": "no e-stop service known: pass --service or build the profile", "released": False})
+    owner = current_owner()
+    if owner:
+        return output({"error": f"a motion command is still running ({owner.get('command')}, pid {owner.get('pid')}): "
+                                "the emergency is not over", "released": False})
+    odom = getattr(args, "verify_odom_topic", None) or odom_topic_of(summary)
+    stopped = {}
+    if odom:
+        run = subprocess.run([sys.executable, str(CLI_PATH), "stop", "--verify-odom-topic", odom], capture_output=True, text=True)
+        try:
+            stopped = json.loads(run.stdout)
+        except ValueError:
+            stopped = {"error": run.stdout[:200] or run.stderr[:200]}
+        if not stopped.get("verified_stationary"):
+            return output({"error": "the robot is not confirmed stationary: the emergency is not over", "released": False,
+                           "stop": {k: stopped.get(k) for k in ("verified_stationary", "verify_error", "error") if k in stopped}})
+    run = subprocess.run([sys.executable, str(CLI_PATH), "services", "call", service, '{"data": false}'], capture_output=True, text=True)
+    try:
+        reply = json.loads(run.stdout)
+    except ValueError:
+        return output({"error": f"release failed: {(run.stdout or run.stderr)[:200]}", "released": False})
+    released = bool(reply.get("success") and (reply.get("result") or {}).get("success", True))
+    return output({"success": released, "released": released, "service": service,
+                   "verified_stationary": bool(stopped.get("verified_stationary")) if odom else None,
+                   "note": None if odom else "no odometry topic known: the release was not preceded by a stationary check",
+                   "message": (reply.get("result") or {}).get("message")})
+
+
 def cmd_estop(args):
     """Emergency stop: engage the robot's SetBool e-stop service (if any), then zero every velocity topic.
 
     Zeros go to *every* velocity topic, not just one: with a twist switch or mux, zeroing a single
     input does nothing while another source (e.g. Nav2) is selected.
     """
+    if getattr(args, "release", False):
+        return _estop_release(args)
     try:
         with ros2_context():
             node = ROS2CLI("estop")
@@ -209,7 +254,7 @@ def cmd_estop(args):
                 "topics": [name for name, _p, _m in pubs],
                 "message": "Emergency stop activated"
                            + (" (e-stop service engaged)" if result.get("estop_service", {}).get("engaged") else " (velocity zeroed only)"),
-                "next": "Cancel Nav2 goals with `nav2 cancel` if navigating. Releasing a service e-stop is a deliberate human action: do not clear it.",
+                "next": "Cancel Nav2 goals with `nav2 cancel` if navigating. Release it with `estop --release` once the emergency is over.",
             })
 
             # Confirm velocity reads back as zero on the same node (no second rclpy init/shutdown).

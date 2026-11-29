@@ -135,32 +135,20 @@ options:
   --no-profile       Skip profile camera rotation
 ```
 
-### CLI follow
+### CLI track
 
 ```
-usage: ros2_cli.py follow [-h] [--color COLOR] [--hsv HSV]
-                          [--shape {circle,triangle,square,rectangle}] [--marker FAMILY[:DICT]]
-                          [--marker-id MARKER_ID] [--template TEMPLATE] [--detector FILE.py:FUNC]
-                          [--distance DISTANCE] [--keep-centered] [--size SIZE]
-                          [--camera-height CAMERA_HEIGHT] [--duration DURATION] [--speed SPEED]
-                          [--drive {auto,holonomic,differential}] [--topic TOPIC]
-                          [--max-vel MAX_VEL] [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC]
-                          [--info-topic INFO_TOPIC] [--depth-topic DEPTH_TOPIC] [--no-depth]
-                          [--no-obstacle-stop]
+usage: ros2_cli.py track [-h] [--color COLOR] [--hsv HSV]
+                         [--shape {circle,triangle,square,rectangle}] [--marker FAMILY[:DICT]]
+                         [--marker-id MARKER_ID] [--template TEMPLATE] [--detector FILE.py:FUNC]
+                         [--duration DURATION] [--topic TOPIC] [--max-vel MAX_VEL]
+                         [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC] [--info-topic INFO_TOPIC]
+                         [--no-search] [--search-speed SEARCH_SPEED] [--no-obstacle-stop]
+                         [--tolerance TOLERANCE] [--hold]
 
 options:
   -h, --help            show this help message and exit
-  --distance DISTANCE   Stop this far from the target, metres (default 0.5)
-  --keep-centered       Only keep the target centred; do not drive towards it
-  --size SIZE           Real width of the target in metres: distance from its apparent size when
-                        depth is unusable
-  --camera-height CAMERA_HEIGHT
-                        Camera height above the floor, metres: distance from the floor line under
-                        the target
-  --duration DURATION   Follow for this many seconds (default 60)
-  --speed SPEED         Linear speed cap, m/s (default 0.15; the profile limit still applies)
-  --drive {auto,holonomic,differential}
-                        Whether the base can strafe (default: from the profile)
+  --duration DURATION   Track for at most this many seconds (default 60)
   --topic TOPIC         Velocity topic (default: the profile's)
   --max-vel MAX_VEL
   --max-ang MAX_ANG
@@ -168,10 +156,75 @@ options:
                         Colour image topic (default: the colour camera)
   --info-topic INFO_TOPIC
                         camera_info topic (default: next to the image)
+  --no-search           Do not turn to look for the target when it is not in view (default: turn
+                        towards where it was last seen, up to one full turn)
+  --search-speed SEARCH_SPEED
+                        Turning speed while searching, rad/s (default 0.4)
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --tolerance TOLERANCE
+                        Centred when the target is within this many degrees of the image centre
+                        (default 3)
+  --hold                Keep it centred as it moves, until --duration (default: finish once
+                        aligned)
+
+target (one kind):
+  --color COLOR         red, orange, yellow, green, cyan, blue, purple, pink (combine with --shape
+                        to need both)
+  --hsv HSV             Custom colour range h_lo,h_hi,s_min,v_min (OpenCV hue 0-179)
+  --shape {circle,triangle,square,rectangle}
+                        Outline shape (inside the colour when --color is given, else from image
+                        edges)
+  --marker FAMILY[:DICT]
+                        Fiducial marker: aruco[:4x4_50|5x5_100|6x6_250|...] or
+                        apriltag[:36h11|25h9|16h5]
+  --marker-id MARKER_ID
+                        Only the marker with this id
+  --template TEMPLATE   Reference image of the target (matched at several scales)
+  --detector FILE.py:FUNC
+                        Your own detector: FUNC(bgr_image) -> None or (u, v, bottom_row, width_px)
+```
+
+### CLI follow
+
+```
+usage: ros2_cli.py follow [-h] [--color COLOR] [--hsv HSV]
+                          [--shape {circle,triangle,square,rectangle}] [--marker FAMILY[:DICT]]
+                          [--marker-id MARKER_ID] [--template TEMPLATE] [--detector FILE.py:FUNC]
+                          [--duration DURATION] [--topic TOPIC] [--max-vel MAX_VEL]
+                          [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC]
+                          [--info-topic INFO_TOPIC] [--no-search] [--search-speed SEARCH_SPEED]
+                          [--no-obstacle-stop] [--distance DISTANCE] [--size SIZE]
+                          [--camera-height CAMERA_HEIGHT] [--speed SPEED]
+                          [--drive {auto,holonomic,differential}] [--depth-topic DEPTH_TOPIC]
+                          [--no-depth]
+
+options:
+  -h, --help            show this help message and exit
+  --duration DURATION   Follow for at most this many seconds (default 60)
+  --topic TOPIC         Velocity topic (default: the profile's)
+  --max-vel MAX_VEL
+  --max-ang MAX_ANG
+  --image-topic IMAGE_TOPIC
+                        Colour image topic (default: the colour camera)
+  --info-topic INFO_TOPIC
+                        camera_info topic (default: next to the image)
+  --no-search           Do not turn to look for the target when it is not in view (default: turn
+                        towards where it was last seen, up to one full turn)
+  --search-speed SEARCH_SPEED
+                        Turning speed while searching, rad/s (default 0.4)
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --distance DISTANCE   Safe distance to keep from the target, metres (default 0.5)
+  --size SIZE           Real width of the target in metres: distance from its apparent size when
+                        depth is unusable
+  --camera-height CAMERA_HEIGHT
+                        Camera height above the floor, metres: distance from the floor line under
+                        the target
+  --speed SPEED         Linear speed cap, m/s (default 0.15; the profile limit still applies)
+  --drive {auto,holonomic,differential}
+                        Whether the base can strafe (default: from the profile)
   --depth-topic DEPTH_TOPIC
                         Depth image topic (default: the profile's depth source)
   --no-depth
-  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
 
 target (one kind):
   --color COLOR         red, orange, yellow, green, cyan, blue, purple, pink (combine with --shape
@@ -212,13 +265,17 @@ options:
 ### CLI estop
 
 ```
-usage: ros2_cli.py estop [-h] [--topic TOPIC] [--no-service]
+usage: ros2_cli.py estop [-h] [--topic TOPIC] [--release] [--service SERVICE] [--no-service]
                          [--verify-odom-topic VERIFY_ODOM_TOPIC] [--verify-timeout VERIFY_TIMEOUT]
                          [--velocity-threshold VELOCITY_THRESHOLD]
 
 options:
   -h, --help            show this help message and exit
   --topic TOPIC         Zero only this velocity topic (default: every velocity topic)
+  --release             Release an engaged e-stop service once the emergency is over: refused
+                        while a motion command runs or the robot is not confirmed stationary (zero
+                        velocity is sent and verified first)
+  --service SERVICE     E-stop SetBool service for --release (default: the profile's)
   --no-service          Skip the e-stop service; only publish zero velocity
   --verify-odom-topic VERIFY_ODOM_TOPIC
                         If given, also confirm velocity reads back as zero on this odom topic in

@@ -102,3 +102,49 @@ class TestMotionLock(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEstopRelease(unittest.TestCase):
+    """``estop --release`` only lets go once the emergency is over."""
+
+    def setUp(self):
+        from ros2skill.ros import topic as topic_cmds
+        self.topic_cmds, self.results, self.calls = topic_cmds, [], []
+        summary = {"estop_config": {"service_name": "/emergency_stop"},
+                   "localization_config": {"fused_sources": {"odom0": "/odom"}}}
+        for target, name, value in (
+                (topic_cmds, "output", self.results.append),
+                ("ros2skill.profile.profile.load_profile_summary", None, lambda readonly=True: summary)):
+            patcher = patch.object(target, name, value) if name else patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_release(self, owner=None, stationary=True, service_ok=True):
+        def run(argv, **kw):
+            self.calls.append([a for a in argv if not a.endswith(".py") and a != sys.executable])
+            if "stop" in argv:
+                out = {"verified_stationary": stationary}
+            else:
+                out = {"success": service_ok, "result": {"success": service_ok, "message": "Emergency stop released"}}
+            return SimpleNamespace(stdout=json.dumps(out), stderr="", returncode=0)
+
+        with patch.object(ml, "current_owner", lambda: owner), patch("subprocess.run", run):
+            self.topic_cmds.cmd_estop(SimpleNamespace(release=True, service=None, verify_odom_topic=None))
+        return self.results[-1]
+
+    def test_releases_when_nothing_runs_and_the_robot_is_stationary(self):
+        out = self.run_release()
+        self.assertTrue(out["released"], out)
+        self.assertTrue(out["verified_stationary"])
+        self.assertEqual(self.calls[0][0], "stop")                                  # zero velocity first, verified
+        self.assertEqual(self.calls[1][:3], ["services", "call", "/emergency_stop"])   # then the release
+
+    def test_refuses_while_a_motion_command_runs(self):
+        out = self.run_release(owner={"pid": 123, "command": "topics publish-until"})
+        self.assertFalse(out["released"])
+        self.assertEqual(self.calls, [])
+
+    def test_refuses_while_the_robot_is_not_confirmed_stationary(self):
+        out = self.run_release(stationary=False)
+        self.assertFalse(out["released"])
+        self.assertEqual([c[0] for c in self.calls], ["stop"])                        # the service was never called

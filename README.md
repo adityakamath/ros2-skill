@@ -32,7 +32,7 @@ Every base command with a linear velocity checks the whole path it is about to s
 
 ## Following a target
 
-`follow` keeps a visual target centred and at a distance, with forward, strafe and turn blended into one smooth velocity (`topics publish-stream`, so the limits, obstacle stop and `estop` apply). Targets: `--color`, `--shape`, `--marker aruco|apriltag`, `--template IMAGE`, or your own `--detector FILE.py:FUNC`; `plan "follow the purple box"` works too. See `references/EXAMPLES.md` and Rule 26 in `references/RULES-MOTION.md`.
+`track` and `follow` are different: `track` finds a visual target (turning on the spot to search) and points the camera at it until it is centred within a tolerance, without driving; `follow` is tracking plus driving until the target is a set safe distance away, then keeping it. `follow` keeps a visual target centred
 
 ## Layout
 

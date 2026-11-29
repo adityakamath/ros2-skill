@@ -117,7 +117,7 @@ class TestFollower(unittest.TestCase):
         self.assertEqual(out[1], 0.0)
 
     def test_commands_ramp_smoothly_and_ease_to_zero_when_the_target_is_lost(self):
-        f = self.follower()
+        f = self.follower(search=False)
         first = f.update(follow.Detection(600, 200, 300, 60), 0.0)
         self.assertLessEqual(abs(first[2]), 0.05 + 1e-9)                    # slew limit
         for i in range(20):
@@ -130,9 +130,58 @@ class TestFollower(unittest.TestCase):
         for kind, strafes in (('holonomic_omni', True), ('holonomic_mecanum', True), ('differential', False), ('ackermann', False), (None, False)):
             self.assertEqual(follow.is_holonomic(kind), strafes, kind)
 
-    def test_keep_centered_never_drives_forward(self):
-        f = follow.Follower(500.0, 500.0, 320.0, 180.0, target_m=None)
-        self.assertEqual(f.update(follow.Detection(450, 200, 300, 60), 0.0)[0], 0.0)
+    def lose(self, f, seconds, step=0.05, start=10.0):
+        """Feed frames without the target for *seconds*; returns the last command."""
+        out, t = (0.0, 0.0, 0.0), start
+        while t < start + seconds:
+            out, t = f.lost(t), t + step
+        return out
+
+    def test_a_target_lost_to_the_right_is_searched_for_clockwise_after_a_pause(self):
+        f = self.follower()
+        for i in range(20):
+            f.update(follow.Detection(560, 200, 245, 60), i * 0.05)   # right of centre
+        t0 = 1.0
+        self.assertEqual(f.lost(t0)[2] <= 0.0, True)
+        early = self.lose(f, 0.8, start=t0)                           # still within the hold: no search yet
+        self.assertGreaterEqual(early[2], -0.15)
+        late = self.lose(f, 3.0, start=t0 + 0.8)
+        self.assertLess(late[2], -0.3)                                # turning clockwise (negative wz), towards where it left
+        self.assertEqual((late[0], late[1]), (0.0, 0.0))             # on the spot: never driving blind
+
+    def test_a_target_lost_to_the_left_is_searched_for_counter_clockwise(self):
+        f = self.follower()
+        for i in range(20):
+            f.update(follow.Detection(80, 200, 245, 60), i * 0.05)
+        self.assertGreater(self.lose(f, 4.0, start=1.0)[2], 0.3)
+
+    def test_a_target_never_seen_is_searched_for_to_the_left(self):
+        self.assertGreater(self.lose(self.follower(), 4.0)[2], 0.3)
+
+    def test_finding_it_again_ends_the_search(self):
+        f = self.follower()
+        self.lose(f, 3.0)
+        self.assertGreater(f.search_turned, 0.0)
+        f.update(follow.Detection(320, 200, 245, 60), 20.0)
+        self.assertEqual((f.search_turned, f.exhausted), (0.0, False))
+
+    def test_a_full_turn_without_it_gives_up_and_stops(self):
+        f = self.follower()
+        out = self.lose(f, 40.0)
+        self.assertTrue(f.exhausted)
+        self.assertAlmostEqual(out[2], 0.0, places=1)
+        self.assertLess(f.search_turned, follow.Follower.SEARCH_TURN_RAD + 0.4)   # about one turn, not more
+
+    def test_search_can_be_switched_off(self):
+        f = follow.Follower(500.0, 500.0, 320.0, 180.0, target_m=0.5, camera_height_m=0.113, search=False)
+        self.assertEqual(self.lose(f, 5.0), (0.0, 0.0, 0.0))
+
+    def test_a_follower_without_a_distance_only_turns_which_is_what_track_uses(self):
+        f = follow.Follower(500.0, 500.0, 320.0, 180.0, target_m=None, holonomic=False)
+        for i in range(20):
+            vx, vy, wz = f.update(follow.Detection(450, 200, 300, 60), i * 0.05)
+        self.assertEqual((vx, vy), (0.0, 0.0))
+        self.assertLess(wz, 0.0)                      # turning towards a target on the right
 
     def test_distance_comes_from_depth_then_size_then_the_floor_line(self):
         f = self.follower(object_width_m=0.1)

@@ -135,6 +135,7 @@ MINIMAL_ARGS = [
     ("topics",   "publish",          ["topics", "publish", "/t", "{}"]),
     ("topics",   "publish-sequence", ["topics", "publish-sequence", "/t", "[]", "[]"]),
     ("follow",   None,               ["follow", "--color", "purple"]),
+    ("track",    None,               ["track", "--color", "purple"]),
     ("topics",   "publish-stream",   ["topics", "publish-stream", "/t", "--max-vel", "0.1", "--max-ang", "0.5"]),
     ("topics",   "publish-until",    ["topics", "publish-until", "/t", "{}", "--monitor", "/m", "--field", "x", "--delta", "1"]),
     ("topics",   "echo-once",        ["topics", "echo-once", "/t"]),

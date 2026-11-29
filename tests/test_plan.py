@@ -216,6 +216,17 @@ class TestFollowGoals(unittest.TestCase):
         self.assertTrue(step["_motion"])
         self.assertEqual(step["_source"], "teleop")
 
+    def test_tracking_turns_the_camera_onto_the_target_and_following_also_drives(self):
+        self.assertEqual(self.cmds("track the purple box"), ["track --color purple"])
+        self.assertEqual(self.cmds("point the camera at the aruco marker 7"), ["track --marker aruco --marker-id 7"])
+        self.assertEqual(self.cmds("follow the purple box at 0.3 m"), ["follow --distance 0.3 --color purple"])
+        self.assertNotIn("--distance", self.cmds("track the purple box at 0.3 m")[0])      # tracking never drives
+
+    def test_find_then_follow_with_no_end_time_runs_until_told_to_stop(self):
+        self.assertEqual(self.cmds("find the purple box and follow it at 0.3 m until I tell you to stop"),
+                         ["track --color purple", "follow --distance 0.3 --duration 1800 --color purple"])
+        self.assertEqual(plan("follow it")["steps"], [])                                    # nothing to refer back to
+
     def test_follow_chains_with_a_stop(self):
         self.assertEqual(len(plan("follow the purple box and then stop")["steps"]), 2)
 

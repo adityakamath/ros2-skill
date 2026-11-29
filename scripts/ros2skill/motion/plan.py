@@ -49,7 +49,7 @@ _PLACE = re.compile(r"^(?:go|navigate|drive|move)\s+to\s+(?:the\s+)?([\w-]+)\s*$
 
 
 # steps are separated by "then", ";" or "and" followed by another verb ("save this spot as a and list places")
-_VERBS = "follow|track|chase|what|remember|how|list|save|reset|clear|record|delete|forget|take|move|go|drive|turn|rotate|spin|strafe|back|reverse|look|report|check|snapshot|status|undo|return|come|patrol|visit|navigate"
+_VERBS = "follow|track|chase|find|locate|aim|point|what|remember|how|list|save|reset|clear|record|delete|forget|take|move|go|drive|turn|rotate|spin|strafe|back|reverse|look|report|check|snapshot|status|undo|return|come|patrol|visit|navigate"
 _SPLIT = rf"\bthen\b|;|,\s*(?=(?:and\s+)?(?:{_VERBS})\b)|\s+and\s+(?=(?:{_VERBS.replace('go|', '')})\b)"
 
 
@@ -321,35 +321,57 @@ def _step_save_map_as(m, ctx, warn):
     return _static_step("save_map", [f"nav2 map save --name {m.group(1)}"], name=m.group(1))
 
 
-_FOLLOW = re.compile(r"^(?:follow|track|chase|keep\s+up\s+with)\s+(?:the\s+|a\s+|an\s+)?(?P<what>.+)$", re.I)
+_FOLLOW = re.compile(r"^(?:follow|chase|keep\s+up\s+with)\s+(?:the\s+|a\s+|an\s+)?(?P<what>.+)$", re.I)
+_TRACK = re.compile(r"^(?:track|find|locate|look\s+for|(?:aim|point)\s+(?:the\s+)?camera\s+at|(?:aim|point)\s+at)\s+(?:the\s+|a\s+|an\s+)?(?P<what>.+)$", re.I)
 _FOLLOW_COLORS = ("red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink")
 _FOLLOW_SHAPES = {"circle": "circle", "ball": "circle", "round": "circle", "triangle": "triangle", "square": "square", "rectangle": "rectangle"}
 
 
-def _step_follow(m, ctx, warn):
-    """"follow the purple box [at 0.25 m] [for 30 s]": a colour, a shape, or an ArUco/AprilTag marker (optionally with its id)."""
+_PRONOUN = frozenset({"it", "them", "that", "this", "him", "her"})
+_UNTIL_TOLD = re.compile(r"\b(?:until|till)\s+(?:i|you(?:'re|\s+are)?|told|stopped)\b|\bindefinitely\b|\bforever\b", re.I)
+_LONGEST_S = 1800   # "until I tell you to stop": the longest one command runs; say it again to go on
+
+
+def _target_step(verb, m, ctx, warn):
+    """"follow|track the purple box [at 0.25 m] [for 30 s | until I tell you to stop]": a colour, a shape, or a marker.
+
+    ``track`` turns the camera onto the target and stops; ``follow`` is track plus driving to a distance.
+    """
     text = m.group("what").lower()
     gap = _GAP.search(text) or re.search(rf"\bat\s+{_NUM}\s*(m|cm|metres?|meters?)\b", text)
     secs = re.search(rf"\bfor\s+{_NUM}\s*(s|sec|secs|seconds?|min|mins|minutes?)\b", text)
     opts = []
-    if gap:
+    if gap and verb == "follow":
         opts.append(f"--distance {_fmt(_metres(gap.group(1), gap.group(2)))}")
     if secs:
         opts.append(f"--duration {_fmt(float(secs.group(1)) * (60 if secs.group(2).startswith('m') else 1))}")
+    elif _UNTIL_TOLD.search(text):
+        opts.append(f"--duration {_LONGEST_S}")
     marker = re.search(r"\b(aruco|april\s*tag|apriltag|tag|marker|fiducial)\b", text)
     ident = re.search(r"(?:marker|tag|id|number|#)\s*(\d+)", text)
     words = set(re.findall(r"[a-z]+", text))
     color = next((c for c in _FOLLOW_COLORS if c in words), None)
     shape = next((v for k, v in _FOLLOW_SHAPES.items() if k in words), None)
     if marker and not (color or shape):
-        opts += ["--marker " + ("apriltag" if "april" in text else "aruco")] + ([f"--marker-id {ident.group(1)}"] if ident else [])
+        target = ["--marker " + ("apriltag" if "april" in text else "aruco")] + ([f"--marker-id {ident.group(1)}"] if ident else [])
     elif color or shape:
-        opts += ([f"--color {color}"] if color else []) + ([f"--shape {shape}"] if shape else [])
+        target = ([f"--color {color}"] if color else []) + ([f"--shape {shape}"] if shape else [])
+    elif words & _PRONOUN and getattr(ctx, "last_target", None):   # "find the purple box and follow it"
+        target = ctx.last_target
     else:
-        return warn("follow needs something to look for: a colour (purple box), a shape (ball) or a marker (aruco marker 7)")
-    step = _static_step("follow", ["follow " + " ".join(opts)], target=text)
+        return warn(f"{verb} needs something to look for: a colour (purple box), a shape (ball) or a marker (aruco marker 7)")
+    ctx.last_target = target
+    step = _static_step(verb, [f"{verb} " + " ".join(opts + target)], target=text)
     step["motion"], step["source"] = True, "teleop"
     return step
+
+
+def _step_follow(m, ctx, warn):
+    return _target_step("follow", m, ctx, warn)
+
+
+def _step_track(m, ctx, warn):
+    return _target_step("track", m, ctx, warn)
 
 
 def _step_picture(m, ctx, warn):
@@ -413,6 +435,7 @@ _PATTERNS = [
                 r"|^what(?:'s| is)\s+(?:around|near|nearby|ahead|in\s+front)(?:\s+(?:of\s+)?(?:me|you))?$|^(?:check|scan)\s+(?:the\s+)?(?:surroundings|obstacles|area|path)$", re.I), _step_surroundings),
     (_TURN_AROUND, _step_turn_around),
     (_FOLLOW, _step_follow),
+    (_TRACK, _step_track),
 ]
 _PATTERNS += [(_UNTIL, _step_until_obstacle), (_MOVE, _step_move), (_ROTATE, _step_rotate), (_STRAFE, _step_strafe),
              (_COORDS, _step_coords), (_PATROL, _step_patrol), (_PLACE, _step_place)]

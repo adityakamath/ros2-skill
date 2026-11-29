@@ -341,31 +341,42 @@ def build_parser():
     p.add_argument("--timeout", type=float, default=5.0, help="Seconds to wait for each frame")
     p.add_argument("--no-profile", dest="no_profile", action="store_true", default=False, help="Skip profile camera rotation")
 
-    p = sub.add_parser("follow", help="Follow a visual target with the base: keep it centred and at a distance, forward + sideways + turn together. "
-                       "Target: --color, --hsv, --shape, --marker, --template or --detector")
-    g = p.add_argument_group("target (one kind)")
-    g.add_argument("--color", default=None, help="red, orange, yellow, green, cyan, blue, purple, pink (combine with --shape to need both)")
-    g.add_argument("--hsv", default=None, help="Custom colour range h_lo,h_hi,s_min,v_min (OpenCV hue 0-179)")
-    g.add_argument("--shape", default=None, choices=["circle", "triangle", "square", "rectangle"], help="Outline shape (inside the colour when --color is given, else from image edges)")
-    g.add_argument("--marker", default=None, metavar="FAMILY[:DICT]", help="Fiducial marker: aruco[:4x4_50|5x5_100|6x6_250|...] or apriltag[:36h11|25h9|16h5]")
-    g.add_argument("--marker-id", dest="marker_id", type=int, default=None, help="Only the marker with this id")
-    g.add_argument("--template", default=None, help="Reference image of the target (matched at several scales)")
-    g.add_argument("--detector", default=None, metavar="FILE.py:FUNC", help="Your own detector: FUNC(bgr_image) -> None or (u, v, bottom_row, width_px)")
-    p.add_argument("--distance", type=float, default=0.5, help="Stop this far from the target, metres (default 0.5)")
-    p.add_argument("--keep-centered", dest="keep_centered", action="store_true", default=False, help="Only keep the target centred; do not drive towards it")
+    def _pursuit_args(p, what):
+        g = p.add_argument_group("target (one kind)")
+        g.add_argument("--color", default=None, help="red, orange, yellow, green, cyan, blue, purple, pink (combine with --shape to need both)")
+        g.add_argument("--hsv", default=None, help="Custom colour range h_lo,h_hi,s_min,v_min (OpenCV hue 0-179)")
+        g.add_argument("--shape", default=None, choices=["circle", "triangle", "square", "rectangle"], help="Outline shape (inside the colour when --color is given, else from image edges)")
+        g.add_argument("--marker", default=None, metavar="FAMILY[:DICT]", help="Fiducial marker: aruco[:4x4_50|5x5_100|6x6_250|...] or apriltag[:36h11|25h9|16h5]")
+        g.add_argument("--marker-id", dest="marker_id", type=int, default=None, help="Only the marker with this id")
+        g.add_argument("--template", default=None, help="Reference image of the target (matched at several scales)")
+        g.add_argument("--detector", default=None, metavar="FILE.py:FUNC", help="Your own detector: FUNC(bgr_image) -> None or (u, v, bottom_row, width_px)")
+        p.add_argument("--duration", type=float, default=60.0, help=f"{what} for at most this many seconds (default 60)")
+        p.add_argument("--topic", default=None, help="Velocity topic (default: the profile's)")
+        p.add_argument("--max-vel", dest="max_vel", type=float, default=None)
+        p.add_argument("--max-ang", dest="max_ang", type=float, default=None)
+        p.add_argument("--image-topic", dest="image_topic", default=None, help="Colour image topic (default: the colour camera)")
+        p.add_argument("--info-topic", dest="info_topic", default=None, help="camera_info topic (default: next to the image)")
+        p.add_argument("--no-search", dest="no_search", action="store_true", default=False,
+                       help="Do not turn to look for the target when it is not in view (default: turn towards where it was last seen, up to one full turn)")
+        p.add_argument("--search-speed", dest="search_speed", type=float, default=0.4, help="Turning speed while searching, rad/s (default 0.4)")
+        p.add_argument("--no-obstacle-stop", dest="no_obstacle_stop", action="store_true", default=False, help="Drive without obstacle detection. Only when the user asks for that")
+
+    p = sub.add_parser("track", help="Track a visual target: find it (turning on the spot to search) and point the camera at it until it is centred "
+                       "within a tolerance. Does not drive; `follow` is track plus driving to a distance")
+    _pursuit_args(p, "Track")
+    p.add_argument("--tolerance", type=float, default=3.0, help="Centred when the target is within this many degrees of the image centre (default 3)")
+    p.add_argument("--hold", action="store_true", default=False, help="Keep it centred as it moves, until --duration (default: finish once aligned)")
+
+    p = sub.add_parser("follow", help="Follow a visual target: track it and drive towards it until it is --distance away (forward, sideways and turn together), "
+                       "then keep that distance. Target: --color, --hsv, --shape, --marker, --template or --detector")
+    _pursuit_args(p, "Follow")
+    p.add_argument("--distance", type=float, default=0.5, help="Safe distance to keep from the target, metres (default 0.5)")
     p.add_argument("--size", type=float, default=None, help="Real width of the target in metres: distance from its apparent size when depth is unusable")
     p.add_argument("--camera-height", dest="camera_height", type=float, default=None, help="Camera height above the floor, metres: distance from the floor line under the target")
-    p.add_argument("--duration", type=float, default=60.0, help="Follow for this many seconds (default 60)")
     p.add_argument("--speed", type=float, default=0.15, help="Linear speed cap, m/s (default 0.15; the profile limit still applies)")
     p.add_argument("--drive", choices=["auto", "holonomic", "differential"], default="auto", help="Whether the base can strafe (default: from the profile)")
-    p.add_argument("--topic", default=None, help="Velocity topic (default: the profile's)")
-    p.add_argument("--max-vel", dest="max_vel", type=float, default=None)
-    p.add_argument("--max-ang", dest="max_ang", type=float, default=None)
-    p.add_argument("--image-topic", dest="image_topic", default=None, help="Colour image topic (default: the colour camera)")
-    p.add_argument("--info-topic", dest="info_topic", default=None, help="camera_info topic (default: next to the image)")
     p.add_argument("--depth-topic", dest="depth_topic", default=None, help="Depth image topic (default: the profile's depth source)")
     p.add_argument("--no-depth", dest="no_depth", action="store_true", default=False)
-    p.add_argument("--no-obstacle-stop", dest="no_obstacle_stop", action="store_true", default=False, help="Drive without obstacle detection. Only when the user asks for that")
 
     stop = sub.add_parser("stop", help="Routine stop: publish zero velocity on every velocity topic and optionally verify; does not latch the e-stop service")
     stop.add_argument("--topic", dest="topic", default=None, help="Zero only this velocity topic (default: every velocity topic)")
@@ -379,6 +390,10 @@ def build_parser():
     estop = sub.add_parser("estop", help="Emergency stop: engage the SetBool e-stop service if present, then publish zero velocity on every velocity topic")
     estop.add_argument("--topic", dest="topic", default=None,
                        help="Zero only this velocity topic (default: every velocity topic)")
+    estop.add_argument("--release", action="store_true", default=False,
+                       help="Release an engaged e-stop service once the emergency is over: refused while a motion command "
+                            "runs or the robot is not confirmed stationary (zero velocity is sent and verified first)")
+    estop.add_argument("--service", default=None, help="E-stop SetBool service for --release (default: the profile's)")
     estop.add_argument("--no-service", dest="no_service", action="store_true", default=False,
                        help="Skip the e-stop service; only publish zero velocity")
     estop.add_argument("--verify-odom-topic", dest="verify_odom_topic", default=None,
@@ -2040,6 +2055,7 @@ DISPATCH = {
     ("braking", "clear"): ("ros2skill.motion.core", "cmd_braking"),
     ("look", None): ("ros2skill.core.snapshot", "cmd_look"),
     ("follow", None): ("ros2skill.vision.follow", "cmd_follow"),
+    ("track", None): ("ros2skill.vision.follow", "cmd_track"),
     ("plan", None): ("ros2skill.motion.plan", "cmd_plan"),
     ("estop", None): ("ros2skill.ros.topic", "cmd_estop"),
     # topics — canonical
