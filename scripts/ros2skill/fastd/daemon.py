@@ -550,13 +550,13 @@ def _serve_one(node, conn, rclpy_lock):
                 elif op == "stop":
                     response = host.run_stop(node, params)
                 elif op == "preflight_motion":
-                    from ros2skill.core import preflight as ros2_preflight
+                    from ros2skill.core import preflight
                     def _locked(fn):
                         def call(p):
                             with rclpy_lock:
                                 return fn(node, p)
                         return call
-                    response = ros2_preflight.preflight_in_daemon(params, _locked(_handle_list_controllers),
+                    response = preflight.preflight_in_daemon(params, _locked(_handle_list_controllers),
                                                                   _locked(_handle_subscribe_once))
                 else:
                     response = host.cancel_motion()

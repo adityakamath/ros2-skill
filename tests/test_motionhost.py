@@ -193,21 +193,21 @@ class TestClientContract(unittest.TestCase):
 
 class TestPreflightInDaemon(unittest.TestCase):
     def test_blocks_when_odometry_is_moving_and_reports_state(self):
-        from ros2skill.core import preflight as ros2_preflight
+        from ros2skill.core import preflight
         moving = odom()
         moving["twist"]["twist"]["linear"]["x"] = 0.2
         params = {"controller": "base_controller", "odom_topic": "/odom"}
         ctrls = lambda p: {"controllers": [{"name": "base_controller", "state": "active", "type": "x"}]}   # noqa: E731
-        with patch.object(ros2_preflight, "_robot_state_augmenter", lambda args: (lambda data: data)), \
+        with patch.object(preflight, "_robot_state_augmenter", lambda args: (lambda data: data)), \
                 patch("time.sleep", lambda s: None):
-            blocked = ros2_preflight.preflight_in_daemon(params, ctrls, lambda p: {"msg": moving})
+            blocked = preflight.preflight_in_daemon(params, ctrls, lambda p: {"msg": moving})
             self.assertFalse(blocked["ready_for_motion"])
-            ready = ros2_preflight.preflight_in_daemon(params, ctrls, lambda p: {"msg": odom()})
+            ready = preflight.preflight_in_daemon(params, ctrls, lambda p: {"msg": odom()})
             self.assertTrue(ready["ready_for_motion"])
 
     def test_missing_odometry_is_an_error_with_the_controller(self):
-        from ros2skill.core import preflight as ros2_preflight
-        out = ros2_preflight.preflight_in_daemon(
+        from ros2skill.core import preflight
+        out = preflight.preflight_in_daemon(
             {"controller": "c", "odom_topic": "/odom"}, lambda p: {"controllers": []}, lambda p: {"error": "Timeout"})
         self.assertEqual(out["error"], "Timeout")
 
