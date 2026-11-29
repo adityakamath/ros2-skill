@@ -22,7 +22,7 @@ try:
 except ImportError:  # the geometry needs numpy; everything else here does not
     np = None
 
-from ros2skill.fastd import motion as ros2_fastmotion  # noqa: E402
+from ros2skill.fastd import motion as fastd_motion  # noqa: E402
 from ros2skill.motion import core as ros2_motion_core  # noqa: E402
 from ros2skill.fastd import host as ros2_motionhost  # noqa: E402
 from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
@@ -767,9 +767,9 @@ class TestClient(unittest.TestCase):
             sent.append((op, params))
             return "ok", reply
 
-        with patch.object(ros2_fastmotion, "_request", request), \
-                patch.object(ros2_fastmotion, "restart_stale_daemon", lambda: sent.append(("restart", None))):
-            return sent, ros2_fastmotion.try_publish_until(self.ARGS, self.plan(guard))
+        with patch.object(fastd_motion, "_request", request), \
+                patch.object(fastd_motion, "restart_stale_daemon", lambda: sent.append(("restart", None))):
+            return sent, fastd_motion.try_publish_until(self.ARGS, self.plan(guard))
 
     def test_a_guarded_move_uses_its_own_op(self):
         guard = {"active": True, "sensing": SENSING, "move": MOVE}

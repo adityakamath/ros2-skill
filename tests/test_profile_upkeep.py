@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ros2skill.profile import profile as ros2_profile  # noqa: E402
-from ros2skill.profile import context as context  # noqa: E402
+from ros2skill.profile import context  # noqa: E402
 
 
 class ProfileDir(unittest.TestCase):
@@ -303,36 +303,36 @@ class TestDaemonKeepers(unittest.TestCase):
         self.assertEqual(len(rounds), 2)
 
     def test_a_stale_daemon_is_stopped_and_replaced(self):
-        from ros2skill.fastd import motion as ros2_fastmotion
+        from ros2skill.fastd import motion as fastd_motion
         ran, started = [], []
         with tempfile.TemporaryDirectory() as tmp, \
-                patch.object(ros2_fastmotion, "_FASTD_SOCKET", os.path.join(tmp, "fastd.sock")), \
+                patch.object(fastd_motion, "_FASTD_SOCKET", os.path.join(tmp, "fastd.sock")), \
                 patch.dict(os.environ, {"ROS2_SKILL_NO_AUTOSTART": ""}), \
                 patch("subprocess.run", lambda argv, **k: ran.append(argv[-2:])), \
-                patch.object(ros2_fastmotion, "maybe_autostart", lambda *a: started.append(a)):
+                patch.object(fastd_motion, "maybe_autostart", lambda *a: started.append(a)):
             Path(tmp, "starting").write_text("1")
-            ros2_fastmotion.restart_stale_daemon()
+            fastd_motion.restart_stale_daemon()
             self.assertFalse(Path(tmp, "starting").exists())
         self.assertEqual(ran, [["daemon-fast", "stop"]])
         self.assertEqual(len(started), 1)
 
     def test_it_leaves_the_daemon_alone_when_starting_is_switched_off(self):
-        from ros2skill.fastd import motion as ros2_fastmotion
+        from ros2skill.fastd import motion as fastd_motion
         with patch.dict(os.environ, {"ROS2_SKILL_NO_AUTOSTART": "1"}), \
                 patch("subprocess.run", side_effect=AssertionError("must not stop it")):
-            ros2_fastmotion.restart_stale_daemon()
+            fastd_motion.restart_stale_daemon()
 
     def test_an_old_daemon_that_does_not_know_guarded_moves_is_replaced_and_the_move_runs_locally(self):
-        from ros2skill.fastd import motion as ros2_fastmotion
+        from ros2skill.fastd import motion as fastd_motion
         plan = {"dry_run": False, "euclidean": True, "rotate_angle": None, "operator": "delta", "threshold": 0.3,
                 "msg_data": {}, "field_paths": ["pose.pose.position"], "use_degrees": False, "clamp_notices": [],
                 "safety_action": "ok", "safety_warning": None, "guard": {"active": True, "sensing": {}, "move": {}}}
         args = types.SimpleNamespace(topic="/cmd_vel", msg_type=None, monitor="/odom", monitor_msg_type=None, timeout=5,
                                      rate=None, slow_last=None, slow_factor=0.25)
         restarted = []
-        with patch.object(ros2_fastmotion, "_request", lambda *a: ("ok", {"error": "Unknown fastd op: guarded_move"})), \
-                patch.object(ros2_fastmotion, "restart_stale_daemon", lambda: restarted.append(1)):
-            self.assertIsNone(ros2_fastmotion.try_publish_until(args, plan))
+        with patch.object(fastd_motion, "_request", lambda *a: ("ok", {"error": "Unknown fastd op: guarded_move"})), \
+                patch.object(fastd_motion, "restart_stale_daemon", lambda: restarted.append(1)):
+            self.assertIsNone(fastd_motion.try_publish_until(args, plan))
         self.assertEqual(restarted, [1])
 
     def test_keep_guard_warm_only_subscribes_when_something_can_be_guarded(self):

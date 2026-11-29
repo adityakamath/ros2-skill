@@ -13,7 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from ros2skill.motion import core as ros2_motion_core  # noqa: E402
-from ros2skill.fastd import motion as ros2_fastmotion  # noqa: E402
+from ros2skill.fastd import motion as fastd_motion  # noqa: E402
 from ros2skill.fastd import host  # noqa: E402
 
 
@@ -167,28 +167,28 @@ class TestClientContract(unittest.TestCase):
                                  rate=None, slow_last=None, slow_factor=0.25)
 
     def test_no_socket_means_run_locally(self):
-        with patch.object(ros2_fastmotion, "_request", lambda *a: ("unavailable", None)):
-            self.assertIsNone(ros2_fastmotion.try_publish_until(self.ARGS, self.PLAN))
+        with patch.object(fastd_motion, "_request", lambda *a: ("unavailable", None)):
+            self.assertIsNone(fastd_motion.try_publish_until(self.ARGS, self.PLAN))
 
     def test_a_request_that_may_have_been_received_is_never_retried_locally(self):
         stops = []
-        with patch.object(ros2_fastmotion, "_request", lambda *a: ("lost", None)), \
-                patch.object(ros2_fastmotion, "stop_robot", lambda *a, **k: stops.append(1)):
-            result = ros2_fastmotion.try_publish_until(self.ARGS, self.PLAN)
+        with patch.object(fastd_motion, "_request", lambda *a: ("lost", None)), \
+                patch.object(fastd_motion, "stop_robot", lambda *a, **k: stops.append(1)):
+            result = fastd_motion.try_publish_until(self.ARGS, self.PLAN)
         self.assertTrue(result["cancelled"])
         self.assertEqual(stops, [1])           # velocity zeroed, and no second move
 
     def test_daemon_declining_before_moving_falls_back(self):
-        with patch.object(ros2_fastmotion, "_request", lambda *a: ("ok", {"fallback": True})):
-            self.assertIsNone(ros2_fastmotion.try_publish_until(self.ARGS, self.PLAN))
+        with patch.object(fastd_motion, "_request", lambda *a: ("ok", {"fallback": True})):
+            self.assertIsNone(fastd_motion.try_publish_until(self.ARGS, self.PLAN))
 
     def test_dry_run_and_generic_conditions_stay_local(self):
-        self.assertIsNone(ros2_fastmotion.try_publish_until(self.ARGS, dict(self.PLAN, dry_run=True)))
-        self.assertIsNone(ros2_fastmotion.try_publish_until(self.ARGS, dict(self.PLAN, euclidean=False, operator="above")))
+        self.assertIsNone(fastd_motion.try_publish_until(self.ARGS, dict(self.PLAN, dry_run=True)))
+        self.assertIsNone(fastd_motion.try_publish_until(self.ARGS, dict(self.PLAN, euclidean=False, operator="above")))
 
     def test_kill_switch_env_disables_the_daemon_path(self):
         with patch.dict("os.environ", {"ROS2_SKILL_NO_FASTD": "1"}):
-            self.assertEqual(ros2_fastmotion._request("stop", {}, 1), ("unavailable", None))
+            self.assertEqual(fastd_motion._request("stop", {}, 1), ("unavailable", None))
 
 
 class TestPreflightInDaemon(unittest.TestCase):
