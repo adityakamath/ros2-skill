@@ -487,8 +487,8 @@ class TestKillSessionGraceful(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.core import utils as ros2_utils
-        cls.mod = ros2_utils
+        from ros2skill.core import utils
+        cls.mod = utils
 
     def test_sends_ctrl_c_before_hard_kill(self):
         commands = []
@@ -1112,7 +1112,7 @@ class TestBagParsing(unittest.TestCase):
 class TestBagMetadataLogic(unittest.TestCase):
     """Pure-Python logic tests for ros2_bag helpers.
 
-    No rclpy calls are made by the functions under test, but ros2_utils
+    No rclpy calls are made by the functions under test, but utils
     (imported by ros2_bag) calls sys.exit(1) when rclpy is absent, so the
     rclpy guard is still required to import the module safely.
     """
@@ -1267,7 +1267,7 @@ class TestPkgParsing(unittest.TestCase):
 class TestPkgLogic(unittest.TestCase):
     """Pure-Python logic tests for ros2_pkg with mocked ament_index_python.
 
-    No rclpy calls are made by the functions under test, but ros2_utils
+    No rclpy calls are made by the functions under test, but utils
     (imported by ros2_pkg) calls sys.exit(1) when rclpy is absent, so the
     rclpy guard is still required to import the module safely.
     """
@@ -1379,7 +1379,7 @@ class TestPkgLogic(unittest.TestCase):
 class TestComponentTypesLogic(unittest.TestCase):
     """Pure-Python logic tests for ros2_component.
 
-    No rclpy calls are made by the functions under test, but ros2_utils
+    No rclpy calls are made by the functions under test, but utils
     (imported by ros2_component) calls sys.exit(1) when rclpy is absent, so
     the rclpy guard is still required to import the module safely.
     """
@@ -1447,7 +1447,7 @@ class TestBagInfoCommand(unittest.TestCase):
     error path.  Uses real tempfiles + PyYAML so the filesystem code is
     exercised without a live ROS 2 graph.
 
-    Note: the functions under test make no rclpy calls, but ros2_utils
+    Note: the functions under test make no rclpy calls, but utils
     (imported by ros2_bag) calls sys.exit(1) when rclpy is absent, so
     the rclpy guard is required to import the module safely.
     """
@@ -1631,7 +1631,7 @@ class TestErrorOutputStructure(unittest.TestCase):
     produce a structured JSON-serialisable error rather than an uncaught
     exception that would crash the agent.
 
-    Note: the functions under test make no rclpy calls, but ros2_utils
+    Note: the functions under test make no rclpy calls, but utils
     calls sys.exit(1) when rclpy is absent, so the rclpy guard is required.
     """
 
@@ -1705,7 +1705,7 @@ class TestComponentTypesOutputValidation(unittest.TestCase):
     the output dict is always well-formed regardless of ament index content,
     including edge cases (empty index, comments, blank lines, partial errors).
 
-    Note: the functions under test make no rclpy calls, but ros2_utils
+    Note: the functions under test make no rclpy calls, but utils
     calls sys.exit(1) when rclpy is absent, so the rclpy guard is required.
     """
 
@@ -2210,7 +2210,7 @@ class TestComponentStandaloneLogic(unittest.TestCase):
 
 
 class TestResolveField(unittest.TestCase):
-    """Tests for ros2_utils.resolve_field — the dot-path resolver used by
+    """Tests for utils.resolve_field — the dot-path resolver used by
     publish-until's condition monitor to read live odometry / sensor fields.
 
     Covers the 'motion commands with odometry monitoring (delta, threshold
@@ -2261,8 +2261,8 @@ class TestFuzzyMatch(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        # fuzzy_match lives in ros2_utils (public name, no underscore).
-        # ros2_launch re-exports it, but the canonical import is from ros2_utils.
+        # fuzzy_match lives in utils (public name, no underscore).
+        # ros2_launch re-exports it, but the canonical import is from utils.
         from ros2skill.core.utils import fuzzy_match
         cls._fuzzy_match = staticmethod(fuzzy_match)
 
@@ -2521,7 +2521,7 @@ class TestArgumentIntrospectionExtended(unittest.TestCase):
 class TestDaemonHelpers(unittest.TestCase):
     """Tests for ros2_daemon pure-Python helpers.
 
-    No rclpy calls are made by the functions under test, but ros2_utils
+    No rclpy calls are made by the functions under test, but utils
     (imported by ros2_daemon) calls sys.exit(1) when rclpy is absent, so
     the rclpy guard is still required to import the module safely.
     """
@@ -3429,8 +3429,8 @@ class TestRos2ContextCleanup(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.core import utils as ros2_utils
-        cls.mod = ros2_utils
+        from ros2skill.core import utils
+        cls.mod = utils
 
     def test_shutdown_always_called(self):
         """shutdown() called on normal exit, on RuntimeError, and exception propagates after cleanup."""
@@ -4595,7 +4595,7 @@ class TestPkgMatchHints(unittest.TestCase):
             sys.path.insert(0, scripts)
         # Import only the pure helper — no ROS 2 dependency.
         import importlib, types
-        # Provide a stub for ros2_utils so the import doesn't fail without ROS.
+        # Provide a stub for utils so the import doesn't fail without ROS.
         if "ros2skill.core.utils" not in sys.modules:
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
@@ -5087,9 +5087,9 @@ class TestNav2CmdValidation(unittest.TestCase):
 
     def _capture(self, fn, **kw):
         import argparse
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         captured = []
-        with patch.object(ros2_utils, "output", side_effect=captured.append), \
+        with patch.object(utils, "output", side_effect=captured.append), \
              patch.object(self.mod, "output", side_effect=captured.append):
             fn(argparse.Namespace(**kw))
         return captured[0] if captured else {}
@@ -5169,10 +5169,10 @@ class TestRecentFeatureOutput(unittest.TestCase):
 
     def _capture(self, fn, args_ns):
         import sys as _sys
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         target_mod = _sys.modules[fn.__module__]
         captured = []
-        with patch.object(ros2_utils, "output", side_effect=captured.append), \
+        with patch.object(utils, "output", side_effect=captured.append), \
              patch.object(target_mod, "output", side_effect=captured.append):
             fn(args_ns)
         return captured[0] if captured else {}
@@ -5225,9 +5225,9 @@ class TestFoxglove(unittest.TestCase):
         return argparse.Namespace(**kw)
 
     def _capture(self, fn, ns):
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         captured = []
-        with patch.object(ros2_utils, "output", side_effect=captured.append), \
+        with patch.object(utils, "output", side_effect=captured.append), \
              patch.object(self.mod, "output", side_effect=captured.append):
             fn(ns)
         return captured[0] if captured else {}
@@ -5547,11 +5547,11 @@ class TestSystem(unittest.TestCase):
     # ---- helpers -----------------------------------------------------------
 
     def _capture(self, fn, args):
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         buf = StringIO()
         side = lambda d: buf.write(json.dumps(d))  # noqa: E731
         with (
-            patch.object(ros2_utils, "output", side_effect=side),
+            patch.object(utils, "output", side_effect=side),
             patch.object(self.mod, "output", side_effect=side),
         ):
             fn(args)
@@ -5884,11 +5884,11 @@ class TestNav2MapMode(unittest.TestCase):
         cls.mod = ros2_nav2
 
     def _capture(self, fn, args):
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         buf = StringIO()
         side = lambda d: buf.write(json.dumps(d))  # noqa: E731
         with (
-            patch.object(ros2_utils, "output", side_effect=side),
+            patch.object(utils, "output", side_effect=side),
             patch.object(self.mod, "output", side_effect=side),
         ):
             fn(args)
@@ -6121,11 +6121,11 @@ class TestNav2Localize(unittest.TestCase):
         cls.mod = ros2_nav2
 
     def _capture(self, fn, args):
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         buf = StringIO()
         side = lambda d: buf.write(json.dumps(d))  # noqa: E731
         with (
-            patch.object(ros2_utils, "output", side_effect=side),
+            patch.object(utils, "output", side_effect=side),
             patch.object(self.mod, "output", side_effect=side),
         ):
             fn(args)
@@ -6231,7 +6231,7 @@ class TestMaxBytesSubscribe(unittest.TestCase):
     def _run_subscribe_with_mock_messages(self, messages, max_bytes=None, duration=1.0):
         """Run cmd_topics_subscribe with mock subscriber that returns pre-canned msgs."""
         import json, threading
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         captured = []
         mock_node = MagicMock()
         mock_node.get_topic_names_and_types.return_value = [("/t", ["std_msgs/msg/String"])]
@@ -6266,7 +6266,7 @@ class TestMaxBytesSubscribe(unittest.TestCase):
             patch.object(self.mod, "resolve_topic_type", return_value="std_msgs/msg/String"),
             patch.object(self.mod, "TopicSubscriber", return_value=mock_sub),
             patch("rclpy.executors.SingleThreadedExecutor", return_value=mock_executor),
-            patch.object(ros2_utils, "output", side_effect=captured.append),
+            patch.object(utils, "output", side_effect=captured.append),
             patch.object(self.mod, "output", side_effect=captured.append),
             patch("time.time", side_effect=[0.0, 0.0, 10.0]),  # immediate timeout
         ):
@@ -6319,10 +6319,10 @@ class TestInterfaceShowDepth(unittest.TestCase):
         return self.mod._expand_fields(fields, depth, visited or set())
 
     def _capture(self, fn, args):
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         captured = []
         with (
-            patch.object(ros2_utils, "output", side_effect=captured.append),
+            patch.object(utils, "output", side_effect=captured.append),
             patch.object(self.mod,     "output", side_effect=captured.append),
         ):
             fn(args)

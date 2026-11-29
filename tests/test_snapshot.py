@@ -240,7 +240,7 @@ class TestNotes(unittest.TestCase):
 
 class TestCancellation(unittest.TestCase):
     def test_spin_until_runs_on_cancel_then_reraises(self):
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         calls = []
 
         class Future:
@@ -250,25 +250,25 @@ class TestCancellation(unittest.TestCase):
         def interrupted(node, timeout_sec):
             raise KeyboardInterrupt
 
-        original = ros2_utils.rclpy
-        ros2_utils.rclpy = types_ns(spin_once=interrupted)
+        original = utils.rclpy
+        utils.rclpy = types_ns(spin_once=interrupted)
         try:
             with self.assertRaises(KeyboardInterrupt):
-                ros2_utils.spin_until(object(), Future(), 1e12, on_cancel=lambda: calls.append("cancelled"))
+                utils.spin_until(object(), Future(), 1e12, on_cancel=lambda: calls.append("cancelled"))
         finally:
-            ros2_utils.rclpy = original
+            utils.rclpy = original
         self.assertEqual(calls, ["cancelled"])
 
     def test_spin_until_returns_done_state(self):
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         done = types_ns(done=lambda: True)
-        self.assertTrue(ros2_utils.spin_until(object(), done, 0))
+        self.assertTrue(utils.spin_until(object(), done, 0))
 
     def test_uninterruptible_restores_the_handlers(self):
         import signal
-        from ros2skill.core import utils as ros2_utils
+        from ros2skill.core import utils
         before = signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)
-        with ros2_utils.uninterruptible():
+        with utils.uninterruptible():
             self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
             self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
         self.assertEqual((signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)), before)

@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 try:
-    from ros2skill.core import utils as ros2_utils
+    from ros2skill.core import utils
     from ros2skill.ros import topic
     from ros2skill.profile import profile as ros2_profile
     _ERR = None
@@ -22,10 +22,10 @@ except Exception as exc:  # no ROS 2 environment
 @unittest.skipIf(_ERR, f"ROS 2 python not importable: {_ERR}")
 class TestSpeedPaths(unittest.TestCase):
     def test_nested_contexts_share_one_init_and_one_shutdown(self):
-        ros2_utils._ensure_rclpy()  # rclpy is imported lazily
-        with patch.object(ros2_utils.rclpy, "init") as init, patch.object(ros2_utils.rclpy, "shutdown") as shutdown:
-            with ros2_utils.ros2_context():
-                with ros2_utils.ros2_context():
+        utils._ensure_rclpy()  # rclpy is imported lazily
+        with patch.object(utils.rclpy, "init") as init, patch.object(utils.rclpy, "shutdown") as shutdown:
+            with utils.ros2_context():
+                with utils.ros2_context():
                     init.assert_called_once()
                 shutdown.assert_not_called()
             shutdown.assert_called_once()
