@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 from ros2skill.nav import mission as mission_runner
 from ros2skill.core import safety
-from ros2skill.process import watchdog as ros2_watchdog
+from ros2skill.process import watchdog as heartbeat_watchdog
 class TestWatchdogFailSafeHardened(unittest.TestCase):
     """Test the explicit stale-session and disconnect fail-safe path."""
 
@@ -104,8 +104,8 @@ class TestWatchdogTimeout(unittest.TestCase):
             "estop": mock_estop.return_value,
         }
         
-        with patch.object(ros2_watchdog, 'LOG_PATH', self.log_path):
-            ros2_watchdog.write_log(event)
+        with patch.object(heartbeat_watchdog, 'LOG_PATH', self.log_path):
+            heartbeat_watchdog.write_log(event)
         
         # Verify log was written
         self.assertTrue(os.path.exists(self.log_path))
@@ -131,7 +131,7 @@ class TestWatchdogTimeout(unittest.TestCase):
         """Test that fire_estop calls the CLI estop command."""
         mock_run.return_value = Mock(returncode=0, stdout="stopped", stderr="")
         
-        result = ros2_watchdog.fire_estop()
+        result = heartbeat_watchdog.fire_estop()
         
         self.assertEqual(result["returncode"], 0)
         self.assertIn("stopped", result["stdout"])
@@ -150,8 +150,8 @@ class TestWatchdogTimeout(unittest.TestCase):
             "action": "log",  # Log only, no estop
         }
         
-        with patch.object(ros2_watchdog, 'LOG_PATH', self.log_path):
-            ros2_watchdog.write_log(event)
+        with patch.object(heartbeat_watchdog, 'LOG_PATH', self.log_path):
+            heartbeat_watchdog.write_log(event)
         
         with open(self.log_path, 'r') as f:
             log_data = json.loads(f.read().strip())
@@ -422,9 +422,9 @@ class TestWatchdogEdgeCases(unittest.TestCase):
             {"watchdog_fired": True, "fired_at": time.time() + 2, "timeout_s": 5, "action": "estop"},
         ]
         
-        with patch.object(ros2_watchdog, 'LOG_PATH', self.log_path):
+        with patch.object(heartbeat_watchdog, 'LOG_PATH', self.log_path):
             for event in events:
-                ros2_watchdog.write_log(event)
+                heartbeat_watchdog.write_log(event)
         
         # Verify all entries were written
         with open(self.log_path, 'r') as f:
@@ -439,8 +439,8 @@ class TestWatchdogEdgeCases(unittest.TestCase):
         deep_log_path = os.path.join(self.test_dir, "deep", "log", "test.log")
         
         # Patch LOG_PATH temporarily
-        with patch.object(ros2_watchdog, 'LOG_PATH', deep_log_path):
-            ros2_watchdog.write_log({"test": "entry"})
+        with patch.object(heartbeat_watchdog, 'LOG_PATH', deep_log_path):
+            heartbeat_watchdog.write_log({"test": "entry"})
         
         self.assertTrue(os.path.exists(deep_log_path))
 
