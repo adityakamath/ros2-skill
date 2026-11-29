@@ -47,7 +47,7 @@ class TestDocs(unittest.TestCase):
         tree = _tree(build_parser())
         bad = []
         for doc in DOCS:
-            if doc.name in ("COMMANDS.md", "CHANGELOG.md"):
+            if doc.name in ("COMMANDS.md",):
                 continue
             for lineno, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
                 for m in re.finditer(r"(?:python3\s+\S*ros2_cli\.py|(?:^|[`;(]\s*)CLI)\s+([a-z0-9-]+)(?:\s+([a-z][a-z0-9-]*))?", line):

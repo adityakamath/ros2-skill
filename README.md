@@ -64,4 +64,4 @@ After changing a command's flags, run `python3 scripts/gen_commands_doc.py` (a t
 
 ## Credits
 
-Adapted from [ros-skill](https://github.com/lpigeon/ros-skill) by [@lpigeon](https://github.com/lpigeon). Apache-2.0. History: [CHANGELOG.md](CHANGELOG.md).
+Adapted from [ros-skill](https://github.com/lpigeon/ros-skill) by [@lpigeon](https://github.com/lpigeon). Apache-2.0.
