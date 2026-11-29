@@ -8,12 +8,7 @@ on:
     - cron: "17 3 * * *"
   pull_request:
     paths:
-      - "scripts/ros2skill/ros/topic.py"
-      - "scripts/ros2skill/motion/plan.py"
-      - "scripts/ros2skill/core/utils.py"
-      - "scripts/ros2skill/nav/nav2.py"
-      - "scripts/ros2skill/nav/mission.py"
-      - "scripts/ros2skill/motion/core.py"
+      - "scripts/ros2skill/**"
       - "tests/test_sim_smoke.py"
       - "tests/sim_ci.sh"
 

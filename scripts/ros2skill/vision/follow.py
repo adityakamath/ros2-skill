@@ -373,7 +373,8 @@ def cmd_follow(args):
             if d is None:
                 return None
             h, w = d.shape
-            u, v = int(round(det.u)), int(round(det.v))
+            ch, cw = state["img"].shape[:2]
+            u, v = int(round(det.u * w / cw)), int(round(det.v * h / ch))   # depth may have another resolution than colour
             window = d[max(0, v - 4):min(h, v + 5), max(0, u - 4):min(w, u + 5)]
             window = window[(window > 0.3) & (window < 8)]
             return float(np.median(window)) if window.size >= 5 else None

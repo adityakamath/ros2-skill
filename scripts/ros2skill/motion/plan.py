@@ -588,6 +588,8 @@ def run_plan(plan, run_cli_fn, odom_topic):
                                    "`services call <estop> '{\"data\": false}'`")
                 return
             why = "the obstacle stop ended it" if guarded else "the move was limited downstream"
+            if not odom_topic:
+                why += "; the stop could not be verified without an odometry topic"
             report["estop"] = f"not latched: stopped normally ({why})"
             return
         run_cli_fn(["estop", "--verify-odom-topic", odom_topic] if odom_topic else ["estop"])

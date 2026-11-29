@@ -1016,7 +1016,7 @@ def cmd_topics_publish_stream(args):
             def event(**fields):
                 print(json.dumps(fields), file=sys.stderr, flush=True)
 
-            command, armed, blocked, buffer = (0.0, 0.0, 0.0), None, None, ""
+            command, armed, blocked, buffer, last_arm = (0.0, 0.0, 0.0), None, None, "", 0.0
             last_command_at, ticks, blocked_ticks, ended = time.time(), 0, 0, "duration"
             deadline = time.time() + float(args.duration or 60.0)
             last_sent = payload(0.0, 0.0, 0.0)
@@ -1049,7 +1049,10 @@ def cmd_topics_publish_stream(args):
                     vx, vy, wz = body["linear"]["x"], body["linear"]["y"], body["angular"]["z"]
                     if guard.active and math.hypot(vx, vy) >= 1e-3:
                         moved = armed is None or max(abs(vx - armed[0]), abs(vy - armed[1])) > 0.03 or abs(wz - armed[2]) > 0.15
-                        trip = guard.arm(data, threading.Event()) if (moved or blocked) else guard.poll()
+                        rearm = moved or (blocked and tick - last_arm > 0.5)   # arm() may wait for sensors: not on every blocked tick
+                        if rearm:
+                            last_arm = tick
+                        trip = guard.arm(data, threading.Event()) if rearm else guard.poll()
                         if trip:
                             if not blocked:
                                 event(event="blocked", stopped_by=trip["stopped_by"], obstacle=trip["obstacle"])

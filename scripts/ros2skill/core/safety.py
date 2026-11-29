@@ -97,7 +97,7 @@ def _resolve_runtime_paths(base_dir: Optional[str] = None) -> Dict[str, str]:
             "safety_config_path": os.path.join(root, ".presets", "safety.json"),
             "heartbeat_sentinel": os.path.join(root, ".artifacts", "heartbeat.sentinel"),
             "heartbeat_log": os.path.join(root, ".artifacts", "heartbeat.log"),
-            "watchdog_script": os.path.join(root, "scripts", "ros2skill/process/watchdog.py"),
+            "watchdog_command": _WATCHDOG_COMMAND,
         }
 
     root = _runtime_base_dir(None)
@@ -115,7 +115,7 @@ def _resolve_runtime_paths(base_dir: Optional[str] = None) -> Dict[str, str]:
         "safety_config_path": config_path,
         "heartbeat_sentinel": heartbeat_sentinel,
         "heartbeat_log": heartbeat_log,
-        "watchdog_script": watchdog,
+        "watchdog_command": watchdog,
     }
 
 

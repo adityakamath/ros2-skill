@@ -94,6 +94,9 @@ def restart_stale_daemon():
 
     if os.environ.get("ROS2_SKILL_NO_AUTOSTART"):
         return
+    from ros2skill.motion.core import current_owner
+    if current_owner() is not None:   # another command is moving the robot, maybe inside this daemon: replace it later
+        return
     cli = str(CLI_PATH)
     try:
         subprocess.run([sys.executable, cli, "daemon-fast", "stop"], stdin=subprocess.DEVNULL,

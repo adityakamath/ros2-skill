@@ -1047,7 +1047,7 @@ def _extract_joint_params_from_urdf(urdf_path):
     try:
         tree = ET.parse(str(urdf_path))
         root = tree.getroot()
-        for rc in root.iter("ros2skill.ros.control"):
+        for rc in root.iter("ros2_control"):
             for joint_el in rc.findall("joint"):
                 jname = joint_el.get("name", "").strip()
                 if not jname:

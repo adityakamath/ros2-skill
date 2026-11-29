@@ -119,3 +119,16 @@ class TestEntryPointsHaveHelp(unittest.TestCase):
             out = subprocess.run([sys.executable, *argv, "--help"], capture_output=True, text=True, timeout=20, env=env)
             self.assertEqual(out.returncode, 0, (argv, out.stderr[-300:]))
             self.assertIn("usage", out.stdout.lower(), argv)
+
+
+class TestRenameLeftNothingBehind(unittest.TestCase):
+    """The module rename must not have touched strings that only look like module names."""
+
+    def test_no_xml_tag_or_file_name_was_rewritten_into_a_module_path(self):
+        import re
+        offenders = []
+        for path in (ROOT / "scripts").rglob("*.py"):
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if re.search(r"""iter\(["']ros2skill|join\([^)]*["']ros2skill/""", line):
+                    offenders.append(f"{path.name}:{n}")
+        self.assertEqual(offenders, [])
