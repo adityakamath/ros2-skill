@@ -120,4 +120,4 @@ Before waiting on a topic, run `topics details <topic>`:
 
 1. `topics details <ODOM>`. If `publisher_count == 0`, fall back to open loop immediately. BEST_EFFORT is auto-matched. If matching fails, use `publish-sequence` and tell the user. Never find a QoS mismatch only at timeout.
 2. Subscribe once to the monitor topic and confirm the `--field` path exists. Common mistakes are `twist.linear.x` vs `twist.twist.linear.x` and `pose.position.x` vs `pose.pose.position.x`. If it is missing, check `interface show <type>`. A wrong field makes the robot run to timeout at full speed.
-3. After an uncertain `condition_met: false`, run `estop` and then `topics hz <ODOM>`. At 0 Hz the odom was not received (QoS or publisher down) and the move should fall back to open loop. At a normal rate the condition truly was not met, so apply Rule 21.
+3. After an uncertain `condition_met: false`, run `stop` and then `topics hz <ODOM>`. At 0 Hz the odom was not received (QoS or publisher down) and the move should fall back to open loop. At a normal rate the condition truly was not met, so apply Rule 21.

@@ -87,7 +87,7 @@ The profile is loaded once, with the skill, and is valid all session: do not run
 
 If the graph changes unexpectedly mid-task (a node vanishes, a controller deactivates, a topic goes silent), stop, re-run the Rule 0.1 checks, re-check runtime state, and report what changed.
 
-For `publish-until`/`publish-sequence` over 10 s, run `nodes list` every 10 s (at segment boundaries). If the velocity controller or odom publisher disappears, `estop`, verify, and escalate with the position.
+For `publish-until`/`publish-sequence` over 10 s, run `nodes list` every 10 s (at segment boundaries). If the velocity controller or odom publisher disappears, `stop`, verify (`estop` if the robot does not settle), and escalate with the position.
 
 ## Rule 14 — Path A: forbidden static discovery
 

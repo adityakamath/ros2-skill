@@ -15,9 +15,9 @@ On any error (wrong subcommand, bad flag, type mismatch, timeout, odd output): i
 - **Stalled node** (listed, inputs publishing per `topics hz`, no output): suspect a `SingleThreadedExecutor` blocked by a long callback or a `ReentrantCallbackGroup`. Look in DEBUG logs for a callback that enters and never returns. If source is available, check the executor in `main()`. The fix is a `MultiThreadedExecutor` or a non-blocking callback.
 - **Commands sent, robot not moving** (odom ≈ 0 for more than 2 s). Do these in order, all before telling the user:
   1. `topics hz <VEL_TOPIC> --duration 2`. At 0 Hz the publish itself failed.
-  2. Compare the commanded speed with the binding limit. If it exceeds the limit, the controller silently discards it. After `estop`, reissue at 90% of the ceiling and report it.
+  2. Compare the commanded speed with the binding limit. If it exceeds the limit, the controller silently discards it. After a `stop`, reissue at 90% of the ceiling and report it.
   3. Otherwise check `control list-controllers`, `control list-hardware-components` and `nodes list`.
-- **Motion lockout.** After any motion timeout, error or unexpected stop, do not issue another motion until you have: (1) `estop`, (2) a fresh odom read for the actual pose, (3) a diagnosis (odom rate, controller state), and (4) reported cause and pose. Example: *"Timed out after 60 s. Odom 0 Hz, no velocity controller running, robot did not move. Bring up the controller stack and check odom before retrying."*
+- **Motion lockout.** After any motion timeout, error or unexpected stop, do not issue another motion until you have: (1) `stop --verify-odom-topic <ODOM>`, (2) a fresh odom read for the actual pose, (3) a diagnosis (odom rate, controller state), and (4) reported cause and pose. Example: *"Timed out after 60 s. Odom 0 Hz, no velocity controller running, robot did not move. Bring up the controller stack and check odom before retrying."*
 
 ### Session errors (tmux)
 
@@ -55,7 +55,7 @@ A zero-error return means the request was delivered. It does not mean the effect
 | `topics publish` (state change) | `topics subscribe <t> --max-messages 1 --timeout 3` or `topics hz` |
 | `estop` | Odom `linear.x/y` and `angular.z` all < 0.01 within 5 s (10 s above 20 kg). Otherwise this is a **critical failure**: stop everything and report that the controller or topic may be offline. |
 | Movement completion | (1) `topics hz <ODOM> --duration 1`, flag it if < 5 Hz; (2) read odom until stationary (all < 0.01, else wait 0.5 s and repeat); (3) then read once more and report pose from **that** reading only. If `pose.covariance[0]` or `[35]` is > 0.1, say the estimate may be unreliable. |
-| Motion timeout or error | Rule 18 estop, fresh odom pose, `topics hz` + `control list-controllers`, report actual pose against target and the cause. No further motion until the cause is known. |
+| Motion timeout or error | Rule 18 routine stop, fresh odom pose, `topics hz` + `control list-controllers`, report actual pose against target and the cause. No further motion until the cause is known. |
 
 Never read odom for reporting while the robot is moving or decelerating. If verification fails, diagnose, fix and re-verify. After one automatic retry plus two corrected attempts (3 total), escalate as critical. Mid-motion, do not poll `topics hz` (the command's own stop condition governs). The post-motion odom read is still mandatory.
 

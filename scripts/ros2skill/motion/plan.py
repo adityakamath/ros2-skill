@@ -575,25 +575,24 @@ def run_plan(plan, run_cli_fn, odom_topic):
         report["ok"] = False
         step_report["ok"] = False
         step_report["result"] = _gist(out)
-        # a limiter slowed the move, or the obstacle stop ended it: the robot is controlled, so no latching e-stop
-        guarded = out.get("stopped_by") in ("obstacle", "collision_monitor", "sensor_lost", "no_sensor") \
-            or bool(out.get("obstacle_stop_blocked"))
-        if out.get("limited_downstream") or guarded:
-            stop, _rc = run_cli_fn(["stop", "--verify-odom-topic", odom_topic] if odom_topic else ["stop"])
-            report["cause"] = out.get("error") if guarded else out["limited_downstream"]
-            if odom_topic and not stop.get("verified_stationary"):   # an unconfirmed stop is unsafe (RULES-MOTION Rule 18)
-                run_cli_fn(["estop", "--verify-odom-topic", odom_topic])
-                report["estop"] = ("engaged: the stop did not confirm that the robot is stationary "
-                                   f"({stop.get('verify_error') or 'still moving'}); release it from the joystick or "
-                                   "`services call <estop> '{\"data\": false}'`")
-                return
-            why = "the obstacle stop ended it" if guarded else "the move was limited downstream"
-            if not odom_topic:
-                why += "; the stop could not be verified without an odometry topic"
-            report["estop"] = f"not latched: stopped normally ({why})"
+        # A failed step is not an emergency: stop normally and say why. The e-stop is only for a robot that cannot be
+        # confirmed stationary (RULES-MOTION Rule 18).
+        stop, _rc = run_cli_fn(["stop", "--verify-odom-topic", odom_topic] if odom_topic else ["stop"])
+        if out.get("limited_downstream"):
+            report["cause"], why = out["limited_downstream"], "the move was limited downstream"
+        elif out.get("stopped_by") in ("obstacle", "collision_monitor", "sensor_lost", "no_sensor") or out.get("obstacle_stop_blocked"):
+            report["cause"], why = out.get("error"), "the obstacle stop ended it"
+        else:
+            report["cause"], why = out.get("error") or "the step failed", "the step failed"
+        if odom_topic and not stop.get("verified_stationary"):
+            run_cli_fn(["estop", "--verify-odom-topic", odom_topic])
+            report["estop"] = ("engaged: the stop did not confirm that the robot is stationary "
+                               f"({stop.get('verify_error') or 'still moving'}); release it from the joystick or "
+                               "`services call <estop> '{\"data\": false}'`")
             return
-        run_cli_fn(["estop", "--verify-odom-topic", odom_topic] if odom_topic else ["estop"])
-        report["estop"] = "engaged after a failed step; release it from the joystick or `services call <estop> '{\"data\": false}'`"
+        if not odom_topic:
+            why += "; the stop could not be verified without an odometry topic"
+        report["estop"] = f"not latched: stopped normally ({why})"
 
     for st in steps:
         trace(f"step {st['step']} {st['capability']}")
