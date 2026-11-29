@@ -980,8 +980,8 @@ class TestRangeSources(unittest.TestCase):
 class TestProfileContext(unittest.TestCase):
     def setUp(self):
         from ros2skill.profile import profile
-        from ros2skill.profile import context as ros2_profile_context
-        self.profile, self.context = profile, ros2_profile_context
+        from ros2skill.profile import context as profile_context
+        self.profile, self.context = profile, profile_context
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -998,7 +998,7 @@ class TestProfileContext(unittest.TestCase):
         for patcher in (patch.object(profile, "_PROFILES_DIR", root / "profiles"),
                         patch.dict(os.environ, env, clear=True),
                         patch.object(profile, "_WS_CANDIDATES", [str(self.ws)]),
-                        patch.object(ros2_profile_context, "_live_graph", lambda timeout=2.0: {})):
+                        patch.object(profile_context, "_live_graph", lambda timeout=2.0: {})):
             patcher.start()
             self.addCleanup(patcher.stop)
         profile._RECORD_CACHE.clear()
