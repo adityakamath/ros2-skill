@@ -450,8 +450,8 @@ class TestProfileSafetyOverlay(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.core import safety as ros2_safety
-        cls.ros2_safety = ros2_safety
+        from ros2skill.core import safety as safety_policy
+        cls.ros2_safety = safety_policy
 
     def test_profile_overlay_merges_into_runtime_safety_config(self):
         with tempfile.TemporaryDirectory() as tempdir:

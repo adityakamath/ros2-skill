@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch, MagicMock, call
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from ros2skill.core import safety as ros2_safety
+from ros2skill.core import safety as safety_policy
 from ros2skill.core.safety import DEFAULT_CONFIG
 
 
@@ -37,7 +37,7 @@ class TestVelocityLimitEnforcement(unittest.TestCase):
         
         # Safe velocity
         safe_msg = {"linear": {"x": 0.3, "y": 0.0, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": 0.0}}
-        ok, action, capped, detail = ros2_safety.validate_publish(
+        ok, action, capped, detail = safety_policy.validate_publish(
             "/cmd_vel", safe_msg, "geometry_msgs/msg/Twist", config=config
         )
         self.assertTrue(ok)
@@ -45,7 +45,7 @@ class TestVelocityLimitEnforcement(unittest.TestCase):
         
         # Unsafe velocity
         unsafe_msg = {"linear": {"x": 2.0, "y": 0.0, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": 0.0}}
-        ok, action, capped, detail = ros2_safety.validate_publish(
+        ok, action, capped, detail = safety_policy.validate_publish(
             "/cmd_vel", unsafe_msg, "geometry_msgs/msg/Twist", config=config
         )
         self.assertFalse(ok)
@@ -65,7 +65,7 @@ class TestVelocityLimitEnforcement(unittest.TestCase):
         
         # Velocity that needs capping (norm = 2.0)
         msg = {"linear": {"x": 2.0, "y": 0.0, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": 0.0}}
-        ok, action, capped, detail = ros2_safety.validate_publish(
+        ok, action, capped, detail = safety_policy.validate_publish(
             "/cmd_vel", msg, "geometry_msgs/msg/Twist", config=config
         )
         self.assertTrue(ok)
@@ -84,7 +84,7 @@ class TestVelocityLimitEnforcement(unittest.TestCase):
         config["velocity_limits"]["linear_max_norm"] = 0.5
         
         msg = {"linear": {"x": 2.0, "y": 0.0, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": 0.0}}
-        ok, action, capped, detail = ros2_safety.validate_publish(
+        ok, action, capped, detail = safety_policy.validate_publish(
             "/cmd_vel", msg, "geometry_msgs/msg/Twist", config=config
         )
         self.assertTrue(ok)
@@ -101,7 +101,7 @@ class TestVelocityLimitEnforcement(unittest.TestCase):
         
         # Violates linear_x limit
         msg1 = {"linear": {"x": 0.4, "y": 0.0, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": 0.0}}
-        ok, action, _, detail = ros2_safety.validate_publish(
+        ok, action, _, detail = safety_policy.validate_publish(
             "/cmd_vel", msg1, "geometry_msgs/msg/Twist", config=config
         )
         self.assertFalse(ok)
@@ -110,7 +110,7 @@ class TestVelocityLimitEnforcement(unittest.TestCase):
         
         # Violates angular_z limit
         msg2 = {"linear": {"x": 0.2, "y": 0.0, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": 0.6}}
-        ok, action, _, detail = ros2_safety.validate_publish(
+        ok, action, _, detail = safety_policy.validate_publish(
             "/cmd_vel", msg2, "geometry_msgs/msg/Twist", config=config
         )
         self.assertFalse(ok)
@@ -123,7 +123,7 @@ class TestVelocityLimitEnforcement(unittest.TestCase):
         config["velocity_limits"]["enabled"] = False
         
         msg = {"linear": {"x": 100.0, "y": 0.0, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": 0.0}}
-        ok, action, _, _ = ros2_safety.validate_publish(
+        ok, action, _, _ = safety_policy.validate_publish(
             "/cmd_vel", msg, "geometry_msgs/msg/Twist", config=config
         )
         self.assertTrue(ok)
@@ -143,15 +143,15 @@ class TestGeofenceEnforcement(unittest.TestCase):
         config["geofence"]["circle"]["radius_m"] = 5.0
         
         # Inside geofence
-        ok, reason, detail = ros2_safety.check_geofence(3.0, 4.0, config=config)
+        ok, reason, detail = safety_policy.check_geofence(3.0, 4.0, config=config)
         self.assertTrue(ok)
         
         # On boundary (should be allowed)
-        ok, reason, detail = ros2_safety.check_geofence(5.0, 0.0, config=config)
+        ok, reason, detail = safety_policy.check_geofence(5.0, 0.0, config=config)
         self.assertTrue(ok)
         
         # Outside geofence
-        ok, reason, detail = ros2_safety.check_geofence(10.0, 0.0, config=config)
+        ok, reason, detail = safety_policy.check_geofence(10.0, 0.0, config=config)
         self.assertFalse(ok)
         self.assertIn("outside", reason.lower())
 
@@ -166,20 +166,20 @@ class TestGeofenceEnforcement(unittest.TestCase):
         config["geofence"]["rectangle"]["y_max"] = 5.0
         
         # Inside geofence
-        ok, _, _ = ros2_safety.check_geofence(5.0, 3.0, config=config)
+        ok, _, _ = safety_policy.check_geofence(5.0, 3.0, config=config)
         self.assertTrue(ok)
         
         # On boundary (should be allowed)
-        ok, _, _ = ros2_safety.check_geofence(10.0, 5.0, config=config)
+        ok, _, _ = safety_policy.check_geofence(10.0, 5.0, config=config)
         self.assertTrue(ok)
         
         # Outside X bounds
-        ok, reason, _ = ros2_safety.check_geofence(15.0, 0.0, config=config)
+        ok, reason, _ = safety_policy.check_geofence(15.0, 0.0, config=config)
         self.assertFalse(ok)
         self.assertIn("outside", reason.lower())
         
         # Outside Y bounds
-        ok, reason, _ = ros2_safety.check_geofence(0.0, 10.0, config=config)
+        ok, reason, _ = safety_policy.check_geofence(0.0, 10.0, config=config)
         self.assertFalse(ok)
 
     def test_disabled_geofence(self):
@@ -190,7 +190,7 @@ class TestGeofenceEnforcement(unittest.TestCase):
         config["geofence"]["circle"]["radius_m"] = 1.0
         
         # Should allow even though outside radius
-        ok, reason, _ = ros2_safety.check_geofence(100.0, 100.0, config=config)
+        ok, reason, _ = safety_policy.check_geofence(100.0, 100.0, config=config)
         self.assertTrue(ok)
 
     def test_geofence_with_offset_center(self):
@@ -203,15 +203,15 @@ class TestGeofenceEnforcement(unittest.TestCase):
         config["geofence"]["circle"]["radius_m"] = 5.0
         
         # Should be inside (distance = 0)
-        ok, _, _ = ros2_safety.check_geofence(10.0, 20.0, config=config)
+        ok, _, _ = safety_policy.check_geofence(10.0, 20.0, config=config)
         self.assertTrue(ok)
         
         # Should be inside (distance < 5)
-        ok, _, _ = ros2_safety.check_geofence(13.0, 24.0, config=config)
+        ok, _, _ = safety_policy.check_geofence(13.0, 24.0, config=config)
         self.assertTrue(ok)
         
         # Should be outside
-        ok, _, _ = ros2_safety.check_geofence(0.0, 0.0, config=config)
+        ok, _, _ = safety_policy.check_geofence(0.0, 0.0, config=config)
         self.assertFalse(ok)
 
 
@@ -226,21 +226,21 @@ class TestCommandFilter(unittest.TestCase):
         config["command_filter"]["blocklist"] = ["topics publish", "services call", "nav2 go"]
         
         # Blocked commands
-        ok, reason, _ = ros2_safety.check_command("topics", "publish", config=config)
+        ok, reason, _ = safety_policy.check_command("topics", "publish", config=config)
         self.assertFalse(ok)
         self.assertIn("blocked", reason.lower())
         
-        ok, _, _ = ros2_safety.check_command("services", "call", config=config)
+        ok, _, _ = safety_policy.check_command("services", "call", config=config)
         self.assertFalse(ok)
         
-        ok, _, _ = ros2_safety.check_command("nav2", "go", config=config)
+        ok, _, _ = safety_policy.check_command("nav2", "go", config=config)
         self.assertFalse(ok)
         
         # Allowed commands
-        ok, _, _ = ros2_safety.check_command("topics", "list", config=config)
+        ok, _, _ = safety_policy.check_command("topics", "list", config=config)
         self.assertTrue(ok)
         
-        ok, _, _ = ros2_safety.check_command("nav2", "status", config=config)
+        ok, _, _ = safety_policy.check_command("nav2", "status", config=config)
         self.assertTrue(ok)
 
     def test_allowlist_mode(self):
@@ -251,21 +251,21 @@ class TestCommandFilter(unittest.TestCase):
         config["command_filter"]["allowlist"] = ["topics list", "nodes list", "nav2 status"]
         
         # Allowed commands
-        ok, _, _ = ros2_safety.check_command("topics", "list", config=config)
+        ok, _, _ = safety_policy.check_command("topics", "list", config=config)
         self.assertTrue(ok)
         
-        ok, _, _ = ros2_safety.check_command("nodes", "list", config=config)
+        ok, _, _ = safety_policy.check_command("nodes", "list", config=config)
         self.assertTrue(ok)
         
-        ok, _, _ = ros2_safety.check_command("nav2", "status", config=config)
+        ok, _, _ = safety_policy.check_command("nav2", "status", config=config)
         self.assertTrue(ok)
         
         # Blocked commands (not in allowlist)
-        ok, reason, _ = ros2_safety.check_command("topics", "publish", config=config)
+        ok, reason, _ = safety_policy.check_command("topics", "publish", config=config)
         self.assertFalse(ok)
         self.assertIn("not in allowlist", reason.lower())
         
-        ok, _, _ = ros2_safety.check_command("nav2", "go", config=config)
+        ok, _, _ = safety_policy.check_command("nav2", "go", config=config)
         self.assertFalse(ok)
 
     def test_safety_commands_always_allowed(self):
@@ -276,13 +276,13 @@ class TestCommandFilter(unittest.TestCase):
         config["command_filter"]["blocklist"] = ["safety", "estop"]
         
         # Safety and estop should still be allowed
-        ok, _, _ = ros2_safety.check_command("safety", "show", config=config)
+        ok, _, _ = safety_policy.check_command("safety", "show", config=config)
         self.assertTrue(ok)
         
-        ok, _, _ = ros2_safety.check_command("safety", "disable", config=config)
+        ok, _, _ = safety_policy.check_command("safety", "disable", config=config)
         self.assertTrue(ok)
         
-        ok, _, _ = ros2_safety.check_command("estop", None, config=config)
+        ok, _, _ = safety_policy.check_command("estop", None, config=config)
         self.assertTrue(ok)
 
     def test_wildcard_blocking(self):
@@ -293,13 +293,13 @@ class TestCommandFilter(unittest.TestCase):
         config["command_filter"]["blocklist"] = ["nav2"]
         
         # All nav2 subcommands should be blocked
-        ok, _, _ = ros2_safety.check_command("nav2", "go", config=config)
+        ok, _, _ = safety_policy.check_command("nav2", "go", config=config)
         self.assertFalse(ok)
         
-        ok, _, _ = ros2_safety.check_command("nav2", "rotate", config=config)
+        ok, _, _ = safety_policy.check_command("nav2", "rotate", config=config)
         self.assertFalse(ok)
         
-        ok, _, _ = ros2_safety.check_command("nav2", "cancel", config=config)
+        ok, _, _ = safety_policy.check_command("nav2", "cancel", config=config)
         self.assertFalse(ok)
 
     def test_disabled_command_filter(self):
@@ -310,7 +310,7 @@ class TestCommandFilter(unittest.TestCase):
         config["command_filter"]["blocklist"] = ["topics publish"]
         
         # Should be allowed even though in blocklist
-        ok, _, _ = ros2_safety.check_command("topics", "publish", config=config)
+        ok, _, _ = safety_policy.check_command("topics", "publish", config=config)
         self.assertTrue(ok)
 
 
@@ -328,8 +328,8 @@ class TestHeartbeatSystem(unittest.TestCase):
         """Test that heartbeat touch creates/updates sentinel file."""
         sentinel_path = os.path.join(self.test_dir, "heartbeat.sentinel")
         
-        with patch.object(ros2_safety, "_HEARTBEAT_SENTINEL", sentinel_path):
-            result = ros2_safety.heartbeat_touch()
+        with patch.object(safety_policy, "_HEARTBEAT_SENTINEL", sentinel_path):
+            result = safety_policy.heartbeat_touch()
         
         self.assertTrue(os.path.exists(sentinel_path))
         self.assertEqual(result["path"], sentinel_path)
@@ -339,13 +339,13 @@ class TestHeartbeatSystem(unittest.TestCase):
         """Test that repeated touches update mtime."""
         sentinel_path = os.path.join(self.test_dir, "heartbeat.sentinel")
         
-        with patch.object(ros2_safety, "_HEARTBEAT_SENTINEL", sentinel_path):
-            ros2_safety.heartbeat_touch()
+        with patch.object(safety_policy, "_HEARTBEAT_SENTINEL", sentinel_path):
+            safety_policy.heartbeat_touch()
             mtime1 = os.path.getmtime(sentinel_path)
             
             time.sleep(0.1)
             
-            ros2_safety.heartbeat_touch()
+            safety_policy.heartbeat_touch()
             mtime2 = os.path.getmtime(sentinel_path)
         
         self.assertGreater(mtime2, mtime1)
@@ -390,7 +390,7 @@ class TestConfigManagement(unittest.TestCase):
 
     def test_load_config_creates_default(self):
         """Test that load_config creates default config if not exists."""
-        config = ros2_safety.load_config(base_dir=self.test_dir)
+        config = safety_policy.load_config(base_dir=self.test_dir)
         
         self.assertIn("velocity_limits", config)
         self.assertIn("geofence", config)
@@ -407,9 +407,9 @@ class TestConfigManagement(unittest.TestCase):
         config["velocity_limits"]["linear_max_norm"] = 1.5
         config["geofence"]["enabled"] = True
         
-        ros2_safety.save_config(config, base_dir=self.test_dir)
+        safety_policy.save_config(config, base_dir=self.test_dir)
         
-        loaded = ros2_safety.load_config(base_dir=self.test_dir)
+        loaded = safety_policy.load_config(base_dir=self.test_dir)
         self.assertEqual(loaded["velocity_limits"]["linear_max_norm"], 1.5)
         self.assertTrue(loaded["geofence"]["enabled"])
 
@@ -429,7 +429,7 @@ class TestConfigManagement(unittest.TestCase):
             "heartbeat": DEFAULT_CONFIG["heartbeat"],
         }
         
-        validated, warnings = ros2_safety._validate_config(config)
+        validated, warnings = safety_policy._validate_config(config)
         
         self.assertEqual(validated["velocity_limits"]["on_violation"], "reject")
         self.assertEqual(validated["velocity_limits"]["linear_max_norm"], 0.5)
