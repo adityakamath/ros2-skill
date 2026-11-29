@@ -34,6 +34,7 @@ All notable changes to ros2-skill will be documented in this file.
 - `references/GUIDES.md`; `COMMANDS.md` generated from the parser; `pytest --live` and `--sim`.
 
 ### Changed
+- Fewer script files (47 to 43): the stop-condition tracker (`ros2_condition`), the one-motion-at-a-time lock (`ros2_motion_lock`) and `braking` (`ros2_braking`) moved into `ros2_motion_core`; named places (`ros2_places`) and `notes` (`ros2_notes`) became `ros2_memory`. Behaviour and command names are unchanged; the modules stay free of rclpy. Import time is the same (about 7 ms for the ros2 modules of a typical command).
 - `plan --run` is about 0.8 s faster end to end (4.65 s to 3.9 s for a 0.1 m move): argparse no longer does gettext lookups (about 0.1 s per call, including daemon-served calls: `snapshot` 0.31 s to 0.26 s), `publish-until` skips its discovery node when the plan passes message types, `stop` overlaps its odometry read with the zero burst, and the burst after `publish-until` is 0.2 s instead of 0.5 s.
 - `plan --run` refuses a goal if any part is not understood; before, it silently ran the parts it understood.
 - The pre-motion check re-reads odometry up to twice when the first sample is just above the stationary threshold (noise at rest peaks at 0.0099 rad/s); a moving robot still blocks.

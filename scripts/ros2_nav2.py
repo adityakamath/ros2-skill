@@ -45,7 +45,7 @@ _NAV2_ACTION = "/navigate_to_pose"
 _NAV_TIMEOUT = 120.0
 
 _MISSION_DIR = pathlib.Path(__file__).resolve().parent.parent / ".artifacts" / "missions"
-from ros2_places import PLACE_DIR as _PLACE_DIR  # noqa: E402  (shared with `plan`, which must not import rclpy)
+from ros2_memory import PLACE_DIR as _PLACE_DIR  # noqa: E402  (shared with `plan`, which must not import rclpy)
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +280,7 @@ def _save_place(place: dict) -> pathlib.Path:
 
 
 def _list_places() -> list[dict]:
-    from ros2_places import list_places
+    from ros2_memory import list_places
     return list_places(_PLACE_DIR)
 
 

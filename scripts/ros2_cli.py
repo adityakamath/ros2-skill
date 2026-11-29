@@ -1995,12 +1995,12 @@ DISPATCH = {
     ("context", None): cmd_context,
     ("stop", None): ("ros2_topic", "cmd_stop"),
     ("snapshot", None): ("ros2_snapshot", "cmd_snapshot"),
-    ("notes", "remember"): ("ros2_notes", "cmd_notes"),
-    ("notes", "recall"): ("ros2_notes", "cmd_notes"),
-    ("notes", "forget"): ("ros2_notes", "cmd_notes"),
-    ("braking", "measure"): ("ros2_braking", "cmd_braking"),
-    ("braking", "show"): ("ros2_braking", "cmd_braking"),
-    ("braking", "clear"): ("ros2_braking", "cmd_braking"),
+    ("notes", "remember"): ("ros2_memory", "cmd_notes"),
+    ("notes", "recall"): ("ros2_memory", "cmd_notes"),
+    ("notes", "forget"): ("ros2_memory", "cmd_notes"),
+    ("braking", "measure"): ("ros2_motion_core", "cmd_braking"),
+    ("braking", "show"): ("ros2_motion_core", "cmd_braking"),
+    ("braking", "clear"): ("ros2_motion_core", "cmd_braking"),
     ("look", None): ("ros2_snapshot", "cmd_look"),
     ("plan", None): ("ros2_plan", "cmd_plan"),
     ("estop", None): ("ros2_topic", "cmd_estop"),
@@ -2335,7 +2335,7 @@ def main():
         pass
     if handler:
         try:
-            from ros2_motion_lock import MotionBusy, is_motion, motion_lock
+            from ros2_motion_core import MotionBusy, is_motion, motion_lock
             from ros2_fastmotion import try_serve
 
             def run():

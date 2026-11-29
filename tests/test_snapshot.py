@@ -167,7 +167,7 @@ class TestSlowMove(unittest.TestCase):
 
 class TestBraking(unittest.TestCase):
     def test_decel_from_coast(self):
-        from ros2_braking import decel_from_coast
+        from ros2_motion_core import decel_from_coast
         self.assertAlmostEqual(decel_from_coast(0.2, 0.06), 0.333, places=3)
         self.assertIsNone(decel_from_coast(0.2, 0.001))   # inside odometry noise
         self.assertIsNone(decel_from_coast(0, 0.05))
@@ -176,34 +176,34 @@ class TestBraking(unittest.TestCase):
         import json
         import tempfile
         from pathlib import Path
-        import ros2_braking
+        import ros2_motion_core as ros2_braking
         from ros2_topic import compute_decel_params
-        original = ros2_braking.STORE
+        original = ros2_braking.BRAKING_STORE
         with tempfile.TemporaryDirectory() as tmp:
-            ros2_braking.STORE = Path(tmp) / "braking.json"
+            ros2_braking.BRAKING_STORE = Path(tmp) / "braking.json"
             try:
-                ros2_braking.STORE.write_text(json.dumps({"linear_mps2": 0.25}))
+                ros2_braking.BRAKING_STORE.write_text(json.dumps({"linear_mps2": 0.25}))
                 zone, _factor, meta = compute_decel_params({"linear": {"x": 0.2}}, 1.0, False, False, None)
                 self.assertAlmostEqual(zone, 0.08, places=3)       # 0.2² / (2 × 0.25)
                 self.assertEqual(meta["params_source"], "measured braking")
-                ros2_braking.STORE.unlink()
+                ros2_braking.BRAKING_STORE.unlink()
                 zone, _factor, meta = compute_decel_params({"linear": {"x": 0.2}}, 1.0, False, False, None)
                 self.assertAlmostEqual(zone, 0.05, places=3)   # default 0.5 m/s² → 0.04, floor 0.05
             finally:
-                ros2_braking.STORE = original
+                ros2_braking.BRAKING_STORE = original
 
 
 class TestNotes(unittest.TestCase):
     def setUp(self):
         import tempfile
         from pathlib import Path
-        import ros2_notes
-        self.mod, self.original = ros2_notes, ros2_notes.STORE
+        import ros2_memory as ros2_notes
+        self.mod, self.original = ros2_notes, ros2_notes.NOTES_STORE
         self.tmp = tempfile.TemporaryDirectory()
-        ros2_notes.STORE = Path(self.tmp.name) / "notes.json"
+        ros2_notes.NOTES_STORE = Path(self.tmp.name) / "notes.json"
 
     def tearDown(self):
-        self.mod.STORE = self.original
+        self.mod.NOTES_STORE = self.original
         self.tmp.cleanup()
 
     def test_remember_and_recall_newest_first(self):
@@ -222,7 +222,7 @@ class TestNotes(unittest.TestCase):
         self.assertFalse(self.mod.forget(99))
 
     def test_corrupt_store_reads_as_empty(self):
-        self.mod.STORE.write_text("{not json")
+        self.mod.NOTES_STORE.write_text("{not json")
         self.assertEqual(self.mod.recall(), [])
         self.assertEqual(self.mod.remember("fresh")["id"], 1)
 

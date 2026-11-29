@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import ros2_condition  # noqa: E402
+import ros2_motion_core  # noqa: E402
 import ros2_fastmotion  # noqa: E402
 import ros2_motionhost  # noqa: E402
 
@@ -56,7 +56,7 @@ MOVE = {"topic": "/cmd_vel", "msg": {"linear": {"x": 0.1, "y": 0.0, "z": 0.0}, "
 class TestConditionTracker(unittest.TestCase):
     def test_euclidean_distance_met(self):
         stop = threading.Event()
-        t = ros2_condition.ConditionTracker(["pose.pose.position"], "delta", 0.3, stop, euclidean=True)
+        t = ros2_motion_core.ConditionTracker(["pose.pose.position"], "delta", 0.3, stop, euclidean=True)
         t.update(odom(0, 0))
         t.update(odom(0.2, 0))
         self.assertFalse(stop.is_set())
@@ -66,7 +66,7 @@ class TestConditionTracker(unittest.TestCase):
 
     def test_rotation_accumulates_and_unwraps(self):
         stop = threading.Event()
-        t = ros2_condition.ConditionTracker("pose.pose.orientation", None, None, stop, rotate=1.0)
+        t = ros2_motion_core.ConditionTracker("pose.pose.orientation", None, None, stop, rotate=1.0)
         for yaw in (0.0, 0.4, 0.8, 1.05):
             t.update(odom(yaw=yaw))
         self.assertTrue(stop.is_set())
@@ -74,7 +74,7 @@ class TestConditionTracker(unittest.TestCase):
 
     def test_missing_field_is_an_error_not_a_hang(self):
         stop = threading.Event()
-        t = ros2_condition.ConditionTracker(["pose.pose.nothing"], "delta", 0.3, stop, euclidean=True)
+        t = ros2_motion_core.ConditionTracker(["pose.pose.nothing"], "delta", 0.3, stop, euclidean=True)
         t.update(odom())
         self.assertTrue(stop.is_set())
         self.assertIn("not found", t.field_error)

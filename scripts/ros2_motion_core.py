@@ -1,13 +1,25 @@
 #!/usr/bin/env python3
-"""Closed-loop move helpers shared by the CLI and the fast daemon: velocity clamping, decel-zone maths, slow-move check.
+"""Closed-loop motion, shared by the CLI and the fast daemon, free of rclpy so a call served by the daemon never
+imports it. Sections:
 
-Free of rclpy (node arguments are duck-typed) so a call served by the daemon never imports it.
+  * velocity clamping, decel-zone maths, the slow-move check, ``publish-until`` validation, the obstacle-stop setup;
+  * stop conditions for a move (``ConditionTracker``);
+  * one motion command at a time (``motion_lock``, ``interrupt_owner``);
+  * measured braking (``braking measure|show|clear`` and the stored deceleration).
 """
 
 import copy
+import json
 import math
+import os
 import re
+import signal
+import threading
 import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from ros2_utils import resolve_field
 
 _DECEL_DEFAULTS = {
     'a_max_linear':  0.5,    # m/s²   — conservative linear accel fallback
@@ -167,7 +179,6 @@ def compute_decel_params(msg_data, distance, is_rotation, is_degrees, node):
         nodes_list = []
 
     try:
-        from ros2_braking import load_braking
         measured = load_braking()
     except Exception:
         measured = None
@@ -327,7 +338,6 @@ def prepare_guard(args, msg_data, topic, msg_type=""):
         if not disabled:
             from ros2_profile_context import guard_inputs
             summary, overrides = guard_inputs()
-        from ros2_braking import load_braking
         measured = load_braking()
         guard = ros2_obstacle.resolve(
             summary, msg_data, topic, msg_type or "", overrides, clearance=clearance, radius=_number(args, "robot_radius"),
@@ -492,3 +502,375 @@ def probe_throttle(node, publish, wait, upstream, samples=15):
         for sub in subs:
             node.destroy_subscription(sub)
     return None
+
+
+# ---------------------------------------------------------------------------
+# Stop conditions for a move (shared by publish-until and the daemon)
+# ---------------------------------------------------------------------------
+
+def quaternion_to_yaw(q):
+    """Yaw (rad) from a quaternion (x, y, z, w)."""
+    x, y, z, w = q
+    return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+
+
+def normalize_angle(angle):
+    """Wrap an angle to [-pi, pi]."""
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+
+class ConditionTracker:
+    """Evaluates a stop condition on each odometry (or any monitored) message dict: ``update(msg_dict)``."""
+
+    def __init__(self, field, operator, threshold, stop_event, euclidean=False, rotate=None):
+        self.euclidean = euclidean
+        self.rotate = rotate
+        if isinstance(field, list):
+            self.fields = field
+            self.field = field[0]
+        else:
+            self.fields = [field]
+            self.field = field
+        self.operator = operator
+        self.threshold = threshold
+        self.stop_event = stop_event
+
+        self.start_value = None
+        self.current_value = None
+        self.start_values = None
+        self.current_values = None
+        self.euclidean_distance = None
+
+        # Rotation-specific
+        self.start_yaw = None
+        self.last_yaw = None
+        self.accumulated_rotation = 0.0
+        self.rotation_delta = None
+
+        self.start_msg = None
+        self.end_msg = None
+        self.field_error = None
+        self.lock = threading.Lock()
+
+    def update(self, msg_dict):
+        with self.lock:
+            if self.stop_event.is_set():
+                return
+
+
+            if self.euclidean:
+                values = []
+                for fp in self.fields:
+                    try:
+                        v = resolve_field(msg_dict, fp)
+                    except (KeyError, IndexError, TypeError) as e:
+                        self.field_error = f"Field '{fp}' not found in monitor message: {e}"
+                        self.stop_event.set()
+                        return
+
+                    if isinstance(v, dict):
+                        numeric_children = [
+                            (k, float(v[k]))
+                            for k in sorted(v.keys())
+                            if isinstance(v[k], (int, float))
+                        ]
+                        if not numeric_children:
+                            self.field_error = (
+                                f"Field '{fp}' resolves to a dict with no direct numeric "
+                                f"sub-fields (keys: {sorted(v.keys())}). "
+                                f"Specify a leaf field such as {fp}.x"
+                            )
+                            self.stop_event.set()
+                            return
+                        values.extend(val for _, val in numeric_children)
+                    else:
+                        try:
+                            values.append(float(v))
+                        except (TypeError, ValueError) as e:
+                            self.field_error = f"Field '{fp}' not numeric in monitor message: {e}"
+                            self.stop_event.set()
+                            return
+
+                if self.start_values is None:
+                    self.start_values = values[:]
+                    self.start_msg = msg_dict
+
+                self.current_values = values
+                dist = math.sqrt(
+                    sum((c - s) ** 2 for c, s in zip(values, self.start_values))
+                )
+                self.euclidean_distance = dist
+
+                if dist >= float(self.threshold):
+                    self.end_msg = msg_dict
+                    self.stop_event.set()
+
+            elif self.rotate is not None:
+                try:
+                    quat = None
+                    for path in ['pose.pose.orientation', 'orientation']:
+                        try:
+                            quat = resolve_field(msg_dict, path)
+                            if quat and isinstance(quat, dict):
+                                break
+                        except (KeyError, IndexError, TypeError):
+                            continue
+
+                    if not quat or not isinstance(quat, dict):
+                        self.field_error = "Could not find quaternion (pose.pose.orientation) in odometry message for rotation monitoring"
+                        self.stop_event.set()
+                        return
+
+                    try:
+                        qx = float(quat.get('x', 0))
+                        qy = float(quat.get('y', 0))
+                        qz = float(quat.get('z', 0))
+                        qw = float(quat.get('w', 1))
+                    except (TypeError, ValueError) as e:
+                        self.field_error = f"Quaternion values must be numeric: {e}"
+                        self.stop_event.set()
+                        return
+
+                    current_yaw = quaternion_to_yaw((qx, qy, qz, qw))
+
+                    if self.start_yaw is None:
+                        self.start_yaw = current_yaw
+                        self.last_yaw = current_yaw
+                        self.start_msg = msg_dict
+                        return
+
+                    step = normalize_angle(current_yaw - self.last_yaw)
+                    self.accumulated_rotation += step
+                    self.last_yaw = current_yaw
+                    self.rotation_delta = self.accumulated_rotation
+
+                    target = self.rotate
+                    if target > 0 and self.accumulated_rotation >= target:
+                        self.end_msg = msg_dict
+                        self.stop_event.set()
+                    elif target < 0 and self.accumulated_rotation <= target:
+                        self.end_msg = msg_dict
+                        self.stop_event.set()
+
+                except Exception as e:
+                    self.field_error = f"Rotation monitoring error: {e}"
+                    self.stop_event.set()
+                    return
+
+            else:
+                try:
+                    value = resolve_field(msg_dict, self.field)
+                except (KeyError, IndexError, TypeError, ValueError) as e:
+                    self.field_error = f"Field '{self.field}' not found in monitor message: {e}"
+                    self.stop_event.set()
+                    return
+
+                try:
+                    numeric_value = float(value)
+                except (TypeError, ValueError):
+                    numeric_value = None
+
+                if self.start_value is None:
+                    self.start_value = value
+                    self.start_msg = msg_dict
+
+                self.current_value = value
+
+                condition_met = False
+                if self.operator == 'delta':
+                    if numeric_value is not None and self.start_value is not None:
+                        try:
+                            delta = numeric_value - float(self.start_value)
+                            thr = float(self.threshold)
+                            condition_met = delta >= thr if thr >= 0 else delta <= thr
+                        except (TypeError, ValueError):
+                            pass
+                elif self.operator == 'above':
+                    if numeric_value is not None:
+                        condition_met = numeric_value > float(self.threshold)
+                elif self.operator == 'below':
+                    if numeric_value is not None:
+                        condition_met = numeric_value < float(self.threshold)
+                elif self.operator == 'equals':
+                    if numeric_value is not None:
+                        try:
+                            condition_met = abs(numeric_value - float(self.threshold)) < 1e-9
+                        except (TypeError, ValueError):
+                            condition_met = str(value) == str(self.threshold)
+                    else:
+                        condition_met = str(value) == str(self.threshold)
+
+                if condition_met:
+                    self.end_msg = msg_dict
+                    self.stop_event.set()
+
+
+# ---------------------------------------------------------------------------
+# One motion command at a time (RULES-MOTION Rule 23, enforced in code)
+# ---------------------------------------------------------------------------
+
+# One motion command at a time (RULES-MOTION Rule 23, enforced in code).
+# 
+# Motion commands take a lock file holding the owner's pid. A second motion command refuses to start
+# while the owner is alive; ``estop`` interrupts the owner (SIGINT, so its ``finally`` zero-velocity
+# burst runs) and clears the lock. A dead owner's lock is ignored.
+
+LOCK_PATH = Path(__file__).resolve().parent.parent / ".artifacts" / "motion.lock"
+
+# (command, subcommand) pairs that drive the robot and must not overlap.
+MOTION_COMMANDS = frozenset({
+    ("topics", "publish-until"), ("topics", "publish-sequence"),
+    ("nav2", "go"), ("nav2", "go-waypoints"), ("nav2", "rotate"), ("nav2", "move-timed"),
+})
+
+
+def is_motion(command, subcommand, args=None):
+    """True for commands that drive the robot (``nav2 place go`` included; other place subcommands don't)."""
+    if (command, subcommand) in MOTION_COMMANDS:
+        return True
+    return (command, subcommand) == ("nav2", "place") and getattr(args, "place_subcommand", None) == "go"
+
+
+class MotionBusy(Exception):
+    def __init__(self, owner):
+        self.owner = owner
+        super().__init__(f"another motion command is running: {owner.get('command')} (pid {owner.get('pid')})")
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:  # guard against pid reuse: the owner must still be a ros2 skill process
+        return b"ros2_cli" in Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return True
+
+
+def current_owner():
+    """Return the live owner's lock info, or None."""
+    try:
+        info = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    pid = info.get("pid")
+    return info if isinstance(pid, int) and pid != os.getpid() and _alive(pid) else None
+
+
+@contextmanager
+def motion_lock(command):
+    owner = current_owner()
+    if owner:
+        raise MotionBusy(owner)
+    LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    LOCK_PATH.write_text(json.dumps({"pid": os.getpid(), "command": command, "started": time.time()}), encoding="utf-8")
+    try:
+        yield
+    finally:
+        try:
+            if json.loads(LOCK_PATH.read_text(encoding="utf-8")).get("pid") == os.getpid():
+                LOCK_PATH.unlink()
+        except (OSError, ValueError):
+            pass
+
+
+def interrupt_owner():
+    """Used by estop: SIGINT the running motion command (its finally block zeroes velocity) and clear the lock.
+
+    Returns the interrupted owner's info, or None.
+    """
+    owner = current_owner()
+    if owner:
+        try:
+            os.kill(owner["pid"], signal.SIGINT)
+        except OSError:
+            pass
+    try:
+        LOCK_PATH.unlink()
+    except OSError:
+        pass
+    return owner
+
+
+# ---------------------------------------------------------------------------
+# Measured braking
+# ---------------------------------------------------------------------------
+
+# ``braking``: measure how far the base coasts after the command is removed, and feed it to the slow-down zone.
+# 
+# ``measure`` drives short closed-loop moves with the decel zone off, then reads the coast distance past the
+# stop condition. The deceleration ``v² / (2 × coast)`` is stored in ``.presets/braking.json`` and
+# ``publish-until`` uses it in place of the 0.5 m/s² default. Linear motion only.
+
+BRAKING_STORE = Path(__file__).resolve().parent.parent / ".presets" / "braking.json"
+_MIN_COAST_M = 0.003   # below this the coast is inside odometry noise
+
+
+def load_braking():
+    """The stored measurement, or None."""
+    try:
+        data = json.loads(BRAKING_STORE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data.get("linear_mps2"), (int, float)) and data["linear_mps2"] > 0 else None
+
+
+def decel_from_coast(speed_mps, coast_m):
+    """Constant deceleration that stops *speed_mps* in *coast_m*, or None when the coast is below odometry resolution."""
+    if speed_mps <= 0 or coast_m < _MIN_COAST_M:
+        return None
+    return speed_mps ** 2 / (2.0 * coast_m)
+
+
+def _measure_once(direction, distance, speed, summary, odom):
+    from ros2_plan import compile_plan, run_cli, run_plan
+    plan = compile_plan(f"move {direction} {distance} m at {speed} m/s", summary, [], str(BRAKING_STORE.parent.parent / ".artifacts"))
+    if plan["warnings"] or not plan["steps"]:
+        return {"direction": direction, "ok": False, "error": "; ".join(plan["warnings"]) or "nothing compiled"}
+    for st in plan["steps"]:  # decel zone off: the coast must be the robot's own
+        st["commands"] = [c + " --slow-last 0" if c.startswith("topics publish-until") else c for c in st["commands"]]
+    report = run_plan(plan, run_cli, odom)
+    move = next((s for s in report["steps"] if s.get("text", "").startswith("move")), {})
+    reached = (move.get("result") or {}).get("euclidean_distance")
+    total = report.get("moved_m")
+    if not report["ok"] or reached is None or total is None:
+        why = report.get("cause") or (move.get("result") or {}).get("error")   # e.g. the obstacle stop's reason
+        return {"direction": direction, "ok": False, "error": why or "the move did not finish; see `plan --run`"}
+    coast = round(total - reached, 4)
+    return {"direction": direction, "ok": True, "reached_m": round(reached, 4), "coast_m": coast,
+            "decel_mps2": None if decel_from_coast(speed, coast) is None else round(decel_from_coast(speed, coast), 3)}
+
+
+def cmd_braking(args):
+    from ros2_utils import output
+    sub = args.subcommand
+    if sub == "show":
+        return output({"braking": load_braking(), "note": "none stored: publish-until uses the 0.5 m/s² default"} if not load_braking()
+                      else {"braking": load_braking()})
+    if sub == "clear":
+        BRAKING_STORE.unlink(missing_ok=True)
+        return output({"cleared": True})
+    from ros2_profile import load_profile_summary
+    from ros2_utils import ros2_context
+    summary = load_profile_summary(readonly=True)
+    odom = odom_topic_of(summary)
+    if not summary or not odom:
+        return output({"error": "braking measure needs a profile with a base velocity topic and fused odometry"})
+    if not 0.1 <= args.distance <= 1.0 or not 0.05 <= args.speed <= 0.5:
+        return output({"error": "use --distance 0.1-1.0 m and --speed 0.05-0.5 m/s"})
+    runs = []
+    with ros2_context(), motion_lock("braking measure"):
+        for i in range(args.runs):  # alternate directions so the robot ends where it began
+            runs.append(_measure_once("forward" if i % 2 == 0 else "back", args.distance, args.speed, summary, odom))
+            if not runs[-1]["ok"]:
+                break
+    values = [r["decel_mps2"] for r in runs if r.get("decel_mps2")]
+    result = {"runs": runs, "speed_mps": args.speed, "distance_m": args.distance}
+    if not values:
+        return output(dict(result, success=False, error="no run gave a usable coast distance; nothing stored"))
+    stored = {"linear_mps2": round(sum(values) / len(values), 3), "speed_mps": args.speed, "samples": len(values),
+              "measured_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "robot": (summary.get("robot_type") or "")}
+    BRAKING_STORE.parent.mkdir(parents=True, exist_ok=True)
+    BRAKING_STORE.write_text(json.dumps(stored, indent=2) + "\n", encoding="utf-8")
+    output(dict(result, success=True, stored=stored, zone_example_m=round(0.2 ** 2 / (2 * stored["linear_mps2"]), 3)))

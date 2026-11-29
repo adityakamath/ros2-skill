@@ -126,7 +126,7 @@ def cmd_estop(args):
             except Exception:
                 pass
             try:
-                from ros2_motion_lock import interrupt_owner
+                from ros2_motion_core import interrupt_owner
                 owner = interrupt_owner()
                 if owner:
                     result["interrupted"] = owner.get("command")
@@ -569,7 +569,6 @@ class TopicPublisher(Node):
 # Condition monitor node (for publish-until)
 # ---------------------------------------------------------------------------
 
-from ros2_condition import ConditionTracker, normalize_angle, quaternion_to_yaw  # noqa: E402,F401  (re-exported)
 
 
 # ---------------------------------------------------------------------------
@@ -578,6 +577,7 @@ from ros2_condition import ConditionTracker, normalize_angle, quaternion_to_yaw 
 
 # Per-axis fallback minimums (fine-control floor) and accel defaults.
 from ros2_motion_core import (  # noqa: E402,F401  (re-exported)
+    ConditionTracker, normalize_angle, quaternion_to_yaw,
     prepare_guard, prepare_publish_until, probe_throttle,
     _ACCEL_KEYWORDS, _ANG_ACCEL_KEYWORDS, _DECEL_DEFAULTS, _MIN_ANG_VEL_KEYWORDS, _MIN_VEL_KEYWORDS, _clamp_velocity,
     _fetch_first_param, _has_velocity_fields, _twist_speed, compute_decel_params, scale_twist_velocity, slow_move,

@@ -626,7 +626,7 @@ def cmd_plan(args):
 
     from ros2_utils import output, ros2_context
     from ros2_profile import load_profile_summary
-    from ros2_places import list_places as _list_places
+    from ros2_memory import list_places as _list_places
 
     from ros2_utils import trace
     trace("plan: start")
@@ -640,7 +640,7 @@ def cmd_plan(args):
         return output({"goal": goal, "executed": False, "ok": False, "refused": "part of the goal was not compiled; nothing ran",
                        "warnings": result["warnings"], "steps": [s["text"] for s in result["steps"]]})
     if getattr(args, "run", False):
-        from ros2_motion_lock import motion_lock
+        from ros2_motion_core import motion_lock
         odom = odom_topic_of(summary)
         from ros2_utils import _FASTD_SOCKET
         import contextlib

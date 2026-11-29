@@ -17,8 +17,7 @@ import threading
 import time
 
 import ros2_obstacle
-from ros2_condition import ConditionTracker
-from ros2_motion_core import (_clamp_velocity, _twist_speed, compute_decel_params, probe_throttle,
+from ros2_motion_core import (ConditionTracker, _clamp_velocity, _twist_speed, compute_decel_params, probe_throttle,
                               scale_twist_velocity, slow_move)
 
 _VELOCITY_TYPES = {f"geometry_msgs{q}{t}" for q in ("/msg/", "/") for t in ("Twist", "TwistStamped")}

@@ -13,7 +13,7 @@ on:
       - "scripts/ros2_utils.py"
       - "scripts/ros2_nav2.py"
       - "scripts/ros2_mission.py"
-      - "scripts/ros2_motion_lock.py"
+      - "scripts/ros2_motion_core.py"
       - "tests/test_sim_smoke.py"
       - "tests/sim_ci.sh"
 
