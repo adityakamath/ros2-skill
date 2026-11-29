@@ -727,7 +727,6 @@ class ObstacleGuard:
         "no_sensor", ...}``. *on_wait* is called once if the answer is not immediate (a caller that is already
         moving stops there).
         """
-        speed = math.hypot(velocity[0], velocity[1])
         with self.lock:
             self.connect()
             self.motion = {"velocity": tuple(velocity), "move": move,
