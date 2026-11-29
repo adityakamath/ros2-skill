@@ -56,7 +56,7 @@ class TestRunCli(unittest.TestCase):
     def test_in_process_commands_get_the_same_defaults_as_main(self):
         """Without main()'s global overrides, --retries stayed None and `services call` crashed."""
         import ros2_cli
-        from ros2skill.motion import plan as ros2_plan
+        from ros2skill.motion import plan
         seen = {}
 
         def handler(args):
@@ -64,18 +64,18 @@ class TestRunCli(unittest.TestCase):
             print(json.dumps({"success": True}))
 
         with patch.dict(ros2_cli.DISPATCH, {("services", "call"): handler}):
-            out, rc = ros2_plan.run_cli(["services", "call", "/s", "{}"])
+            out, rc = plan.run_cli(["services", "call", "/s", "{}"])
         self.assertEqual((out, rc), ({"success": True}, 0))
         self.assertIsNotNone(seen["retries"])
 
     def test_handler_errors_come_back_as_json_not_exceptions(self):
         import ros2_cli
-        from ros2skill.motion import plan as ros2_plan
+        from ros2skill.motion import plan
         def boom(args):
             raise RuntimeError("nope")
 
         with patch.dict(ros2_cli.DISPATCH, {("services", "call"): boom}):
-            out, rc = ros2_plan.run_cli(["services", "call", "/s", "{}"])
+            out, rc = plan.run_cli(["services", "call", "/s", "{}"])
         self.assertEqual(rc, 1)
         self.assertIn("nope", out["error"])
 
