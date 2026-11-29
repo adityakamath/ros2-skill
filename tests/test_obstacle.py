@@ -979,9 +979,9 @@ class TestRangeSources(unittest.TestCase):
 
 class TestProfileContext(unittest.TestCase):
     def setUp(self):
-        from ros2skill.profile import profile as ros2_profile
+        from ros2skill.profile import profile
         from ros2skill.profile import context as ros2_profile_context
-        self.profile, self.context = ros2_profile, ros2_profile_context
+        self.profile, self.context = profile, ros2_profile_context
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -995,13 +995,13 @@ class TestProfileContext(unittest.TestCase):
             "/**/local_costmap:\n  local_costmap:\n    ros__parameters:\n      robot_radius: 0.2\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("ROS2_SKILL_PROFILE", "ROS_NAMESPACE"))}
         env.update(ROS2_LOCAL_WS=str(self.ws))
-        for patcher in (patch.object(ros2_profile, "_PROFILES_DIR", root / "profiles"),
+        for patcher in (patch.object(profile, "_PROFILES_DIR", root / "profiles"),
                         patch.dict(os.environ, env, clear=True),
-                        patch.object(ros2_profile, "_WS_CANDIDATES", [str(self.ws)]),
+                        patch.object(profile, "_WS_CANDIDATES", [str(self.ws)]),
                         patch.object(ros2_profile_context, "_live_graph", lambda timeout=2.0: {})):
             patcher.start()
             self.addCleanup(patcher.stop)
-        ros2_profile._RECORD_CACHE.clear()
+        profile._RECORD_CACHE.clear()
 
     def run_context(self):
         buffer = io.StringIO()

@@ -61,10 +61,10 @@ class TestProfileWildcards(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            from ros2skill.profile import profile as ros2_profile
+            from ros2skill.profile import profile
         except Exception as exc:  # no ROS 2 environment
             raise unittest.SkipTest(f"ros2_profile not importable: {exc}")
-        cls.mod = ros2_profile
+        cls.mod = profile
 
     def test_find_node_block_matches_wildcard_namespace(self):
         data = {"/**/ekf_node": {"ros__parameters": {"frequency": 30.0}}}
