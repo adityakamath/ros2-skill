@@ -8,6 +8,7 @@ Detection is read-only; every velocity goes through ``publish-stream`` (limits, 
 
 import json
 import math
+import os
 import subprocess
 import sys
 import time
@@ -26,7 +27,7 @@ COLORS = {
     "green": [((36, 60, 50), (85, 255, 255))],
     "cyan": [((85, 80, 70), (95, 255, 255))],
     "blue": [((96, 120, 50), (104, 255, 255))],
-    "purple": [((105, 50, 70), (150, 255, 255))],
+    "purple": [((115, 70, 60), (150, 255, 255))],
     "pink": [((150, 60, 100), (170, 255, 255))],
 }
 SHAPES = ("circle", "triangle", "square", "rectangle")
@@ -393,7 +394,8 @@ def cmd_follow(args):
                "--duration", str(args.duration + 10)]
         if getattr(args, "no_obstacle_stop", False):
             cmd.append("--no-obstacle-stop")
-        stream = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+        stream = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+                                  env=dict(os.environ, ROS2_SKILL_LOCK_PARENT=str(os.getpid())))   # a plan's lock covers this child
         t0, frames, seen, ended = time.time(), 0, 0, "duration"
         try:
             while time.time() - t0 < args.duration:

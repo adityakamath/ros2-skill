@@ -45,6 +45,16 @@ class TestMotionLock(unittest.TestCase):
                 self.fail("must not run")
         self.assertEqual(ctx.exception.owner["pid"], proc.pid)
 
+    def test_a_child_of_the_owner_may_run_under_the_parents_lock(self):
+        proc = self._foreign_owner()
+        with patch.dict(os.environ, {"ROS2_SKILL_LOCK_PARENT": str(proc.pid)}):
+            with ml.motion_lock("topics publish-stream"):
+                self.assertEqual(json.loads(ml.LOCK_PATH.read_text())["pid"], proc.pid)   # the parent's lock is left as it was
+        self.assertEqual(json.loads(ml.LOCK_PATH.read_text())["pid"], proc.pid)
+        with patch.dict(os.environ, {"ROS2_SKILL_LOCK_PARENT": "1"}), self.assertRaises(ml.MotionBusy):
+            with ml.motion_lock("topics publish-stream"):
+                pass                                                                         # anybody else is still refused
+
     def test_dead_owner_lock_is_ignored(self):
         ml.LOCK_PATH.write_text(json.dumps({"pid": 2 ** 22 + 12345, "command": "x"}))
         with ml.motion_lock("nav2 go"):

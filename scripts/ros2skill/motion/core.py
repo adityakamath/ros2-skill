@@ -764,9 +764,20 @@ def current_owner():
     return info if isinstance(pid, int) and pid != os.getpid() and _alive(pid) else None
 
 
+def _parent_holds_lock(owner):
+    """True when *owner* is the process that started this one and said so (``follow`` starts ``publish-stream``)."""
+    try:
+        return owner.get("pid") == int(os.environ.get("ROS2_SKILL_LOCK_PARENT", "0"))
+    except ValueError:
+        return False
+
+
 @contextmanager
 def motion_lock(command):
     owner = current_owner()
+    if owner and _parent_holds_lock(owner):   # the parent's lock covers this command; estop interrupts the parent
+        yield
+        return
     if owner:
         raise MotionBusy(owner)
     LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
