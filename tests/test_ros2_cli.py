@@ -3680,7 +3680,7 @@ class TestApplyParams(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Robot type detection unit tests (ros2_profile helpers)
+# Robot type detection unit tests (robot_profile helpers)
 # ---------------------------------------------------------------------------
 
 class TestSensorMountExtraction(unittest.TestCase):
@@ -3696,8 +3696,8 @@ class TestSensorMountExtraction(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.fn = staticmethod(ros2_profile._extract_sensor_mounts_from_urdf)
+        from ros2skill.profile import profile as robot_profile
+        cls.fn = staticmethod(robot_profile._extract_sensor_mounts_from_urdf)
 
     def _write_urdf(self, tmpdir, content):
         import pathlib
@@ -3789,8 +3789,8 @@ class TestLoadProfileSummary(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def test_load_profile_summary(self):
         """Non-existent/corrupt → None; valid profile returns summary dict with robot_type."""
@@ -3831,8 +3831,8 @@ class TestProfileAnnotate(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _make_profile(self, tmp_dir, robot_name="mybot"):
         """Write a minimal profile JSON to tmp_dir and return the path."""
@@ -4239,8 +4239,8 @@ class TestStripNulls(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.fn = staticmethod(ros2_profile._strip_nulls)
+        from ros2skill.profile import profile as robot_profile
+        cls.fn = staticmethod(robot_profile._strip_nulls)
 
     def test_strip_nulls(self):
         """None/[]/{}  stripped; nested cascade; False/0 kept; lists/scalars pass through; safety_limits collapse."""
@@ -4286,8 +4286,8 @@ class TestExtractMaps(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _write_yaml(self, tmpdir, name, content):
         import tempfile, pathlib
@@ -4338,8 +4338,8 @@ class TestExtractSensorFilterPipeline(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _write_yaml(self, tmpdir, name, content):
         import pathlib
@@ -4391,8 +4391,8 @@ class TestExtractImuConfig(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _write_yaml(self, tmpdir, name, content):
         import pathlib
@@ -4458,8 +4458,8 @@ class TestExtractPackageDependencies(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def test_package_dependencies(self):
         """Primary packages included with deps; missing role defaults; dependency-role excluded; empty/no-primary → None."""
@@ -4504,8 +4504,8 @@ class TestMockHardwareAvailable(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _mock_hw_available(self, hardware_interfaces, launch_configurations):
         """Reproduce the mock_hardware_available derivation from _run_static_scan."""
@@ -4553,8 +4553,8 @@ class TestControllerPlugins(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _write_yaml(self, tmpdir, name, content):
         import pathlib
@@ -4600,8 +4600,8 @@ class TestPkgMatchHints(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _match(self, hints, pkgs):
         return self.mod._pkg_match_hints(hints, pkgs)
@@ -4629,8 +4629,8 @@ class TestUrdfHumanoidEvidence(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.fn = staticmethod(ros2_profile._urdf_humanoid_evidence)
+        from ros2skill.profile import profile as robot_profile
+        cls.fn = staticmethod(robot_profile._urdf_humanoid_evidence)
 
     def test_humanoid_evidence_thresholds(self):
         """≥4 humanoid joints → evidence with 'urdf-joint:' prefix; empty/<4/non-humanoid → []."""
@@ -4656,8 +4656,8 @@ class TestUrdfLeggedEvidence(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.fn = staticmethod(ros2_profile._urdf_legged_evidence)
+        from ros2skill.profile import profile as robot_profile
+        cls.fn = staticmethod(robot_profile._urdf_legged_evidence)
 
     def test_evidence_threshold_and_hip_knee_matches(self):
         """≥4 leg-pattern joints → evidence; <4 → empty; hip/knee substrings match."""
@@ -4680,8 +4680,8 @@ class TestDetectRobotType(unittest.TestCase):
             stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
             sys.modules["ros2skill.core.utils"] = stub
-        from ros2skill.profile import profile as ros2_profile
-        cls.fn = staticmethod(ros2_profile._detect_robot_type)
+        from ros2skill.profile import profile as robot_profile
+        cls.fn = staticmethod(robot_profile._detect_robot_type)
 
     def _detect(self, pkg_names=None, src_files=None, vel_topics=None,
                 joints=None, nav2=False, override=None):
@@ -4790,8 +4790,8 @@ class TestGetVelocityTypes(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        from ros2skill.profile import profile as ros2_profile
-        self.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        self.mod = robot_profile
 
     def test_baseline_and_custom_types(self):
         """Baseline always present; custom velocity_topics types added with /msg/ stripped; missing type key safe."""
@@ -4824,8 +4824,8 @@ class TestGetEstopTypes(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        from ros2skill.profile import profile as ros2_profile
-        self.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        self.mod = robot_profile
 
     def test_baseline_and_custom_type(self):
         """std_srvs/SetBool always present; custom service_type added with /srv/ stripped; empty config returns baseline only."""
@@ -4849,8 +4849,8 @@ class TestCheckTopicsFindPathA(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        from ros2skill.profile import profile as ros2_profile
-        self.fn = ros2_profile.check_topics_find_path_a
+        from ros2skill.profile import profile as robot_profile
+        self.fn = robot_profile.check_topics_find_path_a
 
     def test_blocked_types_and_safe_cases(self):
         """Velocity and odometry types blocked with correct violation structure; safe cases → None."""
@@ -4902,8 +4902,8 @@ class TestCheckServicesFindPathA(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        from ros2skill.profile import profile as ros2_profile
-        self.fn = ros2_profile.check_services_find_path_a
+        from ros2skill.profile import profile as robot_profile
+        self.fn = robot_profile.check_services_find_path_a
 
     def test_guard_fires_and_safe_cases(self):
         """Guard fires for estop types (violation structure correct); does not fire when safe."""
