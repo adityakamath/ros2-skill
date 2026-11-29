@@ -4993,8 +4993,8 @@ class TestNav2YawToQuaternion(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        from ros2skill.nav import nav2 as ros2_nav2
-        self.fn = ros2_nav2._yaw_to_quaternion
+        from ros2skill.nav import nav2 as nav2_cmds
+        self.fn = nav2_cmds._yaw_to_quaternion
 
     def test_yaw_to_quaternion(self):
         """Specific yaw values produce correct z/w; x/y always 0; ||q||==1; 360° wraps like 0°."""
@@ -5026,8 +5026,8 @@ class TestNav2ParseWaypoints(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        from ros2skill.nav import nav2 as ros2_nav2
-        self.fn = ros2_nav2._parse_waypoints
+        from ros2skill.nav import nav2 as nav2_cmds
+        self.fn = nav2_cmds._parse_waypoints
 
     def test_waypoints_valid_and_invalid(self):
         """Valid: single/multi/negative/int → list of 2-tuples; invalid formats raise ValueError."""
@@ -5052,8 +5052,8 @@ class TestNav2BuildGoal(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        from ros2skill.nav import nav2 as ros2_nav2
-        self.fn = ros2_nav2._build_nav2_goal
+        from ros2skill.nav import nav2 as nav2_cmds
+        self.fn = nav2_cmds._build_nav2_goal
 
     def test_build_goal(self):
         """position/frame_id correct; no yaw → identity quaternion; yaw 90° → z≈sin(π/4)."""
@@ -5082,8 +5082,8 @@ class TestNav2CmdValidation(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        from ros2skill.nav import nav2 as ros2_nav2
-        self.mod = ros2_nav2
+        from ros2skill.nav import nav2 as nav2_cmds
+        self.mod = nav2_cmds
 
     def _capture(self, fn, **kw):
         import argparse
@@ -5880,8 +5880,8 @@ class TestNav2MapMode(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from ros2skill.nav import nav2 as ros2_nav2
-        cls.mod = ros2_nav2
+        from ros2skill.nav import nav2 as nav2_cmds
+        cls.mod = nav2_cmds
 
     def _capture(self, fn, args):
         from ros2skill.core import utils
@@ -6117,8 +6117,8 @@ class TestNav2Localize(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from ros2skill.nav import nav2 as ros2_nav2
-        cls.mod = ros2_nav2
+        from ros2skill.nav import nav2 as nav2_cmds
+        cls.mod = nav2_cmds
 
     def _capture(self, fn, args):
         from ros2skill.core import utils
