@@ -2970,23 +2970,23 @@ class TestParamPresetIO(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# H2 — Tmux path tests (launch_cmds / ros2_run no-tmux and empty session list)
+# H2 — Tmux path tests (launch_cmds / run_cmds no-tmux and empty session list)
 # ---------------------------------------------------------------------------
 
 class TestLaunchTmuxPath(unittest.TestCase):
     """Unit tests for the tmux-absent error path and empty session list
-    in launch_cmds and ros2_run commands."""
+    in launch_cmds and run_cmds commands."""
 
     @classmethod
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         from ros2skill.process import launch as launch_cmds
-        from ros2skill.process import run as ros2_run
+        from ros2skill.process import run as run_cmds
         cls.launch = launch_cmds
         # Stored as ros2_run_mod (not cls.run) to avoid shadowing
         # unittest.TestCase.run(), which the test runner calls on every test.
-        cls.ros2_run_mod = ros2_run
+        cls.ros2_run_mod = run_cmds
 
     def _stdout(self):
         return patch("sys.stdout", new_callable=StringIO)
@@ -3649,7 +3649,7 @@ class TestQosCheckParsing(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestApplyParams(unittest.TestCase):
-    """Unit tests for ros2_run._apply_params — inline param string parser."""
+    """Unit tests for run_cmds._apply_params — inline param string parser."""
 
     @classmethod
     def setUpClass(cls):
