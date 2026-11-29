@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ros2skill.motion import core as motion_core  # noqa: E402
-from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
+from ros2skill.motion import obstacle as obstacle_stop  # noqa: E402
 from ros2skill.profile import range_sources  # noqa: E402
 import test_obstacle as fakes  # noqa: E402
 
@@ -29,20 +29,20 @@ class TestTwistSpellings(unittest.TestCase):
     def test_every_spelling_of_the_same_type_is_a_twist(self):
         for spelling in ("geometry_msgs/msg/Twist", "geometry_msgs.msg.Twist", "geometry_msgs/Twist",
                          "geometry_msgs/msg/TwistStamped", "geometry_msgs.msg.TwistStamped", " geometry_msgs/msg/Twist "):
-            self.assertTrue(ros2_obstacle.is_twist_type(spelling), spelling)
+            self.assertTrue(obstacle_stop.is_twist_type(spelling), spelling)
         for other in ("geometry_msgs/msg/Pose", "sensor_msgs/msg/Image", "geometry_msgs/msg/TwistWithCovariance", "Twist", ""):
-            self.assertFalse(ros2_obstacle.is_twist_type(other), other)
+            self.assertFalse(obstacle_stop.is_twist_type(other), other)
 
     def test_a_dotted_type_is_guarded_like_the_canonical_one(self):
-        canonical = ros2_obstacle.resolve({}, fakes.twist(0.2), "/cmd_vel", "geometry_msgs/msg/Twist")
-        dotted = ros2_obstacle.resolve({}, fakes.twist(0.2), "/cmd_vel", "geometry_msgs.msg.Twist")
+        canonical = obstacle_stop.resolve({}, fakes.twist(0.2), "/cmd_vel", "geometry_msgs/msg/Twist")
+        dotted = obstacle_stop.resolve({}, fakes.twist(0.2), "/cmd_vel", "geometry_msgs.msg.Twist")
         self.assertTrue(canonical["blocked"])
         self.assertEqual(dotted, canonical)
-        active = ros2_obstacle.resolve(fakes.summary(), fakes.twist(0.2), "/cmd_vel_teleop", "geometry_msgs.msg.Twist")
+        active = obstacle_stop.resolve(fakes.summary(), fakes.twist(0.2), "/cmd_vel_teleop", "geometry_msgs.msg.Twist")
         self.assertTrue(active["active"])
 
     def test_other_message_types_are_still_skipped(self):
-        self.assertFalse(ros2_obstacle.resolve({}, fakes.twist(0.2), "/cmd_vel", "geometry_msgs/msg/Pose")["active"])
+        self.assertFalse(obstacle_stop.resolve({}, fakes.twist(0.2), "/cmd_vel", "geometry_msgs/msg/Pose")["active"])
 
 
 @unittest.skipIf(np is None, "numpy not installed")
@@ -63,21 +63,21 @@ class TestCloudThinning(unittest.TestCase):
     def test_the_step_never_divides_the_row_width(self):
         for width in (640, 512, 320, 1280, 448, 1000):
             for height in (480, 500, 720):
-                step = ros2_obstacle._cloud_stride(width * height, width)
+                step = obstacle_stop._cloud_stride(width * height, width)
                 self.assertTrue(step == 1 or math.gcd(step, width) == 1, (width, height, step))
-                self.assertLessEqual(width * height // step, ros2_obstacle.MAX_CLOUD_POINTS * 1.1)
+                self.assertLessEqual(width * height // step, obstacle_stop.MAX_CLOUD_POINTS * 1.1)
 
     def test_a_narrow_near_obstacle_between_retained_columns_is_still_seen(self):
         msg = self.organized(640, 500, obstacle_columns=(1, 2, 3, 4))
-        points, total = ros2_obstacle.cloud_points(msg)
+        points, total = obstacle_stop.cloud_points(msg)
         near = int((points[:, 0] < 1.0).sum())
-        self.assertGreaterEqual(near, ros2_obstacle.MIN_POINTS_DENSE, near)
-        result = ros2_obstacle.evaluate("cloud", (points, total), np.eye(3), np.zeros(3), (0.2, 0, 0), 0.3, fakes.SENSING)
+        self.assertGreaterEqual(near, obstacle_stop.MIN_POINTS_DENSE, near)
+        result = obstacle_stop.evaluate("cloud", (points, total), np.eye(3), np.zeros(3), (0.2, 0, 0), 0.3, fakes.SENSING)
         self.assertIsNotNone(result["obstacle"], result)
 
     def test_a_clear_background_is_still_clear(self):
         msg = self.organized(640, 500, obstacle_columns=())
-        result = ros2_obstacle.evaluate("cloud", ros2_obstacle.cloud_points(msg), np.eye(3), np.zeros(3), (0.2, 0, 0), 0.3,
+        result = obstacle_stop.evaluate("cloud", obstacle_stop.cloud_points(msg), np.eye(3), np.zeros(3), (0.2, 0, 0), 0.3,
                                         fakes.SENSING)
         self.assertIsNone(result["obstacle"])
 
@@ -163,10 +163,10 @@ class TestAcquisitionAge(unittest.TestCase):
     def test_the_header_stamp_of_a_serialized_message(self):
         little = bytes([0, 1, 0, 0]) + (1_700_000_000).to_bytes(4, "little", signed=True) + (500_000_000).to_bytes(4, "little")
         big = bytes([0, 0, 0, 0]) + (1_700_000_000).to_bytes(4, "big", signed=True) + (500_000_000).to_bytes(4, "big")
-        self.assertAlmostEqual(ros2_obstacle.raw_stamp(little), 1_700_000_000.5)
-        self.assertAlmostEqual(ros2_obstacle.raw_stamp(big), 1_700_000_000.5)
-        self.assertIsNone(ros2_obstacle.raw_stamp(bytes(12)))
-        self.assertIsNone(ros2_obstacle.raw_stamp(b"\x00"))
+        self.assertAlmostEqual(obstacle_stop.raw_stamp(little), 1_700_000_000.5)
+        self.assertAlmostEqual(obstacle_stop.raw_stamp(big), 1_700_000_000.5)
+        self.assertIsNone(obstacle_stop.raw_stamp(bytes(12)))
+        self.assertIsNone(obstacle_stop.raw_stamp(b"\x00"))
 
 
 @unittest.skipIf(np is None, "numpy not installed")
@@ -181,14 +181,14 @@ class TestMonitorFault(unittest.TestCase):
         guard = self.armed()
         guard._on_state(types.SimpleNamespace(action_type=1, polygon_name="FootprintApproach"))
         self.assertEqual(guard.tripped["stopped_by"], "collision_monitor")
-        self.assertTrue(ros2_obstacle.outcome(guard.tripped, dict(fakes.MOVE, until=True))["success"])
+        self.assertTrue(obstacle_stop.outcome(guard.tripped, dict(fakes.MOVE, until=True))["success"])
 
     def test_an_invalid_source_is_a_sensor_fault_and_never_success(self):
         for name in ("invalid source", "Invalid Source"):
             guard = self.armed()
             guard._on_state(types.SimpleNamespace(action_type=1, polygon_name=name))
             self.assertEqual(guard.tripped["stopped_by"], "sensor_lost")
-            verdict = ros2_obstacle.outcome(guard.tripped, dict(fakes.MOVE, until=True))
+            verdict = obstacle_stop.outcome(guard.tripped, dict(fakes.MOVE, until=True))
             self.assertFalse(verdict["success"])
             self.assertIn("stopped", verdict["error"])
 
@@ -248,7 +248,7 @@ class TestSensorFilter(unittest.TestCase):
         self.assertEqual([s["topic"] for s in range_sources.drop_derived(sources)], ["/scan", "/user_scan_map"])
         summary = fakes.summary()
         summary["obstacle_sensing"]["sources"] = sources
-        guard = ros2_obstacle.resolve(summary, fakes.twist(0.2), "/cmd_vel_teleop")
+        guard = obstacle_stop.resolve(summary, fakes.twist(0.2), "/cmd_vel_teleop")
         self.assertEqual([s["topic"] for s in guard["sensing"]["sources"]], ["/scan", "/user_scan_map"])
 
 

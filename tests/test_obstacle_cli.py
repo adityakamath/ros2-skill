@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
+from ros2skill.motion import obstacle as obstacle_stop  # noqa: E402
 import test_obstacle as fakes  # noqa: E402
 
 
@@ -79,9 +79,9 @@ class TestInProcessPublish(unittest.TestCase):
                 (topic_cmds, "TopicPublisher", lambda *a: publisher), (topic_cmds, "output", self.results.append),
                 (topic_cmds, "validate_publish", lambda t, d, m: (True, "ok", None, {})),
                 (topic_cmds, "heartbeat_touch", lambda: None),
-                (ros2_obstacle, "GuardHost", host), (ros2_obstacle, "confirm_sources", lambda *a: None),
-                (ros2_obstacle, "READY_TIMEOUT_S", 0.2), (ros2_obstacle, "COLD_TIMEOUT_S", 0.2),
-                (ros2_obstacle, "ONE_SHOT_S", 0.15)):
+                (obstacle_stop, "GuardHost", host), (obstacle_stop, "confirm_sources", lambda *a: None),
+                (obstacle_stop, "READY_TIMEOUT_S", 0.2), (obstacle_stop, "COLD_TIMEOUT_S", 0.2),
+                (obstacle_stop, "ONE_SHOT_S", 0.15)):
             patcher = patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -136,7 +136,7 @@ class TestInProcessPublish(unittest.TestCase):
             order.append("ros shut down")
 
         with patch.object(topic_cmds, "ros2_context", context), \
-                patch.object(ros2_obstacle, "confirm_sources", lambda *a: order.append("guard closed")):
+                patch.object(obstacle_stop, "confirm_sources", lambda *a: order.append("guard closed")):
             self.publish(fakes.twist(0.2), duration=0.1)
             self.sequence([fakes.twist(0.2), fakes.twist()], [0.1, 0.1])
         self.assertEqual(order, ["guard closed", "ros shut down"] * 2)
@@ -164,7 +164,7 @@ class TestInProcessPublish(unittest.TestCase):
             return {"stopped_by": "obstacle", "obstacle": {}} if len(self.sent) >= 2 and trips.on else None
 
         trips.on = True
-        with patch.object(ros2_obstacle.CommandGuard, "tripped", property(tripped)):
+        with patch.object(obstacle_stop.CommandGuard, "tripped", property(tripped)):
             result = self.sequence([fakes.twist(0.2), {}], [0.12, 0.1])
         self.assertEqual(result["stopped_at_index"], 1, result)
         self.assertEqual(self.sent[-3:], [(0.0, 0.0, 0.0)] * 3)

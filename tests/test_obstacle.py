@@ -25,7 +25,7 @@ except ImportError:  # the geometry needs numpy; everything else here does not
 from ros2skill.fastd import motion as fastd_motion  # noqa: E402
 from ros2skill.motion import core as motion_core  # noqa: E402
 from ros2skill.fastd import host as motion_host  # noqa: E402
-from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
+from ros2skill.motion import obstacle as obstacle_stop  # noqa: E402
 from ros2skill.motion import plan as planner  # noqa: E402
 from ros2skill.profile import range_sources  # noqa: E402
 
@@ -62,14 +62,14 @@ def scan(obstacles=(), clear=3.0, beams=360, angle_min=-math.pi, angle_max=math.
 
 
 def check(msg, velocity, trigger=0.25, rotation=None, translation=None, sensing=SENSING):
-    return ros2_obstacle.evaluate("scan", ros2_obstacle.scan_points(msg), np.eye(3) if rotation is None else rotation,
+    return obstacle_stop.evaluate("scan", obstacle_stop.scan_points(msg), np.eye(3) if rotation is None else rotation,
                                   np.zeros(3) if translation is None else translation, velocity, trigger, sensing)
 
 
 @unittest.skipIf(np is None, "numpy not installed")
 class TestGeometry(unittest.TestCase):
     def distance(self, point, velocity):
-        return float(ros2_obstacle.travel_distance(np.array([point], dtype=float), *velocity, RADIUS)[0][0])
+        return float(obstacle_stop.travel_distance(np.array([point], dtype=float), *velocity, RADIUS)[0][0])
 
     def test_straight_ahead_distance_is_to_the_footprint_not_the_centre(self):
         self.assertAlmostEqual(self.distance((1.0, 0.0), (0.2, 0, 0)), 1.0 - RADIUS, places=6)
@@ -98,8 +98,8 @@ class TestGeometry(unittest.TestCase):
         self.assertEqual(self.distance((0.1, 0.0), (-0.2, 0, 0)), math.inf)
 
     def test_an_obstacle_is_what_is_within_the_clearance_of_the_footprint_at_any_speed(self):
-        self.assertEqual(ros2_obstacle.trigger_distance(0.15), 0.15)
-        trigger = ros2_obstacle.trigger_distance(0.15)
+        self.assertEqual(obstacle_stop.trigger_distance(0.15), 0.15)
+        trigger = obstacle_stop.trigger_distance(0.15)
         for speed in (0.05, 0.2, 0.4):
             for gap, is_obstacle in ((0.12, True), (0.18, False), (0.385 - RADIUS, False)):   # the last: 0.385 m from the centre
                 msg = scan([(0, RADIUS + gap, 20)])
@@ -132,7 +132,7 @@ class TestScan(unittest.TestCase):
         self.assertIsNotNone(check(msg, (-0.2, 0, 0))["obstacle"])
 
     def test_sensor_mounted_backwards_is_transformed(self):
-        yaw_pi = ros2_obstacle.rotation_matrix(0, 0, 1, 0)
+        yaw_pi = obstacle_stop.rotation_matrix(0, 0, 1, 0)
         msg = scan([(180, 0.3, 10)])   # behind the sensor = ahead of the robot
         self.assertIsNotNone(check(msg, (0.2, 0, 0), rotation=yaw_pi)["obstacle"])
 
@@ -195,7 +195,7 @@ def wall(x, z, n=40, half=0.3):
 @unittest.skipIf(np is None, "numpy not installed")
 class TestCloudAndDepth(unittest.TestCase):
     def check_cloud(self, points, velocity=(0.2, 0, 0)):
-        return ros2_obstacle.evaluate("cloud", ros2_obstacle.cloud_points(cloud(points)), np.eye(3), np.zeros(3), velocity,
+        return obstacle_stop.evaluate("cloud", obstacle_stop.cloud_points(cloud(points)), np.eye(3), np.zeros(3), velocity,
                                       0.25, SENSING)
 
     def test_low_obstacle_a_lidar_would_miss(self):
@@ -217,7 +217,7 @@ class TestCloudAndDepth(unittest.TestCase):
         self.assertFalse(self.check_cloud([(0.8, 0.2 + i / 100, 0.1) for i in range(20)])["covers"])   # one side only
 
     def test_non_finite_points_are_dropped_and_padding_respected(self):
-        points, total = ros2_obstacle.cloud_points(cloud([(float("nan"),) * 3, (1.0, 2.0, 3.0)], step=32))
+        points, total = obstacle_stop.cloud_points(cloud([(float("nan"),) * 3, (1.0, 2.0, 3.0)], step=32))
         self.assertEqual(total, 2)
         self.assertEqual(points.tolist(), [[1.0, 2.0, 3.0]])
 
@@ -229,9 +229,9 @@ class TestCloudAndDepth(unittest.TestCase):
     def check_depth(self, millimetres, velocity=(0.2, 0, 0)):
         k = [400.0, 0, 320.0, 0, 400.0, 200.0, 0, 0, 1]
         image = self.depth_image(millimetres) if isinstance(millimetres, int) else millimetres
-        parsed = ros2_obstacle.depth_points(image, k)
+        parsed = obstacle_stop.depth_points(image, k)
         optical = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]], dtype=float)   # optical frame -> base
-        return ros2_obstacle.evaluate("depth", parsed, optical, np.array([0.09, 0.0, 0.15]), velocity, 0.25, SENSING)
+        return obstacle_stop.evaluate("depth", parsed, optical, np.array([0.09, 0.0, 0.15]), velocity, 0.25, SENSING)
 
     def test_depth_wall_close_ahead(self):
         self.assertIsNotNone(self.check_depth(300)["obstacle"])   # 0.3 m is the nearest depth that is used
@@ -312,7 +312,7 @@ class TestBlindSensors(unittest.TestCase):
         message = types.SimpleNamespace(encoding="16UC1", width=640, height=400, step=1280,
                                         data=image.astype("<u2").tobytes(), is_bigendian=False)
         optical = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]], dtype=float)
-        return ros2_obstacle.evaluate("depth", ros2_obstacle.depth_points(message, k), optical,
+        return obstacle_stop.evaluate("depth", obstacle_stop.depth_points(message, k), optical,
                                       np.array([0.1, 0.0, 0.2]), (0.2, 0, 0), 0.25, SENSING)
 
     def test_depth_blind_in_the_middle(self):
@@ -335,7 +335,7 @@ class TestBlindSensors(unittest.TestCase):
 
 class TestResolve(unittest.TestCase):
     def resolve(self, s=None, msg=None, topic="/cmd_vel_teleop", **kw):
-        return ros2_obstacle.resolve(summary() if s is None else s, twist(0.2) if msg is None else msg, topic, **kw)
+        return obstacle_stop.resolve(summary() if s is None else s, twist(0.2) if msg is None else msg, topic, **kw)
 
     def test_linear_base_motion_is_guarded_by_default(self):
         cfg = self.resolve()
@@ -344,7 +344,7 @@ class TestResolve(unittest.TestCase):
         self.assertFalse(cfg["unverified"])
 
     def test_without_a_profile_any_linear_command_is_held_to_be_the_base(self):
-        cfg = ros2_obstacle.resolve({}, twist(0.2), "/base_controller/reference")
+        cfg = obstacle_stop.resolve({}, twist(0.2), "/base_controller/reference")
         self.assertTrue(cfg["blocked"], cfg)
 
     def test_stamped_twist(self):
@@ -383,7 +383,7 @@ class TestResolve(unittest.TestCase):
             self.assertTrue(self.resolve(**kwargs).get("blocked"), kwargs)
 
     def test_an_empty_twist_wrapper_does_not_hide_the_velocity(self):
-        self.assertEqual(ros2_obstacle.twist_of({**twist(0.2), "twist": {}}), (0.2, 0.0, 0.0))
+        self.assertEqual(obstacle_stop.twist_of({**twist(0.2), "twist": {}}), (0.2, 0.0, 0.0))
 
     def test_unknown_robot_size_blocks_the_move(self):
         s = summary()
@@ -429,7 +429,7 @@ class FakeNode:
         return self.publishers
 
 
-class FakeGuard(ros2_obstacle.ObstacleGuard):
+class FakeGuard(obstacle_stop.ObstacleGuard):
     """The real decision logic without ROS subscriptions or TF."""
 
     def connect(self):
@@ -543,7 +543,7 @@ class TestGuard(unittest.TestCase):
                 break
         self.assertEqual(guard.tripped["stopped_by"], "obstacle", guard.tripped)
         self.assertTrue(guard.tripped["obstacle"]["estimated"])
-        self.assertIn("estimated", ros2_obstacle.outcome(guard.tripped, MOVE)["error"])
+        self.assertIn("estimated", obstacle_stop.outcome(guard.tripped, MOVE)["error"])
 
     def test_a_late_discovery_is_waited_for_after_another_sensor_covers(self):
         sensing = dict(SENSING, sources=[SCAN_SOURCE, {"type": "scan", "topic": "/low_scan"}])
@@ -608,7 +608,7 @@ class TestGuard(unittest.TestCase):
         self.assertEqual(guard.arm((0.2, 0, 0), MOVE, timeout=0.1)["stopped_by"], "no_sensor")
 
     def test_a_paused_sequence_step_is_not_watched(self):
-        command = ros2_obstacle.CommandGuard({"active": True, "sensing": SENSING, "move": MOVE})
+        command = obstacle_stop.CommandGuard({"active": True, "sensing": SENSING, "move": MOVE})
         guard = self.guard()
         command.host = types.SimpleNamespace(guard=guard)
         guard._on_data(guard.slots[0], scan())
@@ -857,7 +857,7 @@ class TestPlan(unittest.TestCase):
         def run(argv):
             calls.append(argv[0])
             if argv[:2] == ["topics", "publish-until"]:
-                return ros2_obstacle.resolve({}, twist(0.2), "/cmd_vel"), 0
+                return obstacle_stop.resolve({}, twist(0.2), "/cmd_vel"), 0
             return ({"verified_stationary": True} if argv[0] == "stop" else {}), 0
 
         self.assertFalse(planner.run_plan(plan, run, "/odom")["ok"])
