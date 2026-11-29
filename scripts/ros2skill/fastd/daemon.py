@@ -117,7 +117,7 @@ def _handle_get_topic_details(node, params):
 
 
 def _handle_list_services(node, params):
-    services = node.get_service_names()
+    services = node.get_service_names_and_types()
     service_list = []
     type_list = []
     for name, types in services:
@@ -128,7 +128,7 @@ def _handle_list_services(node, params):
 
 def _handle_get_service_type(node, params):
     service_name = params["service_name"]
-    for name, types in node.get_service_names():
+    for name, types in node.get_service_names_and_types():
         if name == service_name:
             return {"service": service_name, "type": types[0] if types else ""}
     return {"service": service_name, "type": ""}
@@ -139,7 +139,7 @@ def _handle_get_service_details(node, params):
 
     service_name = params["service_name"]
     result = {"service": service_name, "type": "", "request": {}, "response": {}}
-    for name, types in node.get_service_names():
+    for name, types in node.get_service_names_and_types():
         if name == service_name:
             result["type"] = types[0] if types else ""
             break

@@ -130,6 +130,10 @@ def try_serve(command, sub, args):
     """
     if os.environ.get("ROS2_SKILL_NO_FASTD") or not os.path.exists(_FASTD_SOCKET):
         return None
+    from ros2skill.fastd.fastpath import serve
+    served = serve(command, sub, args)
+    if served is not None:
+        return served
     if (command, sub) == ("topics", "publish-until"):
         from ros2skill.motion.core import prepare_publish_until
         err, plan = prepare_publish_until(args)

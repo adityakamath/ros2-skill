@@ -520,6 +520,21 @@ def cmd_nav2_cancel(args):
         output({"error": str(e)})
 
 
+def _goal_in_progress(node, timeout):
+    """True when the navigate_to_pose status topic (latched) lists a goal that is accepted, executing or cancelling."""
+    from action_msgs.msg import GoalStatusArray
+    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+
+    seen = []
+    qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    sub = node.create_subscription(GoalStatusArray, _NAV2_ACTION + "/_action/status", seen.append, qos)
+    end = time.time() + min(timeout, 0.5)
+    while time.time() < end and not seen:
+        rclpy.spin_once(node, timeout_sec=0.05)
+    node.destroy_subscription(sub)
+    return any(s.status in (1, 2, 3) for msg in seen for s in msg.status_list)
+
+
 def cmd_nav2_status(args):
     """Report current navigation status: active goal feedback + collision monitor."""
     timeout = args.timeout
@@ -542,8 +557,8 @@ def cmd_nav2_status(args):
                 "collision_monitor": None,
             }
 
-            if nav2_active:
-                # Attempt to grab one feedback message (short timeout).
+            if nav2_active and _goal_in_progress(node, timeout):
+                # A goal is running: grab one feedback message (short timeout).
                 fb_timeout = min(timeout, 2.0)
                 fb_class = get_msg_type(
                     "nav2_msgs/action/NavigateToPose_FeedbackMessage"
@@ -589,7 +604,7 @@ def cmd_nav2_status(args):
                     lambda msg: (cm_received.append(msg), cm_done.set()),
                     10,
                 )
-                end = time.time() + min(timeout, 1.0)
+                end = time.time() + min(timeout, 0.3)   # state changes only: a longer wait finds nothing
                 while time.time() < end and not cm_done.is_set():
                     rclpy.spin_once(node, timeout_sec=0.1)
 

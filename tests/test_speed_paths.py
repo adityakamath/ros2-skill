@@ -2,10 +2,12 @@
 """Start-up cost fixes: one rclpy init per process, no live decel sweep in Path A, cached profile reads."""
 
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -53,6 +55,11 @@ class TestSpeedPaths(unittest.TestCase):
 
 @unittest.skipIf(_ERR, f"ROS 2 python not importable: {_ERR}")
 class TestRunCli(unittest.TestCase):
+    def setUp(self):   # a live daemon on the machine running the tests must not answer for the handlers under test
+        patcher = patch.dict(os.environ, {"ROS2_SKILL_NO_FASTD": "1"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_in_process_commands_get_the_same_defaults_as_main(self):
         """Without main()'s global overrides, --retries stayed None and `services call` crashed."""
         import ros2_cli
@@ -125,3 +132,56 @@ class TestGraphSettle(unittest.TestCase):
             first = len(calls)
             node.get_topic_names_and_types()
         self.assertEqual(len(calls), first + 1)   # the second query is a single call, no waiting
+
+
+class TestFastPath(unittest.TestCase):
+    """Read-only commands answered from the daemon before their modules load."""
+
+    def serve(self, command, sub, args, replies):
+        from ros2skill.fastd import fastpath
+        calls = []
+
+        def fake(op, params, timeout=10.0):
+            calls.append((op, params))
+            return replies.get(op)
+
+        with patch.object(fastpath, "try_fastd", fake):
+            return fastpath.serve(command, sub, SimpleNamespace(**args)), calls
+
+    def test_topics_list_honours_the_limit(self):
+        reply = {"list_topics": {"topics": ["/a", "/b", "/c"], "types": ["A", "B", "C"], "count": 3}}
+        out, _ = self.serve("topics", "list", {"limit": 2}, reply)
+        self.assertEqual((out["topics"], out["total"], out["truncated"]), (["/a", "/b"], 3, True))
+        out, _ = self.serve("topics", "list", {"limit": 0}, reply)
+        self.assertEqual(out["count"], 3)
+
+    def test_a_daemon_that_is_down_or_errors_means_the_normal_handler_runs(self):
+        self.assertIsNone(self.serve("topics", "type", {"topic": "/x"}, {})[0])
+        self.assertIsNone(self.serve("topics", "type", {"topic": "/x"}, {"topic_type": {"error": "boom"}})[0])
+        self.assertIsNone(self.serve("topics", "echo", {}, {})[0])   # not a fast-path command
+
+    def test_services_call_passes_the_request_and_shapes_the_answer(self):
+        args = {"request": '{"data": false}', "extra_request": None, "service": "/twist_switch", "service_type": None,
+                "timeout": 5.0, "retries": 1}
+        out, calls = self.serve("services", "call", args, {"call_service": {"result": {"success": True}}})
+        self.assertEqual(out, {"service": "/twist_switch", "success": True, "result": {"success": True}})
+        self.assertEqual(calls[0][1]["request_data"], {"data": False})
+        out, _ = self.serve("services", "call", args, {"call_service": {"error": "no server"}})
+        self.assertFalse(out["success"])
+        self.assertIsNone(self.serve("services", "call", dict(args, retries=3), {})[0])           # retries: normal path
+        self.assertIsNone(self.serve("services", "call", dict(args, request="{bad"), {})[0])      # bad JSON: the handler reports it
+
+    def test_services_state_reads_the_daemons_replayed_events(self):
+        out, _ = self.serve("services", "state", {"services": ["/emergency_stop", "/twist_switch"]},
+                            {"snapshot": {"service_state": {"/emergency_stop": False}}})
+        self.assertEqual(out["states"], {"/emergency_stop": False, "/twist_switch": None})
+
+    def test_lifecycle_nodes_and_actions_come_from_the_graph_listing(self):
+        services = {"list_services": {"services": ["/a/get_state", "/b/get_state", "/c/other"],
+                                      "types": ["lifecycle_msgs/srv/GetState", "lifecycle_msgs/srv/GetState", "x/srv/Y"], "count": 3}}
+        out, _ = self.serve("lifecycle", "nodes", {}, services)
+        self.assertEqual(out["managed_nodes"], ["/a", "/b"])
+        topics = {"list_topics": {"topics": ["/nav/_action/status", "/nav/_action/feedback", "/other"], "types": ["", "", ""], "count": 3}}
+        out, _ = self.serve("actions", "list", {}, topics)
+        self.assertEqual(out["actions"], ["/nav"])
+        self.assertIsNone(out["has_active_goals"]["/nav"])
