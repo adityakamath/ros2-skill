@@ -176,21 +176,21 @@ class TestBraking(unittest.TestCase):
         import json
         import tempfile
         from pathlib import Path
-        from ros2skill.motion import core as ros2_braking
+        from ros2skill.motion import core as motion_core
         from ros2skill.ros.topic import compute_decel_params
-        original = ros2_braking.BRAKING_STORE
+        original = motion_core.BRAKING_STORE
         with tempfile.TemporaryDirectory() as tmp:
-            ros2_braking.BRAKING_STORE = Path(tmp) / "braking.json"
+            motion_core.BRAKING_STORE = Path(tmp) / "braking.json"
             try:
-                ros2_braking.BRAKING_STORE.write_text(json.dumps({"linear_mps2": 0.25}))
+                motion_core.BRAKING_STORE.write_text(json.dumps({"linear_mps2": 0.25}))
                 zone, _factor, meta = compute_decel_params({"linear": {"x": 0.2}}, 1.0, False, False, None)
                 self.assertAlmostEqual(zone, 0.08, places=3)       # 0.2² / (2 × 0.25)
                 self.assertEqual(meta["params_source"], "measured braking")
-                ros2_braking.BRAKING_STORE.unlink()
+                motion_core.BRAKING_STORE.unlink()
                 zone, _factor, meta = compute_decel_params({"linear": {"x": 0.2}}, 1.0, False, False, None)
                 self.assertAlmostEqual(zone, 0.05, places=3)   # default 0.5 m/s² → 0.04, floor 0.05
             finally:
-                ros2_braking.BRAKING_STORE = original
+                motion_core.BRAKING_STORE = original
 
 
 class TestNotes(unittest.TestCase):
