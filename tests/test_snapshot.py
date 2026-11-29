@@ -9,7 +9,7 @@ from types import SimpleNamespace as NS
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-from ros2skill.ros import logs as ros2_logs  # noqa: E402
+from ros2skill.ros import logs  # noqa: E402
 from ros2skill.motion import plan as ros2_plan  # noqa: E402
 from ros2skill.core import snapshot as snap  # noqa: E402
 
@@ -58,16 +58,16 @@ class TestSnapshotHelpers(unittest.TestCase):
 
 class TestLaunchLogParsing(unittest.TestCase):
     def test_launch_own_line(self):
-        e = ros2_logs._parse_line("1795577191.47 [INFO] [launch.user]: Gemini 2 ready")
+        e = logs._parse_line("1795577191.47 [INFO] [launch.user]: Gemini 2 ready")
         self.assertEqual((e["severity"], e["node"], e["message"]), ("INFO", "launch.user", "Gemini 2 ready"))
 
     def test_wrapped_node_line_with_ansi(self):
-        e = ros2_logs._parse_line("1795577197.6 [ros2_control_node-2] \x1b[33m[WARN] [1795577197.642] [controller_manager]: slow")
+        e = logs._parse_line("1795577197.6 [ros2_control_node-2] \x1b[33m[WARN] [1795577197.642] [controller_manager]: slow")
         self.assertEqual((e["severity"], e["node"], e["message"]), ("WARN", "controller_manager", "slow"))
         self.assertAlmostEqual(e["timestamp"], 1795577197.642)
 
     def test_plain_stdout_is_not_an_entry(self):
-        self.assertIsNone(ros2_logs._parse_line("1795577191.5 [spawner-17] some plain output"))
+        self.assertIsNone(logs._parse_line("1795577191.5 [spawner-17] some plain output"))
 
 
 class TestNewPlanVerbs(unittest.TestCase):
