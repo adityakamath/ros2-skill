@@ -260,7 +260,7 @@ class TestGuardOn3DSensors(unittest.TestCase):
 
     OPTICAL = ([[0, 0, 1], [-1, 0, 0], [0, -1, 0]], [0.09, 0.0, 0.15])   # camera pose: optical frame -> base
 
-    def arm(self, source, message, pose=None, info=None):
+    def arm(self, source, message, pose=None, info=None, move=MOVE):
         class Guard(FakeGuard):
             def _transform(self, frame):
                 if pose is None:
@@ -272,15 +272,15 @@ class TestGuardOn3DSensors(unittest.TestCase):
             guard._on_info(guard.slots[0], info)
         message.header = types.SimpleNamespace(frame_id="sensor")
         guard._on_data(guard.slots[0], message)
-        return guard, guard.arm((0.2, 0, 0), MOVE, timeout=0.1)
+        return guard, guard.arm((0.2, 0, 0), move, timeout=0.1)
 
-    def depth(self, millimetres):
+    def depth(self, millimetres, move=MOVE):
         image = np.full((400, 640), millimetres, dtype="<u2")
         message = types.SimpleNamespace(encoding="16UC1", width=640, height=400, step=1280, data=image.tobytes(),
                                         is_bigendian=False)
         info = types.SimpleNamespace(k=[400.0, 0, 320.0, 0, 400.0, 200.0, 0, 0, 1], width=640, height=400)
         source = {"type": "depth", "topic": "/depth", "info_topic": "/camera_info"}
-        return self.arm(source, message, self.OPTICAL, info)
+        return self.arm(source, message, self.OPTICAL, info, move)
 
     def test_depth_clear_ahead(self):
         guard, trip = self.depth(2000)
@@ -289,7 +289,9 @@ class TestGuardOn3DSensors(unittest.TestCase):
         self.assertEqual(guard.report()["sources_used"], ["/depth"])
 
     def test_depth_obstacle_ahead(self):
-        _, trip = self.depth(220)
+        # 0.3 m is the nearest depth that is used: a wall there is an obstacle for a 0.3 m clearance (not for 0.15 m)
+        self.assertIsNone(self.depth(300)[1])
+        _, trip = self.depth(300, dict(MOVE, clearance=0.30))
         self.assertEqual(trip["stopped_by"], "obstacle", trip)
         self.assertEqual(trip["obstacle"]["source"], "/depth")
 

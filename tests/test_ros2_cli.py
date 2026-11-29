@@ -134,6 +134,7 @@ MINIMAL_ARGS = [
     ("topics",   "subscribe",        ["topics", "subscribe", "/t"]),
     ("topics",   "publish",          ["topics", "publish", "/t", "{}"]),
     ("topics",   "publish-sequence", ["topics", "publish-sequence", "/t", "[]", "[]"]),
+    ("topics",   "publish-stream",   ["topics", "publish-stream", "/t", "--max-vel", "0.1", "--max-ang", "0.5"]),
     ("topics",   "publish-until",    ["topics", "publish-until", "/t", "{}", "--monitor", "/m", "--field", "x", "--delta", "1"]),
     ("topics",   "echo-once",        ["topics", "echo-once", "/t"]),
     ("topics",   "depth-point",      ["topics", "depth-point", "--topic", "/depth", "--u", "320", "--v", "240"]),
