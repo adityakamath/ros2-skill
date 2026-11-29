@@ -1265,10 +1265,10 @@ class TestPkgParsing(unittest.TestCase):
 
 
 class TestPkgLogic(unittest.TestCase):
-    """Pure-Python logic tests for ros2_pkg with mocked ament_index_python.
+    """Pure-Python logic tests for pkg_cmds with mocked ament_index_python.
 
     No rclpy calls are made by the functions under test, but utils
-    (imported by ros2_pkg) calls sys.exit(1) when rclpy is absent, so the
+    (imported by pkg_cmds) calls sys.exit(1) when rclpy is absent, so the
     rclpy guard is still required to import the module safely.
     """
 
@@ -1276,8 +1276,8 @@ class TestPkgLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import pkg as ros2_pkg
-        cls.ros2_pkg = ros2_pkg
+        from ros2skill.ros import pkg as pkg_cmds
+        cls.ros2_pkg = pkg_cmds
 
     def _mock_pkg_modules(self, packages=None, prefix_return=None, prefix_error=None,
                           share_return=None, share_error=None):
