@@ -336,7 +336,7 @@ class TestDaemonKeepers(unittest.TestCase):
         self.assertEqual(restarted, [1])
 
     def test_keep_guard_warm_only_subscribes_when_something_can_be_guarded(self):
-        from ros2skill.fastd import host as ros2_motionhost
+        from ros2skill.fastd import host as motion_host
         sensing = {"base_frame": "base_footprint", "sources": [{"type": "scan", "topic": "/scan"}], "footprint_radius_m": 0.17}
         profile = {"summary": {"cmd_vel_topic": "/cmd_vel", "obstacle_sensing": sensing}}
         hosts = []
@@ -345,13 +345,13 @@ class TestDaemonKeepers(unittest.TestCase):
             guard = types.SimpleNamespace(drop_idle_heavy=lambda: hosts.append("dropped"))
 
         with patch("ros2skill.profile.profile.load_profile_record", lambda **k: profile), \
-                patch.object(ros2_motionhost, "_guard_host", lambda s, tf, keeper=False: hosts.append("host") or Host()):
-            self.assertTrue(ros2_motionhost.keep_guard_warm("tf"))
+                patch.object(motion_host, "_guard_host", lambda s, tf, keeper=False: hosts.append("host") or Host()):
+            self.assertTrue(motion_host.keep_guard_warm("tf"))
         self.assertEqual(hosts, ["host", "dropped"])
         hosts.clear()
         with patch("ros2skill.profile.profile.load_profile_record", lambda **k: {"summary": {"cmd_vel_topic": "/cmd_vel"}}), \
-                patch.object(ros2_motionhost, "_guard_host", side_effect=AssertionError("nothing to guard")):
-            self.assertFalse(ros2_motionhost.keep_guard_warm("tf"))
+                patch.object(motion_host, "_guard_host", side_effect=AssertionError("nothing to guard")):
+            self.assertFalse(motion_host.keep_guard_warm("tf"))
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ except ImportError:  # the geometry needs numpy; everything else here does not
 
 from ros2skill.fastd import motion as fastd_motion  # noqa: E402
 from ros2skill.motion import core as motion_core  # noqa: E402
-from ros2skill.fastd import host as ros2_motionhost  # noqa: E402
+from ros2skill.fastd import host as motion_host  # noqa: E402
 from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
 from ros2skill.motion import plan as planner  # noqa: E402
 from ros2skill.profile import range_sources  # noqa: E402
@@ -704,15 +704,15 @@ def move_params(until, **extra):
     return params
 
 
-@patch.object(ros2_motionhost, "_types", lambda node, topic, given: given)
+@patch.object(motion_host, "_types", lambda node, topic, given: given)
 @patch("ros2skill.core.safety.validate_publish", lambda topic, data, mtype: (True, "ok", None, {}))
 class TestGuardedDaemonMove(unittest.TestCase):
     def run_move(self, guard, params):
         hub = FakeHub()
-        ros2_motionhost._CANCEL.clear()
-        with patch.object(ros2_motionhost, "_hub", lambda *a, **k: hub), \
-                patch.object(ros2_motionhost, "_guard_host", lambda *a: types.SimpleNamespace(guard=guard)):
-            return hub, ros2_motionhost.run_move(None, params, None)
+        motion_host._CANCEL.clear()
+        with patch.object(motion_host, "_hub", lambda *a, **k: hub), \
+                patch.object(motion_host, "_guard_host", lambda *a: types.SimpleNamespace(guard=guard)):
+            return hub, motion_host.run_move(None, params, None)
 
     def test_nothing_is_published_towards_an_obstacle(self):
         guard = StubGuard(at_arm=True)
@@ -743,12 +743,12 @@ class TestGuardedDaemonMove(unittest.TestCase):
 
     def test_a_guard_that_cannot_start_means_no_motion(self):
         hub = FakeHub()
-        with patch.object(ros2_motionhost, "_hub", lambda *a, **k: hub), \
-                patch.object(ros2_motionhost, "_guard_host", side_effect=RuntimeError("no tf")):
-            result = ros2_motionhost.run_move(None, move_params(until=False), None)
+        with patch.object(motion_host, "_hub", lambda *a, **k: hub), \
+                patch.object(motion_host, "_guard_host", side_effect=RuntimeError("no tf")):
+            result = motion_host.run_move(None, move_params(until=False), None)
         self.assertTrue(result["blocked"])
         self.assertEqual(hub.sent, [])
-        self.assertFalse(ros2_motionhost._MOVE_LOCK.locked())
+        self.assertFalse(motion_host._MOVE_LOCK.locked())
 
 
 class TestClient(unittest.TestCase):
