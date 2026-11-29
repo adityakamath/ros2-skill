@@ -2916,7 +2916,7 @@ class TestDecelZoneMath(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# H2 — Preset file I/O (ros2_param preset list / delete)
+# H2 — Preset file I/O (param_cmds preset list / delete)
 # ---------------------------------------------------------------------------
 
 class TestParamPresetIO(unittest.TestCase):
@@ -2926,8 +2926,8 @@ class TestParamPresetIO(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import param as ros2_param
-        cls.mod = ros2_param
+        from ros2skill.ros import param as param_cmds
+        cls.mod = param_cmds
 
     def _stdout(self):
         return patch("sys.stdout", new_callable=StringIO)
@@ -5184,7 +5184,7 @@ class TestRecentFeatureOutput(unittest.TestCase):
     def test_recent_feature_output(self):
         """Subscribe→capped/dropped; actions list→has_active_goals; params_exists valid/bad; actions_status None→error."""
         import argparse
-        from ros2skill.ros import action as action_cmds, param as ros2_param, topic as topic_cmds
+        from ros2skill.ros import action as action_cmds, param as param_cmds, topic as topic_cmds
         r_sub = self._capture(topic_cmds.cmd_topics_subscribe,
                               self._ns(topic="/t", msg_type=None, duration=0.05,
                                        max_messages=3, timeout=5.0, throttle_rate_ms=None))
@@ -5197,10 +5197,10 @@ class TestRecentFeatureOutput(unittest.TestCase):
         if "error" not in r_list:
             self.assertIn("has_active_goals", r_list)
             self.assertIsInstance(r_list["has_active_goals"], dict)
-        r = self._capture(ros2_param.cmd_params_exists, self._ns(name="/n:p", timeout=0.1))
+        r = self._capture(param_cmds.cmd_params_exists, self._ns(name="/n:p", timeout=0.1))
         self.assertIsInstance(r, dict)
         self.assertTrue("exists" in r or "error" in r)
-        self.assertIn("error", self._capture(ros2_param.cmd_params_exists,
+        self.assertIn("error", self._capture(param_cmds.cmd_params_exists,
                                              self._ns(name="/nocolon", timeout=0.1)))
         self.assertIn("error", self._capture(action_cmds.cmd_actions_status,
                                              argparse.Namespace(action=None, timeout=0.1)))
