@@ -58,7 +58,7 @@ Goals that chain in one call: "rotate 90 then take a picture then rotate back", 
 
 **Memory:** `CLI notes remember <text> [--tag T]`, `notes recall [words]`, `notes forget <id>` (kept across sessions and profile switches); `CLI nav2 place save <name> --snapshot` also stores a camera frame with the place.
 
-**Following or centring something** ("follow the purple box", "keep it in the middle of the frame and drive towards it") needs smooth, continuous velocity, not repeated one-shot moves: pipe `{"vx","vy","wz"}` lines into `CLI topics publish-stream <velocity topic> --max-vel V --max-ang W`. It keeps the limits, the obstacle stop and `estop`, and stops the robot if the lines stop. A holonomic base gets forward, strafe and turn at the same time. Read RULES-MOTION.md Rule 26 first.
+**Following or centring something** ("follow the purple box", "keep it in the middle of the frame and drive towards it") is one command: `CLI follow --color purple --distance 0.25` (or `--shape`, `--marker aruco|apriltag [--marker-id N]`, `--template FILE`, `--detector FILE.py:FUNC`; or `plan "follow the purple box"`). For another control law, which needs smooth, continuous velocity rather than repeated one-shot moves, pipe `{"vx","vy","wz"}` lines into `CLI topics publish-stream <velocity topic> --max-vel V --max-ang W`. It keeps the limits, the obstacle stop and `estop`, and stops the robot if the lines stop. A holonomic base gets forward, strafe and turn at the same time. Read RULES-MOTION.md Rule 26 first.
 
 **Braking:** `CLI braking measure` drives two 0.4 m moves with the slow-down zone off and stores the measured deceleration; `publish-until` then uses it instead of the 0.5 m/s² default (`braking show|clear`). Run it once per robot, on the floor it works on.
 
@@ -131,6 +131,7 @@ CLI tf list|lookup <src> <tgt>|echo|monitor|validate
 CLI topics subscribe <t> --max-messages 1 --timeout 5
 CLI topics publish <t> '<json>' --max-vel V --max-ang W            # --dry-run validates without sending
 CLI topics publish-sequence <t> '[<move>,<zero>]' '[<secs>,0.5]' --max-vel V --max-ang W
+CLI follow --color purple|--shape circle|--marker aruco|--template F --distance 0.5 --duration 60   # keep a target centred and at a distance
 CLI topics publish-stream <t> --max-vel V --max-ang W            # velocity JSON lines {vx,vy,wz} on stdin, 20 Hz, dead-man timeout
 CLI topics publish-until <t> '<json>' --monitor <ODOM> --field pose.pose.position --euclidean --delta 1.0 --timeout T --max-vel V --max-ang W
 CLI topics publish-until <t> '<json>' --monitor <ODOM> --rotate 90 --degrees --timeout T --max-vel V --max-ang W

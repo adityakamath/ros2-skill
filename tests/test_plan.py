@@ -196,6 +196,25 @@ MOVED = ({"success": True, "condition_met": True, "euclidean_distance": 1.002, "
 STOPPED = ({"verified_stationary": True, "final_position": {"x": 2.05, "y": 0.0}}, 0)
 
 
+class TestFollowGoals(unittest.TestCase):
+    def cmds(self, goal):
+        return [c for s in plan(goal)["steps"] for c in s["commands"]]
+
+    def test_the_target_is_a_colour_a_shape_or_a_marker(self):
+        self.assertEqual(self.cmds("follow the purple box at 0.25 m for 30 s"), ["follow --distance 0.25 --duration 30 --color purple"])
+        self.assertEqual(self.cmds("chase the red ball"), ["follow --color red --shape circle"])
+        self.assertEqual(self.cmds("follow the aruco marker 7"), ["follow --marker aruco --marker-id 7"])
+        self.assertEqual(self.cmds("follow an apriltag"), ["follow --marker apriltag"])
+
+    def test_a_follow_without_a_target_is_refused_not_guessed(self):
+        result = plan("follow the thing")
+        self.assertEqual(result["steps"], [])
+        self.assertTrue(result["warnings"])
+
+    def test_follow_chains_with_a_stop(self):
+        self.assertEqual(len(plan("follow the purple box and then stop")["steps"]), 2)
+
+
 class TestRunPlan(unittest.TestCase):
     def setUp(self):
         from ros2_plan import run_plan

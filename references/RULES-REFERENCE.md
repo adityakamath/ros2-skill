@@ -34,7 +34,7 @@ Anything not listed: `CLI <group> --help`.
 | Several readings at once (battery, pose, tilt, LiDAR, ToF, depth, wheels, e-stop/mode, controllers) | `snapshot [--only a,b]` (one call; `--rates` adds topic rates) |
 | Battery | `snapshot --only battery` (or `topics battery`) |
 | Diagnostics / "what's wrong" | `doctor`, `doctor diagnostics [--level warn]`, `topics diag`, then Rule 7 |
-| Follow / centre / approach something in the camera view (smooth, continuous) | `topics publish-stream` fed by your own detection loop; Rule 26 in RULES-MOTION.md (forward, strafe and turn together; target kept in frame) |
+| Follow / centre / approach something in the camera view (smooth, continuous) | `follow --color/--shape/--marker/--template/--detector` (built in); for another control law, `topics publish-stream` fed by your own loop; Rule 26 in RULES-MOTION.md (forward, strafe and turn together; target kept in frame) |
 | Remember a fact (dock location, map date) / recall it | `notes remember <text> [--tag T]`, `notes recall [words]`, `notes forget <id>` |
 | Measure how far the base coasts, tune the slow-down zone | `braking measure` (moves the robot about 0.8 m), `braking show`, `braking clear` |
 | Picture / "what do you see" / did the view change | `look [--diff S]` (colour camera, auto-rotated; read the `path`); other cameras: `topics capture-image` |

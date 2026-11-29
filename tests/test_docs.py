@@ -95,11 +95,11 @@ class TestHardConstraintReferences(unittest.TestCase):
         section = skill.split("## Hard constraints", 1)[1].split("\n## ", 1)[0]
         items = {int(m.group(1)): m.group(2) for m in re.finditer(r"^(\d+)\. (.*)$", section, re.M)}
         self.assertIn(1, items)
-        self.assertIn("Processes are the user's", items[1])
+        self.assertIn("The user owns the processes", items[1])
         for command in ("nodes kill", "launch new", "run new", "component standalone", "foxglove"):
             self.assertIn(command, items[1], f"hard constraint 1 must list `{command}`")
         for doc in DOCS:
             for number in re.findall(r"hard constraint (\d+)", doc.read_text(encoding="utf-8"), re.I):
                 self.assertIn(int(number), items, f"{doc.name} cites hard constraint {number}, which SKILL.md does not have")
                 if doc.name != "SKILL.md" and int(number) == 1:
-                    self.assertIn("Processes are the user's", items[1])
+                    self.assertIn("The user owns the processes", items[1])

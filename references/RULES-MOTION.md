@@ -107,7 +107,7 @@ Every base command with a linear velocity is guarded: `plan --run`, `topics publ
 
 ## Rule 26 — Continuous control (following, centring, visual servoing)
 
-One-shot commands move in steps. For anything that must react smoothly (follow an object, keep it centred, hold a distance) stream the velocity:
+`CLI follow ...` already does this for a colour, shape, marker, template or custom detector. One-shot commands move in steps. For any other control law that must react smoothly (follow an object, keep it centred, hold a distance) stream the velocity:
 
 ```bash
 my_controller | CLI topics publish-stream /cmd_vel_teleop --max-vel 0.15 --max-ang 0.6 --rate 20

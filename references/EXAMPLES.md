@@ -99,24 +99,16 @@ python3 scripts/ros2_cli.py estop                             # also halts a mov
 
 ### Following an object smoothly (visual servoing on a holonomic base)
 
-Stream velocity into `publish-stream` from a detection loop. The CLI keeps the limits, the obstacle stop and `estop`; the loop only decides `vx`, `vy`, `wz`. Core of the loop that kept a purple box centred at 0.25 m while it was moved by hand (LeKiwi, Gemini 2 colour + depth):
-
-```python
-stream = subprocess.Popen(["python3", CLI, "topics", "publish-stream", "/cmd_vel_teleop", "--max-vel", "0.15", "--max-ang", "0.6",
-                           "--rate", "20", "--idle-timeout", "0.4", "--duration", "60"], stdin=subprocess.PIPE, text=True, bufsize=1)
-KW, KY, KD, KX, TARGET = 0.7, 0.55, 0.12, 0.8, 0.25
-while True:                                   # once per camera frame
-    blob = largest_blob(hsv_mask(image, lo=(105, 50, 70), hi=(150, 255, 255)))     # centroid (u, v), bottom row
-    err = lowpass(atan((u - cx) / fx))                                              # + = target to the right
-    dist = depth_at(u, v) if depth_ok else CAM_HEIGHT * fy / (bottom_row - cy)      # floor geometry when depth is missing (< 0.3 m)
-    wz = clip(-(KW * err + KD * d_err), -0.6, 0.6)                                  # turn ...
-    vy = clip(-KY * dist * tan(err), -0.12, 0.12)                                   # ... and strafe, together
-    vx = clip(KX * (dist - TARGET), 0, 0.12) * max(0.35, 1 - abs(degrees(err)) / 35)
-    vx, vy, wz = slew(vx, ...), slew(vy, ...), slew(wz, ...)                        # limit the change per update
-    stream.stdin.write(json.dumps({"vx": vx, "vy": vy, "wz": wz}) + "\n")
+```bash
+CLI follow --color purple --distance 0.25 --duration 60      # a colour
+CLI follow --shape circle --color red                         # a red ball (shape inside the colour)
+CLI follow --marker aruco:4x4_50 --marker-id 7 --size 0.10    # a fiducial; --size lets it judge distance from the marker's width
+CLI follow --template cup.png                                 # a reference image
+CLI follow --detector ./mydetector.py:find                    # your own: find(bgr) -> None or (u, v, bottom_row, width_px)
+CLI plan "follow the purple box at 0.25 m for 30 s" --run    # same, from a plain goal
 ```
 
-Decay the command to zero when the target leaves the view; close `stdin` to end (the robot is zeroed). Details and numbers: RULES-MOTION.md Rule 26.
+`follow` blends forward, strafe and turn into one smooth command (damped, slew-limited), drives it through `publish-stream` (limits, obstacle stop, `estop`), stops when the target is lost or after `--duration`, and reports `target_seen_frames`, `final_bearing_deg` and `final_distance_m`. Distance comes from depth, else `--size`, else the floor line under the target (`--camera-height`). For any other control law, feed `publish-stream` yourself (RULES-MOTION Rule 26).
 
 ---
 

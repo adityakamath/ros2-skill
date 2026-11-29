@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""``follow``: the detectors find their targets in synthetic frames; the controller blends and smooths its output."""
+
+import sys
+import types
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+try:
+    import cv2
+    import numpy as np
+    import ros2_snapshot as follow
+except ImportError as exc:   # no numpy/opencv/rclpy: nothing to test here
+    cv2 = None
+    IMPORT_ERROR = exc
+
+
+def frame():
+    return np.full((360, 640, 3), 90, np.uint8)
+
+
+def ns(**kw):
+    base = dict(color=None, hsv=None, shape=None, marker=None, marker_id=None, template=None, detector=None)
+    base.update(kw)
+    return types.SimpleNamespace(**base)
+
+
+@unittest.skipIf(cv2 is None, "needs opencv and numpy")
+class TestDetectors(unittest.TestCase):
+    def test_a_named_colour_is_found_and_other_colours_are_not(self):
+        img = frame()
+        cv2.rectangle(img, (400, 200), (460, 260), (200, 60, 120), -1)    # BGR purple
+        det = follow.build_detector(ns(color="purple")).find(img)
+        self.assertAlmostEqual(det.u, 429.5, delta=2)
+        self.assertAlmostEqual(det.bottom, 261, delta=2)
+        self.assertIsNone(follow.build_detector(ns(color="green")).find(img))
+
+    def test_red_is_found_across_the_hue_wrap(self):
+        img = frame()
+        cv2.circle(img, (100, 100), 30, (0, 0, 220), -1)
+        self.assertIsNotNone(follow.build_detector(ns(color="red")).find(img))
+
+    def test_shapes_are_told_apart(self):
+        img = frame()
+        cv2.circle(img, (150, 180), 40, (255, 255, 255), -1)
+        cv2.rectangle(img, (400, 120), (520, 160), (255, 255, 255), -1)
+        circle = follow.build_detector(ns(shape="circle")).find(img)
+        wide = follow.build_detector(ns(shape="rectangle")).find(img)
+        self.assertAlmostEqual(circle.u, 150, delta=3)
+        self.assertAlmostEqual(wide.u, 460, delta=3)
+        self.assertIsNone(follow.build_detector(ns(shape="triangle")).find(img))
+
+    def test_a_marker_is_found_by_family_and_id(self):
+        for spec, dictionary in (("aruco:4x4_50", cv2.aruco.DICT_4X4_50), ("apriltag:36h11", cv2.aruco.DICT_APRILTAG_36h11)):
+            img = frame()
+            d = cv2.aruco.getPredefinedDictionary(dictionary)
+            tag = cv2.aruco.generateImageMarker(d, 7, 80) if hasattr(cv2.aruco, "generateImageMarker") else cv2.aruco.drawMarker(d, 7, 80)
+            img[:] = 255                                                         # white quiet zone around the marker
+            img[100:180, 300:380] = cv2.cvtColor(tag, cv2.COLOR_GRAY2BGR)
+            det = follow.build_detector(ns(marker=spec, marker_id=7)).find(img)
+            self.assertIsNotNone(det, spec)
+            self.assertAlmostEqual(det.u, 340, delta=3)
+            self.assertAlmostEqual(det.width, 80, delta=6)
+            self.assertIsNone(follow.build_detector(ns(marker=spec, marker_id=3)).find(img))
+
+    def test_a_template_is_found_at_another_scale(self):
+        rng = np.random.default_rng(1)
+        patch = rng.integers(0, 255, (40, 40), dtype=np.uint8)
+        img = frame()
+        img[150:230, 200:280] = cv2.cvtColor(cv2.resize(patch, (80, 80), interpolation=cv2.INTER_NEAREST), cv2.COLOR_GRAY2BGR)
+        path = str(Path(__file__).with_name("_follow_template.png"))
+        cv2.imwrite(path, patch)
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        det = follow.build_detector(ns(template=path)).find(img)
+        self.assertIsNotNone(det)
+        self.assertAlmostEqual(det.u, 240, delta=6)
+
+    def test_a_plugin_function_is_the_detector(self):
+        path = Path(__file__).with_name("_follow_plugin.py")
+        path.write_text("def find(bgr):\n    return (10, 20, 30, 40)\n")
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        self.assertEqual(follow.build_detector(ns(detector=f"{path}:find")).find(frame()), follow.Detection(10, 20, 30, 40))
+
+    def test_bad_requests_are_explained(self):
+        for kw in ({}, {"color": "mauve"}, {"marker": "qr"}):
+            with self.assertRaises(ValueError):
+                follow.build_detector(ns(**kw))
+
+
+@unittest.skipIf(cv2 is None, "needs opencv and numpy")
+class TestFollower(unittest.TestCase):
+    def follower(self, **kw):
+        return follow.Follower(500.0, 500.0, 320.0, 180.0, target_m=0.5, camera_height_m=0.113, **kw)
+
+    def test_a_target_to_the_right_turns_right_and_strafes_right_while_driving_forward(self):
+        f, out = self.follower(), None
+        for i in range(30):
+            out = f.update(follow.Detection(450, 200, 245, 60), i * 0.05)
+        vx, vy, wz = out
+        self.assertGreater(vx, 0.0)
+        self.assertLess(vy, 0.0)                 # ROS: +y is left, so strafing right is negative
+        self.assertLess(wz, 0.0)                 # ROS: clockwise (towards the right) is negative
+
+    def test_it_stops_at_the_distance_and_never_reverses(self):
+        f = self.follower(object_width_m=0.1)
+        for i in range(30):
+            out = f.update(follow.Detection(320, 200, 300, 100), i * 0.05)   # 500*0.1/100 = 0.5 m
+        self.assertAlmostEqual(out[0], 0.0, places=2)
+        out = f.update(follow.Detection(320, 200, 300, 400), 2.0)            # far too close
+        self.assertEqual(out[0], 0.0)
+
+    def test_a_base_that_cannot_strafe_only_turns(self):
+        f = self.follower(holonomic=False)
+        out = f.update(follow.Detection(500, 200, 300, 60), 0.0)
+        self.assertEqual(out[1], 0.0)
+
+    def test_commands_ramp_smoothly_and_ease_to_zero_when_the_target_is_lost(self):
+        f = self.follower()
+        first = f.update(follow.Detection(600, 200, 300, 60), 0.0)
+        self.assertLessEqual(abs(first[2]), 0.05 + 1e-9)                    # slew limit
+        for i in range(20):
+            f.update(follow.Detection(600, 200, 300, 60), 0.05 * i)
+        for i in range(60):
+            out = f.lost(2.0 + i * 0.05)
+        self.assertEqual(out, (0.0, 0.0, 0.0))
+
+    def test_keep_centered_never_drives_forward(self):
+        f = follow.Follower(500.0, 500.0, 320.0, 180.0, target_m=None)
+        self.assertEqual(f.update(follow.Detection(450, 200, 300, 60), 0.0)[0], 0.0)
+
+    def test_distance_comes_from_depth_then_size_then_the_floor_line(self):
+        f = self.follower(object_width_m=0.1)
+        det = follow.Detection(320, 200, 300, 100)
+        self.assertEqual(f.estimate_distance(det, 0.8), 0.8)
+        self.assertAlmostEqual(f.estimate_distance(det), 0.5)
+        floor = self.follower()
+        self.assertAlmostEqual(floor.estimate_distance(det), 0.113 * 500 / 120, places=3)
+
+
+if __name__ == "__main__":
+    unittest.main()

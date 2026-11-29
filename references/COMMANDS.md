@@ -135,6 +135,62 @@ options:
   --no-profile       Skip profile camera rotation
 ```
 
+### CLI follow
+
+```
+usage: ros2_cli.py follow [-h] [--color COLOR] [--hsv HSV]
+                          [--shape {circle,triangle,square,rectangle}] [--marker FAMILY[:DICT]]
+                          [--marker-id MARKER_ID] [--template TEMPLATE] [--detector FILE.py:FUNC]
+                          [--distance DISTANCE] [--keep-centered] [--size SIZE]
+                          [--camera-height CAMERA_HEIGHT] [--duration DURATION] [--speed SPEED]
+                          [--drive {auto,holonomic,differential}] [--topic TOPIC]
+                          [--max-vel MAX_VEL] [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC]
+                          [--info-topic INFO_TOPIC] [--depth-topic DEPTH_TOPIC] [--no-depth]
+                          [--no-obstacle-stop] [--allow-single-beam]
+
+options:
+  -h, --help            show this help message and exit
+  --distance DISTANCE   Stop this far from the target, metres (default 0.5)
+  --keep-centered       Only keep the target centred; do not drive towards it
+  --size SIZE           Real width of the target in metres: distance from its apparent size when
+                        depth is unusable
+  --camera-height CAMERA_HEIGHT
+                        Camera height above the floor, metres: distance from the floor line under
+                        the target
+  --duration DURATION   Follow for this many seconds (default 60)
+  --speed SPEED         Linear speed cap, m/s (default 0.15; the profile limit still applies)
+  --drive {auto,holonomic,differential}
+                        Whether the base can strafe (default: from the profile)
+  --topic TOPIC         Velocity topic (default: the profile's)
+  --max-vel MAX_VEL
+  --max-ang MAX_ANG
+  --image-topic IMAGE_TOPIC
+                        Colour image topic (default: the colour camera)
+  --info-topic INFO_TOPIC
+                        camera_info topic (default: next to the image)
+  --depth-topic DEPTH_TOPIC
+                        Depth image topic (default: the profile's depth source)
+  --no-depth
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --allow-single-beam
+
+target (one kind):
+  --color COLOR         red, orange, yellow, green, cyan, blue, purple, pink (combine with --shape
+                        to need both)
+  --hsv HSV             Custom colour range h_lo,h_hi,s_min,v_min (OpenCV hue 0-179)
+  --shape {circle,triangle,square,rectangle}
+                        Outline shape (inside the colour when --color is given, else from image
+                        edges)
+  --marker FAMILY[:DICT]
+                        Fiducial marker: aruco[:4x4_50|5x5_100|6x6_250|...] or
+                        apriltag[:36h11|25h9|16h5]
+  --marker-id MARKER_ID
+                        Only the marker with this id
+  --template TEMPLATE   Reference image of the target (matched at several scales)
+  --detector FILE.py:FUNC
+                        Your own detector: FUNC(bgr_image) -> None or (u, v, bottom_row, width_px)
+```
+
 ### CLI stop
 
 ```

@@ -48,7 +48,7 @@ _PLACE = re.compile(r"^(?:go|navigate|drive|move)\s+to\s+(?:the\s+)?([\w-]+)\s*$
 
 
 # steps are separated by "then", ";" or "and" followed by another verb ("save this spot as a and list places")
-_VERBS = "what|remember|how|list|save|reset|clear|record|delete|forget|take|move|go|drive|turn|rotate|spin|strafe|back|reverse|look|report|check|snapshot|status|undo|return|come|patrol|visit|navigate"
+_VERBS = "follow|track|chase|what|remember|how|list|save|reset|clear|record|delete|forget|take|move|go|drive|turn|rotate|spin|strafe|back|reverse|look|report|check|snapshot|status|undo|return|come|patrol|visit|navigate"
 _SPLIT = rf"\bthen\b|;|,\s*(?=(?:and\s+)?(?:{_VERBS})\b)|\s+and\s+(?=(?:{_VERBS.replace('go|', '')})\b)"
 
 
@@ -320,6 +320,37 @@ def _step_save_map_as(m, ctx, warn):
     return _static_step("save_map", [f"nav2 map save --name {m.group(1)}"], name=m.group(1))
 
 
+_FOLLOW = re.compile(r"^(?:follow|track|chase|keep\s+up\s+with)\s+(?:the\s+|a\s+|an\s+)?(?P<what>.+)$", re.I)
+_FOLLOW_COLORS = ("red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink")
+_FOLLOW_SHAPES = {"circle": "circle", "ball": "circle", "round": "circle", "triangle": "triangle", "square": "square", "rectangle": "rectangle"}
+
+
+def _step_follow(m, ctx, warn):
+    """"follow the purple box [at 0.25 m] [for 30 s]": a colour, a shape, or an ArUco/AprilTag marker (optionally with its id)."""
+    text = m.group("what").lower()
+    gap = _GAP.search(text) or re.search(rf"\bat\s+{_NUM}\s*(m|cm|metres?|meters?)\b", text)
+    secs = re.search(rf"\bfor\s+{_NUM}\s*(s|sec|secs|seconds?|min|mins|minutes?)\b", text)
+    opts = []
+    if gap:
+        opts.append(f"--distance {_fmt(_metres(gap.group(1), gap.group(2)))}")
+    if secs:
+        opts.append(f"--duration {_fmt(float(secs.group(1)) * (60 if secs.group(2).startswith('m') else 1))}")
+    marker = re.search(r"\b(aruco|april\s*tag|apriltag|tag|marker|fiducial)\b", text)
+    ident = re.search(r"(?:marker|tag|id|number|#)\s*(\d+)", text)
+    words = set(re.findall(r"[a-z]+", text))
+    color = next((c for c in _FOLLOW_COLORS if c in words), None)
+    shape = next((v for k, v in _FOLLOW_SHAPES.items() if k in words), None)
+    if marker and not (color or shape):
+        opts += ["--marker " + ("apriltag" if "april" in text else "aruco")] + ([f"--marker-id {ident.group(1)}"] if ident else [])
+    elif color or shape:
+        opts += ([f"--color {color}"] if color else []) + ([f"--shape {shape}"] if shape else [])
+    else:
+        return warn("follow needs something to look for: a colour (purple box), a shape (ball) or a marker (aruco marker 7)")
+    step = _static_step("follow", ["follow " + " ".join(opts)], target=text)
+    step["motion"] = False
+    return step
+
+
 def _step_picture(m, ctx, warn):
     return _static_step("capture_image", ["look"])
 
@@ -380,6 +411,7 @@ _PATTERNS = [
     (re.compile(r"^(?:check|is|are)\s+(?:if\s+)?(?:the\s+)?(?:path|way|area|room)(?:\s+(?:ahead|in\s+front))?(?:\s+is)?(?:\s+(?:clear|free|safe|blocked))?$"
                 r"|^what(?:'s| is)\s+(?:around|near|nearby|ahead|in\s+front)(?:\s+(?:of\s+)?(?:me|you))?$|^(?:check|scan)\s+(?:the\s+)?(?:surroundings|obstacles|area|path)$", re.I), _step_surroundings),
     (_TURN_AROUND, _step_turn_around),
+    (_FOLLOW, _step_follow),
 ]
 _PATTERNS += [(_UNTIL, _step_until_obstacle), (_MOVE, _step_move), (_ROTATE, _step_rotate), (_STRAFE, _step_strafe),
              (_COORDS, _step_coords), (_PATROL, _step_patrol), (_PLACE, _step_place)]
