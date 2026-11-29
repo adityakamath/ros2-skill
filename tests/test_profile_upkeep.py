@@ -267,7 +267,7 @@ class TestBackgroundScans(ProfileDir):
 
 class TestDaemonKeepers(unittest.TestCase):
     def test_the_guard_keeper_warms_the_guard_and_saves_what_the_graph_shows(self):
-        from ros2skill.fastd import daemon as ros2_fastd
+        from ros2skill.fastd import daemon as fastd_daemon
         calls = []
         stop = RuntimeError("one round is enough")
 
@@ -276,16 +276,16 @@ class TestDaemonKeepers(unittest.TestCase):
 
         from ros2skill.fastd import host
         with patch.object(host, "keep_guard_warm", lambda tf: calls.append(("warm", tf))), \
-                patch.object(ros2_fastd, "_handle_published_topics", lambda node, p: {"topics": {"/scan": "x"}}), \
-                patch.object(ros2_fastd, "_TF_BUFFER", "tf", create=True), \
+                patch.object(fastd_daemon, "_handle_published_topics", lambda node, p: {"topics": {"/scan": "x"}}), \
+                patch.object(fastd_daemon, "_TF_BUFFER", "tf", create=True), \
                 patch("ros2skill.profile.context.save_live_sources", lambda topics: calls.append(("save", topics))), \
-                patch.object(ros2_fastd.time, "sleep", sleep):
+                patch.object(fastd_daemon.time, "sleep", sleep):
             with self.assertRaises(RuntimeError):
-                ros2_fastd._guard_keeper(object(), threading.Lock())
+                fastd_daemon._guard_keeper(object(), threading.Lock())
         self.assertEqual(calls, [("save", {"/scan": "x"}), ("warm", "tf")])
 
     def test_the_guard_keeper_survives_a_failing_round(self):
-        from ros2skill.fastd import daemon as ros2_fastd
+        from ros2skill.fastd import daemon as fastd_daemon
         rounds = []
 
         def sleep(_seconds):
@@ -296,10 +296,10 @@ class TestDaemonKeepers(unittest.TestCase):
         def broken(node, params):
             raise OSError("graph unavailable")
 
-        with patch.object(ros2_fastd, "_handle_published_topics", broken), patch.object(ros2_fastd.time, "sleep", sleep), \
+        with patch.object(fastd_daemon, "_handle_published_topics", broken), patch.object(fastd_daemon.time, "sleep", sleep), \
                 contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(RuntimeError):
-                ros2_fastd._guard_keeper(object(), threading.Lock())
+                fastd_daemon._guard_keeper(object(), threading.Lock())
         self.assertEqual(len(rounds), 2)
 
     def test_a_stale_daemon_is_stopped_and_replaced(self):
