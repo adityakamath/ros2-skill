@@ -1377,10 +1377,10 @@ class TestPkgLogic(unittest.TestCase):
 
 
 class TestComponentTypesLogic(unittest.TestCase):
-    """Pure-Python logic tests for ros2_component.
+    """Pure-Python logic tests for component_cmds.
 
     No rclpy calls are made by the functions under test, but utils
-    (imported by ros2_component) calls sys.exit(1) when rclpy is absent, so
+    (imported by component_cmds) calls sys.exit(1) when rclpy is absent, so
     the rclpy guard is still required to import the module safely.
     """
 
@@ -1388,8 +1388,8 @@ class TestComponentTypesLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import component as ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def test_cmd_component_types(self):
         """Missing ament→error; mocked ament→correct listing; per-package error→warnings."""
@@ -1640,9 +1640,9 @@ class TestErrorOutputStructure(unittest.TestCase):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         from ros2skill.ros import bag as ros2_bag
-        from ros2skill.ros import component as ros2_component
+        from ros2skill.ros import component as component_cmds
         cls.ros2_bag = ros2_bag
-        cls.ros2_component = ros2_component
+        cls.ros2_component = component_cmds
 
     def _capture_once(self, module_name, func, args):
         """Run func(args), assert output() was called exactly once, return the dict."""
@@ -1713,8 +1713,8 @@ class TestComponentTypesOutputValidation(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import component as ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def _mock_ament(self, packages):
         """Build a mock ament module from {pkg_name: [type_name, ...]} dict."""
@@ -1804,8 +1804,8 @@ class TestComponentListLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import component as ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def _run_no_containers(self):
         from unittest.mock import MagicMock, patch
@@ -1853,8 +1853,8 @@ class TestComponentLoadLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import component as ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def _make_args(self, container="/c", package="pkg", plugin="pkg::Node",
                    node_name="", node_namespace="", remap_rules=None,
@@ -1934,8 +1934,8 @@ class TestComponentUnloadLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import component as ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def _make_args(self, container="/c", unique_id=1, timeout=5.0):
         from unittest.mock import MagicMock
@@ -2004,8 +2004,8 @@ class TestComponentStandaloneLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import component as ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def _make_args(self, package="demo_nodes_cpp", plugin="demo_nodes_cpp::Talker",
                    container_type="component_container", node_name="",
