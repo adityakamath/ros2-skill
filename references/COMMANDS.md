@@ -143,8 +143,8 @@ usage: ros2_cli.py track [-h] [--color COLOR] [--hsv HSV]
                          [--marker-id MARKER_ID] [--template TEMPLATE] [--detector FILE.py:FUNC]
                          [--duration DURATION] [--topic TOPIC] [--max-vel MAX_VEL]
                          [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC] [--info-topic INFO_TOPIC]
-                         [--no-search] [--search-speed SEARCH_SPEED] [--no-obstacle-stop]
-                         [--tolerance TOLERANCE] [--hold]
+                         [--trace] [--no-search] [--search-speed SEARCH_SPEED]
+                         [--no-obstacle-stop] [--tolerance TOLERANCE] [--hold]
 
 options:
   -h, --help            show this help message and exit
@@ -156,6 +156,8 @@ options:
                         Colour image topic (default: the colour camera)
   --info-topic INFO_TOPIC
                         camera_info topic (default: next to the image)
+  --trace               Include what the controller saw and commanded every quarter second
+                        (bearing, turn rate, target width) in the result
   --no-search           Do not turn to look for the target when it is not in view (default: turn
                         towards where it was last seen, up to one full turn)
   --search-speed SEARCH_SPEED
@@ -192,9 +194,10 @@ usage: ros2_cli.py follow [-h] [--color COLOR] [--hsv HSV]
                           [--marker-id MARKER_ID] [--template TEMPLATE] [--detector FILE.py:FUNC]
                           [--duration DURATION] [--topic TOPIC] [--max-vel MAX_VEL]
                           [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC]
-                          [--info-topic INFO_TOPIC] [--no-search] [--search-speed SEARCH_SPEED]
-                          [--no-obstacle-stop] [--distance DISTANCE] [--until-reached] [--reverse]
-                          [--size SIZE] [--camera-height CAMERA_HEIGHT] [--speed SPEED]
+                          [--info-topic INFO_TOPIC] [--trace] [--no-search]
+                          [--search-speed SEARCH_SPEED] [--no-obstacle-stop] [--distance DISTANCE]
+                          [--until-reached] [--reverse] [--size SIZE]
+                          [--camera-height CAMERA_HEIGHT] [--speed SPEED]
                           [--drive {auto,holonomic,differential}] [--depth-topic DEPTH_TOPIC]
                           [--no-depth]
 
@@ -208,6 +211,8 @@ options:
                         Colour image topic (default: the colour camera)
   --info-topic INFO_TOPIC
                         camera_info topic (default: next to the image)
+  --trace               Include what the controller saw and commanded every quarter second
+                        (bearing, turn rate, target width) in the result
   --no-search           Do not turn to look for the target when it is not in view (default: turn
                         towards where it was last seen, up to one full turn)
   --search-speed SEARCH_SPEED

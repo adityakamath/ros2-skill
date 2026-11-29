@@ -20,11 +20,11 @@ COLORS = {
     "green": [((36, 60, 50), (85, 255, 255))],
     "cyan": [((85, 80, 70), (95, 255, 255))],
     "blue": [((96, 120, 50), (104, 255, 255))],
-    "purple": [((115, 70, 60), (150, 255, 255))],
+    "purple": [((116, 45, 70), (150, 255, 255))],
     "pink": [((150, 60, 100), (170, 255, 255))],
 }
 SHAPES = ("circle", "triangle", "square", "rectangle")
-MIN_AREA_PX = 40
+MIN_AREA_PX = 80   # smaller blobs are clutter: a block seen from 3 m is about this big
 
 
 def _cv():
@@ -50,18 +50,22 @@ def parse_hsv(text):
 
 
 class ColorDetector:
-    def __init__(self, ranges, min_area=MIN_AREA_PX):
-        self.ranges, self.min_area = ranges, min_area
+    """The largest solid blob of the colour. Thin streaks and specks (shadows, reflections, a bluish wall) are not a target."""
+
+    def __init__(self, ranges, min_area=MIN_AREA_PX, min_fill=0.45, max_aspect=3.5):
+        self.ranges, self.min_area, self.min_fill, self.max_aspect = ranges, min_area, min_fill, max_aspect
 
     def find(self, bgr):
         cv2, _np = _cv()
         count, _labels, stats, centres = cv2.connectedComponentsWithStats(color_mask(bgr, self.ranges))
-        blobs = [(stats[i, cv2.CC_STAT_AREA], i) for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] >= self.min_area]
-        if not blobs:
-            return None
-        i = max(blobs)[1]
-        return Detection(float(centres[i][0]), float(centres[i][1]), float(stats[i, cv2.CC_STAT_TOP] + stats[i, cv2.CC_STAT_HEIGHT]),
-                         float(stats[i, cv2.CC_STAT_WIDTH]))
+        best = None
+        for i in range(1, count):
+            x, y, w, h, area = (int(v) for v in stats[i, :5])
+            if area < self.min_area or area / (w * h) < self.min_fill or max(w / h, h / w) > self.max_aspect:
+                continue
+            if best is None or area > best[0]:
+                best = (area, Detection(float(centres[i][0]), float(centres[i][1]), float(y + h), float(w)))
+        return None if best is None else best[1]
 
 
 def classify_shape(contour):
@@ -368,6 +372,7 @@ def prepare_params(args, track):
         distance=getattr(args, "distance", 0.5), until_reached=getattr(args, "until_reached", False),
         reverse=getattr(args, "reverse", False), duration=float(args.duration), no_search=bool(args.no_search),
         search_speed=args.search_speed, tolerance=getattr(args, "tolerance", 3.0), hold=getattr(args, "hold", False),
+        trace=getattr(args, "trace", False),
         depth_topic=None if track or getattr(args, "no_depth", False) else (getattr(args, "depth_topic", None) or (depth_source or {}).get("topic")))
     if not params["image_topic"]:
         params.update(camera_topics(summary, depth_source) or {})

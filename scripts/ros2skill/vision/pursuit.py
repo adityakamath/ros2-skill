@@ -147,6 +147,7 @@ def pursuit_loop(params, camera, detector, follower, send, cancelled):
     aligned_since = reached_since = None
     t0, frames, seen, ended, arrived0 = time.time(), 0, 0, "duration", camera.arrived
     busy = waiting = 0.0
+    trace, next_trace = [], 0.0   # --trace: what the controller saw and commanded, every quarter second
     while time.time() - t0 < params["duration"]:
         if cancelled():
             ended = "interrupted"
@@ -163,7 +164,11 @@ def pursuit_loop(params, camera, detector, follower, send, cancelled):
         frames += 1
         if det:
             seen += 1
-            send(*follower.update(det, now, None if track else camera.depth_at(det, img.shape)))
+            command = follower.update(det, now, None if track else camera.depth_at(det, img.shape))
+            send(*command)
+            if params.get("trace") and now >= next_trace:
+                next_trace = now + 0.25
+                trace.append([round(now - t0, 2), round(math.degrees(follower.bearing), 1), round(command[2], 2), int(det.width), None])
             if track:
                 aligned_since = (aligned_since or now) if abs(follower.bearing) <= tolerance else None
                 if aligned_since and not hold and now - aligned_since >= 0.5:
@@ -179,10 +184,14 @@ def pursuit_loop(params, camera, detector, follower, send, cancelled):
             aligned_since = reached_since = None
             vx, vy, wz = follower.lost(now)
             send(vx, vy, wz)
+            if params.get("trace") and now >= next_trace:
+                next_trace = now + 0.25
+                trace.append([round(now - t0, 2), None, round(wz, 2), 0, round(follower.search_turned, 2)])
             if follower.exhausted and abs(wz) < 0.01:
                 ended = "target not found"   # a full turn without it: stop here rather than wander
                 break
-    return {"ended_by": ended, "seconds": round(time.time() - t0, 1), "frames": frames, "target_seen_frames": seen,
+    extra = {"trace": trace} if trace else {}
+    return {**extra, "ended_by": ended, "seconds": round(time.time() - t0, 1), "frames": frames, "target_seen_frames": seen,
             "camera_frames_arrived": camera.arrived - arrived0,
             "detect_ms_avg": round(1000 * busy / frames, 1) if frames else None,
             "frame_wait_ms_avg": round(1000 * waiting / frames, 1) if frames else None}

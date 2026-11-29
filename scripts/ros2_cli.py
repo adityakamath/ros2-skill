@@ -356,6 +356,8 @@ def build_parser():
         p.add_argument("--max-ang", dest="max_ang", type=float, default=None)
         p.add_argument("--image-topic", dest="image_topic", default=None, help="Colour image topic (default: the colour camera)")
         p.add_argument("--info-topic", dest="info_topic", default=None, help="camera_info topic (default: next to the image)")
+        p.add_argument("--trace", action="store_true", default=False,
+                       help="Include what the controller saw and commanded every quarter second (bearing, turn rate, target width) in the result")
         p.add_argument("--no-search", dest="no_search", action="store_true", default=False,
                        help="Do not turn to look for the target when it is not in view (default: turn towards where it was last seen, up to one full turn)")
         p.add_argument("--search-speed", dest="search_speed", type=float, default=0.4, help="Turning speed while searching, rad/s (default 0.4)")

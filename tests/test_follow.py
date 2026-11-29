@@ -37,6 +37,20 @@ class TestDetectors(unittest.TestCase):
         self.assertAlmostEqual(det.bottom, 261, delta=2)
         self.assertIsNone(follow.build_detector(ns(color="green")).find(img))
 
+    def test_specks_and_thin_streaks_are_not_a_target(self):
+        img = frame()
+        cv2.rectangle(img, (100, 100), (106, 106), (200, 60, 120), -1)      # a 6 px speck
+        cv2.rectangle(img, (200, 50), (300, 56), (200, 60, 120), -1)        # a thin streak: 100 x 6
+        self.assertIsNone(follow.build_detector(ns(color="purple")).find(img))
+        cv2.rectangle(img, (400, 200), (460, 250), (200, 60, 120), -1)      # a solid block
+        self.assertAlmostEqual(follow.build_detector(ns(color="purple")).find(img).u, 429.5, delta=2)
+
+    def test_a_pale_purple_block_in_dim_light_is_still_found_whole(self):
+        img = frame()
+        cv2.rectangle(img, (300, 200), (380, 250), (170, 110, 130), -1)     # hue ~ 123, saturation ~ 64
+        det = follow.build_detector(ns(color="purple")).find(img)
+        self.assertGreaterEqual(det.width, 78)
+
     def test_red_is_found_across_the_hue_wrap(self):
         img = frame()
         cv2.circle(img, (100, 100), 30, (0, 0, 220), -1)
