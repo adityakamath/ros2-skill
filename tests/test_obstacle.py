@@ -33,7 +33,7 @@ RADIUS = 0.17
 SCAN_SOURCE = {"type": "scan", "topic": "/scan"}
 SENSING = {"base_frame": "base_footprint", "floor_z": 0.0, "radius": RADIUS, "sources": [SCAN_SOURCE],
            "max_height": 0.5, "monitor": None}
-MOVE = {"clearance": 0.15, "until": False, "decel": 0.5}
+MOVE = {"clearance": 0.15, "until": False}
 
 
 def summary(**extra):
@@ -97,9 +97,14 @@ class TestGeometry(unittest.TestCase):
         self.assertEqual(self.distance((0.1, 0.0), (0.2, 0, 0)), 0.0)
         self.assertEqual(self.distance((0.1, 0.0), (-0.2, 0, 0)), math.inf)
 
-    def test_trigger_grows_with_speed(self):
-        slow, fast = (ros2_obstacle.trigger_distance(v, 0.15, 0.5) for v in (0.05, 0.4))
-        self.assertTrue(0.15 < slow < fast)
+    def test_an_obstacle_is_what_is_within_the_clearance_of_the_footprint_at_any_speed(self):
+        self.assertEqual(ros2_obstacle.trigger_distance(0.15), 0.15)
+        trigger = ros2_obstacle.trigger_distance(0.15)
+        for speed in (0.05, 0.2, 0.4):
+            for gap, is_obstacle in ((0.12, True), (0.18, False), (0.385 - RADIUS, False)):   # the last: 0.385 m from the centre
+                msg = scan([(0, RADIUS + gap, 20)])
+                found = check(msg, (speed, 0, 0), trigger=trigger)["obstacle"] is not None
+                self.assertEqual(found, is_obstacle, (speed, gap))
 
 
 @unittest.skipIf(np is None, "numpy not installed")
@@ -111,7 +116,7 @@ class TestScan(unittest.TestCase):
 
     def test_whole_scan_is_used_not_only_the_beam_ahead(self):
         # 40 degrees off the heading: outside a narrow forward sector, but the front left of the robot would hit it
-        result = check(scan([(40, 0.28, 4)]), (0.2, 0, 0))
+        result = check(scan([(40, 0.22, 4)]), (0.2, 0, 0))
         self.assertIsNotNone(result["obstacle"], result)
         self.assertAlmostEqual(result["obstacle"]["bearing_deg"], 40, delta=3)
 
@@ -289,7 +294,7 @@ class TestGuardOn3DSensors(unittest.TestCase):
         self.assertEqual(trip["obstacle"]["source"], "/depth")
 
     def test_cloud_obstacle_ahead(self):
-        _, trip = self.arm({"type": "pointcloud", "topic": "/points"}, cloud(wall(0.35, 0.1)))
+        _, trip = self.arm({"type": "pointcloud", "topic": "/points"}, cloud(wall(0.30, 0.1)))
         self.assertEqual(trip["stopped_by"], "obstacle", trip)
 
 
@@ -333,7 +338,7 @@ class TestResolve(unittest.TestCase):
     def test_linear_base_motion_is_guarded_by_default(self):
         cfg = self.resolve()
         self.assertTrue(cfg["active"])
-        self.assertEqual(cfg["move"], {"clearance": 0.15, "until": False, "decel": 0.5})
+        self.assertEqual(cfg["move"], {"clearance": 0.15, "until": False})
         self.assertFalse(cfg["unverified"])
 
     def test_without_a_profile_any_linear_command_is_held_to_be_the_base(self):
@@ -525,7 +530,7 @@ class TestGuard(unittest.TestCase):
         guard, clock = self.two_at_5fps()
         clock.now += 0.1
         guard._on_data(guard.slots[0], scan())
-        guard._on_data(guard.slots[1], scan([(0, 0.55, 20)]))   # ahead, not yet close enough to stop
+        guard._on_data(guard.slots[1], scan([(0, 0.45, 20)]))   # ahead, not yet close enough to stop
         self.assertIsNone(guard.poll())
         blind = scan(clear=float("nan"))
         for _ in range(9):
@@ -641,7 +646,7 @@ class TestGuard(unittest.TestCase):
         guard.arm((0.2, 0, 0), MOVE)
         report = guard.report()
         self.assertEqual(report["sources_used"], ["/scan"])
-        self.assertAlmostEqual(report["gap_now_m"], 1.0 - RADIUS - ros2_obstacle.FOOTPRINT_MARGIN_M, delta=0.02)
+        self.assertAlmostEqual(report["gap_now_m"], 1.0 - RADIUS, delta=0.02)
 
 
 class StubGuard:

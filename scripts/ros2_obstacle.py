@@ -17,10 +17,7 @@ import math
 import threading
 import time
 
-DEFAULT_CLEARANCE_M = 0.15   # free distance kept between the footprint and an obstacle
-FOOTPRINT_MARGIN_M = 0.03    # added to the profile's radius
-REACTION_S = 0.3             # sensor period + publish loop + controller
-DEFAULT_DECEL = 0.5          # m/s², when `braking measure` has not been run
+DEFAULT_CLEARANCE_M = 0.15   # an obstacle is anything this close to the footprint or closer; the move stops there
 STALE_MIN_S, STALE_MAX_S = 0.5, 1.5
 READY_TIMEOUT_S = 1.5        # longest wait for first data before a move (subscriptions already warm)
 COLD_TIMEOUT_S = 3.0         # the same, for subscriptions created by this command
@@ -95,7 +92,7 @@ def is_base_topic(topic, summary):
 
 
 def resolve(summary, msg_data, topic, msg_type="", overrides=None, clearance=None, radius=None, until=False,
-            disabled=False, decel=None):
+            disabled=False):
     """Decide how a velocity command is guarded. Pure.
 
     Returns ``{"active": False, "reason": ...}``, ``{"error": ..., "blocked": True}`` or
@@ -157,14 +154,14 @@ def resolve(summary, msg_data, topic, msg_type="", overrides=None, clearance=Non
                     "radius": float(radius), "sources": sources,
                     "max_height": float(overrides.get("max_height_m") or MAX_HEIGHT_M),
                     "monitor": sensing.get("collision_monitor")},
-        "move": {"clearance": DEFAULT_CLEARANCE_M if clearance is None else float(clearance), "until": bool(until),
-                 "decel": float(decel or DEFAULT_DECEL)},
+        "move": {"clearance": DEFAULT_CLEARANCE_M if clearance is None else float(clearance), "until": bool(until)},
     }
 
 
-def trigger_distance(speed, clearance, decel):
-    """Distance along the path at which to stop: the clearance plus what the robot covers while reacting and braking."""
-    return clearance + speed * REACTION_S + speed * speed / (2.0 * max(decel, 0.05))
+def trigger_distance(clearance):
+    """Distance along the path, from the footprint's edge, at which to stop: the clearance itself. An obstacle is what
+    is that close or closer; nothing further away stops a move."""
+    return float(clearance)
 
 
 # ---------------------------------------------------------------------------
@@ -364,7 +361,7 @@ def evaluate(kind, parsed, rotation, translation, velocity, trigger, sensing):
 
     vx, vy, wz = velocity
     travel = math.atan2(vy, vx)
-    radius = sensing["radius"] + FOOTPRINT_MARGIN_M
+    radius = sensing["radius"]
     self_radius = sensing["radius"] * SELF_RADIUS_FRACTION
     if kind == "scan":
         points, directions, usable, near, beam = parsed
@@ -734,7 +731,7 @@ class ObstacleGuard:
         with self.lock:
             self.connect()
             self.motion = {"velocity": tuple(velocity), "move": move,
-                           "trigger": trigger_distance(speed, move["clearance"], move["decel"])}
+                           "trigger": trigger_distance(move["clearance"])}
             self.stop_event, self.tripped, self.nearest, self.used = stop_event, None, None, set()
             self.moving_since = None
             self.monitor["low_since"] = None

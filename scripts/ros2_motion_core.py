@@ -338,10 +338,9 @@ def prepare_guard(args, msg_data, topic, msg_type=""):
         if not disabled:
             from ros2_profile_context import guard_inputs
             summary, overrides = guard_inputs()
-        measured = load_braking()
         guard = ros2_obstacle.resolve(
             summary, msg_data, topic, msg_type or "", overrides, clearance=clearance, radius=_number(args, "robot_radius"),
-            until=until, disabled=disabled, decel=measured["linear_mps2"] if measured else None)
+            until=until, disabled=disabled)
     except Exception as exc:  # never drive on as if there were nothing to look at
         if disabled and not until:
             return None, {"active": False, "reason": "disabled with --no-obstacle-stop"}
