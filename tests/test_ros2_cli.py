@@ -3528,8 +3528,8 @@ class TestTFMonitorMissingFrame(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.nav import tf as ros2_tf
-        cls.mod = ros2_tf
+        from ros2skill.nav import tf as tf_cmds
+        cls.mod = tf_cmds
 
     def _run(self, reference_frame=None, frames_yaml='', frames_raise=None):
         import types, sys
