@@ -23,7 +23,7 @@ except ImportError:  # the geometry needs numpy; everything else here does not
     np = None
 
 from ros2skill.fastd import motion as fastd_motion  # noqa: E402
-from ros2skill.motion import core as ros2_motion_core  # noqa: E402
+from ros2skill.motion import core as motion_core  # noqa: E402
 from ros2skill.fastd import host as ros2_motionhost  # noqa: E402
 from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
 from ros2skill.motion import plan as ros2_plan  # noqa: E402
@@ -404,11 +404,11 @@ class TestResolve(unittest.TestCase):
     def test_prepare_guard_reads_nothing_for_a_rotation(self):
         args = types.SimpleNamespace()
         with patch("ros2skill.profile.context.guard_inputs", side_effect=AssertionError("must not be called")):
-            self.assertEqual(ros2_motion_core.prepare_guard(args, twist(wz=1.0), "/cmd_vel"), (None, None))
+            self.assertEqual(motion_core.prepare_guard(args, twist(wz=1.0), "/cmd_vel"), (None, None))
 
     def test_prepare_guard_never_drives_blind_after_a_failure(self):
         with patch("ros2skill.profile.context.guard_inputs", side_effect=OSError("disk")):
-            err, guard = ros2_motion_core.prepare_guard(types.SimpleNamespace(), twist(0.2), "/cmd_vel")
+            err, guard = motion_core.prepare_guard(types.SimpleNamespace(), twist(0.2), "/cmd_vel")
         self.assertTrue(err["blocked"])
         self.assertIsNone(guard)
 

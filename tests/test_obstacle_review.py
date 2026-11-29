@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, PropertyMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ros2skill.motion import core as ros2_motion_core  # noqa: E402
+from ros2skill.motion import core as motion_core  # noqa: E402
 from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
 from ros2skill.profile import range_sources  # noqa: E402
 import test_obstacle as fakes  # noqa: E402
@@ -254,7 +254,7 @@ class TestSensorFilter(unittest.TestCase):
 
 class TestOdometryTopic(unittest.TestCase):
     def pick(self, **parts):
-        return ros2_motion_core.odom_topic_of(parts)
+        return motion_core.odom_topic_of(parts)
 
     def test_an_odom_input_wins_over_an_imu_that_comes_first(self):
         fused = {"imu0": "/imu", "odom0": "/base_controller/odom"}
@@ -297,11 +297,11 @@ class TestDryRunShowsInsteadOfBlocking(unittest.TestCase):
         args = types.SimpleNamespace(dry_run=True, until_obstacle=False, no_obstacle_stop=False, obstacle_stop=None,
                                      robot_radius=None)
         with patch("ros2skill.profile.context.guard_inputs", lambda: ({}, {})):
-            err, guard = ros2_motion_core.prepare_guard(args, fakes.twist(0.2), "/cmd_vel_teleop")
+            err, guard = motion_core.prepare_guard(args, fakes.twist(0.2), "/cmd_vel_teleop")
             self.assertIsNone(err)
             self.assertTrue(guard["would_block"])
             self.assertFalse(guard["active"])
             args.dry_run = False
-            err, guard = ros2_motion_core.prepare_guard(args, fakes.twist(0.2), "/cmd_vel_teleop")
+            err, guard = motion_core.prepare_guard(args, fakes.twist(0.2), "/cmd_vel_teleop")
             self.assertTrue(err["blocked"])
             self.assertIsNone(guard)
