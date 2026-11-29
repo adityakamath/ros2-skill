@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch, MagicMock, call
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from ros2skill.nav import mission as ros2_mission
+from ros2skill.nav import mission as mission_runner
 from ros2skill.core import safety
 from ros2skill.process import watchdog as ros2_watchdog
 class TestWatchdogFailSafeHardened(unittest.TestCase):
@@ -164,48 +164,48 @@ class TestMissionStateCorruption(unittest.TestCase):
 
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
-        self.old_mission_dir = ros2_mission._MISSION_DIR
-        ros2_mission._MISSION_DIR = Path(self.test_dir) / "missions"
+        self.old_mission_dir = mission_runner._MISSION_DIR
+        mission_runner._MISSION_DIR = Path(self.test_dir) / "missions"
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
-        ros2_mission._MISSION_DIR = self.old_mission_dir
+        mission_runner._MISSION_DIR = self.old_mission_dir
 
     def test_load_corrupted_json(self):
         """Test that load_state handles corrupted JSON gracefully."""
         mission_id = "corrupted_test"
-        path = ros2_mission._mission_path(mission_id)
+        path = mission_runner._mission_path(mission_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         
         # Write invalid JSON
         path.write_text("{ invalid json structure", encoding="utf-8")
         
-        result = ros2_mission.load_state(mission_id)
+        result = mission_runner.load_state(mission_id)
         self.assertIsNone(result)
 
     def test_load_empty_file(self):
         """Test that load_state handles empty file gracefully."""
         mission_id = "empty_test"
-        path = ros2_mission._mission_path(mission_id)
+        path = mission_runner._mission_path(mission_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         
         # Write empty file
         path.write_text("", encoding="utf-8")
         
-        result = ros2_mission.load_state(mission_id)
+        result = mission_runner.load_state(mission_id)
         self.assertIsNone(result)
 
     def test_load_partial_json(self):
         """Test that load_state handles truncated JSON gracefully."""
         mission_id = "partial_test"
-        path = ros2_mission._mission_path(mission_id)
+        path = mission_runner._mission_path(mission_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         
         # Write truncated JSON (missing closing brace)
         path.write_text('{"mission_id": "test", "status": "running"', encoding="utf-8")
         
-        result = ros2_mission.load_state(mission_id)
+        result = mission_runner.load_state(mission_id)
         self.assertIsNone(result)
 
     @patch('ros2skill.nav.mission._step_handlers')
@@ -218,13 +218,13 @@ class TestMissionStateCorruption(unittest.TestCase):
             "status": "pending",
             "steps": [{"type": "go", "x": 1.0, "y": 0.0}],
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_handlers.return_value = {"go": Mock()}
         
         # Mock _wait_for_resume to simulate state vanishing
         with patch('ros2skill.nav.mission._wait_for_resume', return_value=None):
-            result = ros2_mission.run_mission(mission_id)
+            result = mission_runner.run_mission(mission_id)
         
         self.assertEqual(result, 1)  # Should return error
         # Fail-safe should have been called by _wait_for_resume
@@ -241,13 +241,13 @@ class TestMissionStateCorruption(unittest.TestCase):
                 {"type": "go", "x": 2.0, "y": 0.0},
             ],
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_go = Mock()
         mock_handlers.return_value = {"go": mock_go}
         
         call_count = [0]
-        original_load = ros2_mission.load_state
+        original_load = mission_runner.load_state
         
         def mock_load(mission_id):
             call_count[0] += 1
@@ -263,7 +263,7 @@ class TestMissionStateCorruption(unittest.TestCase):
                 with patch('ros2skill.nav.mission._wait_for_resume') as mock_wait:
                     # First wait returns running state
                     mock_wait.return_value = {"mission_id": mission_id, "status": "running"}
-                    result = ros2_mission.run_mission(mission_id)
+                    result = mission_runner.run_mission(mission_id)
         
         # Should complete successfully even with some None loads (defensive coding)
         self.assertIn(result, [0, 1])  # Either succeeds or fails gracefully
@@ -274,13 +274,13 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
 
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
-        self.old_mission_dir = ros2_mission._MISSION_DIR
-        ros2_mission._MISSION_DIR = Path(self.test_dir) / "missions"
+        self.old_mission_dir = mission_runner._MISSION_DIR
+        mission_runner._MISSION_DIR = Path(self.test_dir) / "missions"
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
-        ros2_mission._MISSION_DIR = self.old_mission_dir
+        mission_runner._MISSION_DIR = self.old_mission_dir
 
     @patch('ros2skill.nav.nav2.cmd_nav2_cancel')
     @patch('ros2skill.nav.mission._capture_output')
@@ -291,17 +291,17 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
             "mission_id": mission_id,
             "status": "running",
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_capture.return_value = {"cancelled": True}
         
-        ros2_mission._mission_fail_safe(mission_id, "state file vanished")
+        mission_runner._mission_fail_safe(mission_id, "state file vanished")
         
         # Verify nav2 cancel was attempted
         mock_capture.assert_called_once()
         
         # Verify state was updated
-        final_state = ros2_mission.load_state(mission_id)
+        final_state = mission_runner.load_state(mission_id)
         self.assertEqual(final_state["status"], "failed")
         self.assertIn("vanish", final_state["failure_reason"])
 
@@ -314,19 +314,19 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
             "mission_id": mission_id,
             "status": "running",
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         # Simulate nav2 cancel failing
         mock_capture.side_effect = Exception("Nav2 not responding")
         
         # Should not raise, should handle gracefully
         try:
-            ros2_mission._mission_fail_safe(mission_id, "nav2 unavailable")
+            mission_runner._mission_fail_safe(mission_id, "nav2 unavailable")
         except Exception as e:
             self.fail(f"Fail-safe should not raise: {e}")
         
         # State should still be updated even if nav2 cancel fails
-        final_state = ros2_mission.load_state(mission_id)
+        final_state = mission_runner.load_state(mission_id)
         self.assertEqual(final_state["status"], "failed")
 
     @patch('ros2skill.nav.nav2.cmd_nav2_cancel')
@@ -338,14 +338,14 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
             "mission_id": mission_id,
             "status": "running",
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_capture.return_value = {"cancelled": True}
         
         # Simulate interrupt scenario
-        ros2_mission._mission_fail_safe(mission_id, "user interrupt")
+        mission_runner._mission_fail_safe(mission_id, "user interrupt")
         
-        final_state = ros2_mission.load_state(mission_id)
+        final_state = mission_runner.load_state(mission_id)
         self.assertEqual(final_state["status"], "failed")
         self.assertIn("interrupt", final_state["failure_reason"])
 
@@ -362,7 +362,7 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
                 {"type": "go", "x": 2.0, "y": 0.0},
             ],
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_go = Mock()
         mock_handlers.return_value = {"go": mock_go}
@@ -375,7 +375,7 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
                     {"mission_id": mission_id, "status": "running"},
                     {"mission_id": mission_id, "status": "canceling"},
                 ]
-                result = ros2_mission.run_mission(mission_id)
+                result = mission_runner.run_mission(mission_id)
         
         self.assertEqual(result, 2)  # Canceled
         mock_fail_safe.assert_called_once()
@@ -450,13 +450,13 @@ class TestMissionStepHandlerFailures(unittest.TestCase):
 
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
-        self.old_mission_dir = ros2_mission._MISSION_DIR
-        ros2_mission._MISSION_DIR = Path(self.test_dir) / "missions"
+        self.old_mission_dir = mission_runner._MISSION_DIR
+        mission_runner._MISSION_DIR = Path(self.test_dir) / "missions"
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
-        ros2_mission._MISSION_DIR = self.old_mission_dir
+        mission_runner._MISSION_DIR = self.old_mission_dir
 
     @patch('ros2skill.nav.mission._step_handlers')
     def test_mission_handles_handler_exception(self, mock_handlers):
@@ -467,7 +467,7 @@ class TestMissionStepHandlerFailures(unittest.TestCase):
             "status": "pending",
             "steps": [{"type": "go", "x": 1.0, "y": 0.0}],
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         # Mock handler that raises exception
         mock_go = Mock(side_effect=Exception("Handler crashed"))
@@ -476,10 +476,10 @@ class TestMissionStepHandlerFailures(unittest.TestCase):
         # _capture_output should catch the exception
         # We need to mock _capture_output to return an error
         with patch('ros2skill.nav.mission._capture_output', return_value={"error": "handler exception"}):
-            result = ros2_mission.run_mission(mission_id)
+            result = mission_runner.run_mission(mission_id)
         
         self.assertEqual(result, 1)  # Should fail
-        final_state = ros2_mission.load_state(mission_id)
+        final_state = mission_runner.load_state(mission_id)
         self.assertEqual(final_state["status"], "failed")
 
     @patch('ros2skill.nav.mission._step_handlers')
@@ -491,17 +491,17 @@ class TestMissionStepHandlerFailures(unittest.TestCase):
             "status": "pending",
             "steps": [{"type": "go", "x": 1.0, "y": 0.0}],
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_go = Mock()
         mock_handlers.return_value = {"go": mock_go}
         
         # Simulate timeout by returning timeout error
         with patch('ros2skill.nav.mission._capture_output', return_value={"error": "timeout", "blocked": True}):
-            result = ros2_mission.run_mission(mission_id)
+            result = mission_runner.run_mission(mission_id)
         
         self.assertEqual(result, 1)
-        final_state = ros2_mission.load_state(mission_id)
+        final_state = mission_runner.load_state(mission_id)
         self.assertEqual(final_state["status"], "failed")
 
     @patch('ros2skill.nav.mission._step_handlers')
@@ -517,7 +517,7 @@ class TestMissionStepHandlerFailures(unittest.TestCase):
                 {"type": "go", "x": 3.0, "y": 0.0},  # This will fail
             ],
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_go = Mock()
         mock_handlers.return_value = {"go": mock_go}
@@ -529,10 +529,10 @@ class TestMissionStepHandlerFailures(unittest.TestCase):
                 {"success": True},
                 {"error": "navigation failed"},
             ]
-            result = ros2_mission.run_mission(mission_id)
+            result = mission_runner.run_mission(mission_id)
         
         self.assertEqual(result, 1)
-        final_state = ros2_mission.load_state(mission_id)
+        final_state = mission_runner.load_state(mission_id)
         self.assertEqual(final_state["status"], "failed")
         
         # Verify history shows first two steps succeeded
@@ -548,13 +548,13 @@ class TestSystemRecovery(unittest.TestCase):
 
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
-        self.old_mission_dir = ros2_mission._MISSION_DIR
-        ros2_mission._MISSION_DIR = Path(self.test_dir) / "missions"
+        self.old_mission_dir = mission_runner._MISSION_DIR
+        mission_runner._MISSION_DIR = Path(self.test_dir) / "missions"
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
-        ros2_mission._MISSION_DIR = self.old_mission_dir
+        mission_runner._MISSION_DIR = self.old_mission_dir
 
     def test_mission_state_recovery_after_corruption(self):
         """Test that system can recover after state corruption."""
@@ -566,15 +566,15 @@ class TestSystemRecovery(unittest.TestCase):
             "status": "pending",
             "steps": [{"type": "go", "x": 1.0, "y": 0.0}],
         }
-        path = ros2_mission.save_state(state)
+        path = mission_runner.save_state(state)
         
         # Verify can load
-        loaded = ros2_mission.load_state(mission_id)
+        loaded = mission_runner.load_state(mission_id)
         self.assertIsNotNone(loaded)
         
         # Corrupt it
         path.write_text("corrupted", encoding="utf-8")
-        loaded = ros2_mission.load_state(mission_id)
+        loaded = mission_runner.load_state(mission_id)
         self.assertIsNone(loaded)
         
         # Recover by saving new valid state
@@ -583,10 +583,10 @@ class TestSystemRecovery(unittest.TestCase):
             "status": "pending",
             "steps": [{"type": "go", "x": 2.0, "y": 0.0}],
         }
-        ros2_mission.save_state(new_state)
+        mission_runner.save_state(new_state)
         
         # Should be able to load again
-        loaded = ros2_mission.load_state(mission_id)
+        loaded = mission_runner.load_state(mission_id)
         self.assertIsNotNone(loaded)
         self.assertEqual(loaded["status"], "pending")
 
@@ -598,19 +598,19 @@ class TestSystemRecovery(unittest.TestCase):
         state1 = {"mission_id": mission_id_1, "status": "running", "steps": []}
         state2 = {"mission_id": mission_id_2, "status": "running", "steps": []}
         
-        ros2_mission.save_state(state1)
-        ros2_mission.save_state(state2)
+        mission_runner.save_state(state1)
+        mission_runner.save_state(state2)
         
         # Corrupt mission 1
-        path1 = ros2_mission._mission_path(mission_id_1)
+        path1 = mission_runner._mission_path(mission_id_1)
         path1.write_text("corrupted", encoding="utf-8")
         
         # Mission 1 should be unloadable
-        loaded1 = ros2_mission.load_state(mission_id_1)
+        loaded1 = mission_runner.load_state(mission_id_1)
         self.assertIsNone(loaded1)
         
         # Mission 2 should still be fine
-        loaded2 = ros2_mission.load_state(mission_id_2)
+        loaded2 = mission_runner.load_state(mission_id_2)
         self.assertIsNotNone(loaded2)
         self.assertEqual(loaded2["status"], "running")
 

@@ -12,29 +12,29 @@ from unittest.mock import Mock, patch, MagicMock
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from ros2skill.nav import mission as ros2_mission
+from ros2skill.nav import mission as mission_runner
 class TestMissionState(unittest.TestCase):
     """Test mission state file management."""
 
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
-        self.old_mission_dir = ros2_mission._MISSION_DIR
-        ros2_mission._MISSION_DIR = Path(self.test_dir) / "missions"
+        self.old_mission_dir = mission_runner._MISSION_DIR
+        mission_runner._MISSION_DIR = Path(self.test_dir) / "missions"
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
-        ros2_mission._MISSION_DIR = self.old_mission_dir
+        mission_runner._MISSION_DIR = self.old_mission_dir
 
     def test_mission_path_sanitization(self):
         """Test that mission IDs are properly sanitized for filenames."""
-        path1 = ros2_mission._mission_path("simple_mission")
+        path1 = mission_runner._mission_path("simple_mission")
         self.assertEqual(path1.name, "simple_mission.json")
         
-        path2 = ros2_mission._mission_path("mission with spaces")
+        path2 = mission_runner._mission_path("mission with spaces")
         self.assertEqual(path2.name, "missionwithspaces.json")
         
-        path3 = ros2_mission._mission_path("mission/../escape")
+        path3 = mission_runner._mission_path("mission/../escape")
         self.assertNotIn("..", str(path3))
 
     def test_save_and_load_state(self):
@@ -45,10 +45,10 @@ class TestMissionState(unittest.TestCase):
             "steps": [{"type": "go", "x": 1.0, "y": 2.0}],
         }
         
-        path = ros2_mission.save_state(state)
+        path = mission_runner.save_state(state)
         self.assertTrue(path.exists())
         
-        loaded = ros2_mission.load_state("test_mission")
+        loaded = mission_runner.load_state("test_mission")
         self.assertIsNotNone(loaded)
         self.assertEqual(loaded["mission_id"], "test_mission")
         self.assertEqual(loaded["status"], "pending")
@@ -56,17 +56,17 @@ class TestMissionState(unittest.TestCase):
 
     def test_load_nonexistent_mission(self):
         """Test loading a mission that doesn't exist."""
-        result = ros2_mission.load_state("nonexistent")
+        result = mission_runner.load_state("nonexistent")
         self.assertIsNone(result)
 
     def test_load_corrupted_state(self):
         """Test loading a corrupted mission state file."""
         mission_id = "corrupted_mission"
-        path = ros2_mission._mission_path(mission_id)
+        path = mission_runner._mission_path(mission_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{ invalid json }", encoding="utf-8")
         
-        result = ros2_mission.load_state(mission_id)
+        result = mission_runner.load_state(mission_id)
         self.assertIsNone(result)
 
 
@@ -75,27 +75,27 @@ class TestMissionHelpers(unittest.TestCase):
 
     def test_is_success_with_success_field(self):
         """Test _is_success with explicit success field."""
-        self.assertTrue(ros2_mission._is_success({"success": True}))
-        self.assertFalse(ros2_mission._is_success({"success": False}))
+        self.assertTrue(mission_runner._is_success({"success": True}))
+        self.assertFalse(mission_runner._is_success({"success": False}))
 
     def test_is_success_with_error(self):
         """Test _is_success with error field."""
-        self.assertFalse(ros2_mission._is_success({"error": "something broke"}))
+        self.assertFalse(mission_runner._is_success({"error": "something broke"}))
 
     def test_is_success_with_blocked(self):
         """Test _is_success with blocked field."""
-        self.assertFalse(ros2_mission._is_success({"blocked": True}))
-        self.assertTrue(ros2_mission._is_success({"blocked": False, "result": "ok"}))
+        self.assertFalse(mission_runner._is_success({"blocked": True}))
+        self.assertTrue(mission_runner._is_success({"blocked": False, "result": "ok"}))
 
     def test_is_success_with_empty_dict(self):
         """Test _is_success with empty or missing indicators."""
-        self.assertTrue(ros2_mission._is_success({}))
-        self.assertTrue(ros2_mission._is_success({"result": "completed"}))
+        self.assertTrue(mission_runner._is_success({}))
+        self.assertTrue(mission_runner._is_success({"result": "completed"}))
 
     def test_build_step_args(self):
         """Test building step arguments from step dict."""
         step = {"type": "go", "x": 1.5, "y": -2.0, "yaw": 90}
-        step_type, args = ros2_mission._build_step_args(step)
+        step_type, args = mission_runner._build_step_args(step)
         
         self.assertEqual(step_type, "go")
         self.assertEqual(args.x, 1.5)
@@ -106,10 +106,10 @@ class TestMissionHelpers(unittest.TestCase):
     def test_build_step_args_type_normalization(self):
         """Test that step types are normalized to lowercase."""
         step1 = {"type": "GO", "x": 1.0}
-        self.assertEqual(ros2_mission._build_step_args(step1)[0], "go")
+        self.assertEqual(mission_runner._build_step_args(step1)[0], "go")
         
         step2 = {"type": " Rotate ", "degrees": 90}
-        self.assertEqual(ros2_mission._build_step_args(step2)[0], "rotate")
+        self.assertEqual(mission_runner._build_step_args(step2)[0], "rotate")
 
 
 class TestMissionExecution(unittest.TestCase):
@@ -117,13 +117,13 @@ class TestMissionExecution(unittest.TestCase):
 
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
-        self.old_mission_dir = ros2_mission._MISSION_DIR
-        ros2_mission._MISSION_DIR = Path(self.test_dir) / "missions"
+        self.old_mission_dir = mission_runner._MISSION_DIR
+        mission_runner._MISSION_DIR = Path(self.test_dir) / "missions"
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
-        ros2_mission._MISSION_DIR = self.old_mission_dir
+        mission_runner._MISSION_DIR = self.old_mission_dir
 
     @patch('ros2skill.nav.mission._step_handlers')
     def test_successful_mission_execution(self, mock_handlers):
@@ -137,7 +137,7 @@ class TestMissionExecution(unittest.TestCase):
                 {"type": "rotate", "degrees": 90},
             ],
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         # Mock handlers to return success
         mock_go = Mock(return_value=None)
@@ -154,13 +154,13 @@ class TestMissionExecution(unittest.TestCase):
                 {"success": True},
             ]
             
-            result = ros2_mission.run_mission("test_success")
+            result = mission_runner.run_mission("test_success")
         
         # Verify execution
         self.assertEqual(result, 0)
         
         # Check final state
-        final_state = ros2_mission.load_state("test_success")
+        final_state = mission_runner.load_state("test_success")
         self.assertEqual(final_state["status"], "completed")
         self.assertEqual(len(final_state.get("history", [])), 2)
         self.assertTrue(all(h["ok"] for h in final_state["history"]))
@@ -176,7 +176,7 @@ class TestMissionExecution(unittest.TestCase):
                 {"type": "go", "x": 100.0, "y": 100.0},  # This will fail
             ],
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_go = Mock()
         mock_handlers.return_value = {"go": mock_go}
@@ -187,13 +187,13 @@ class TestMissionExecution(unittest.TestCase):
                 {"error": "Goal aborted"},
             ]
             
-            result = ros2_mission.run_mission("test_failure")
+            result = mission_runner.run_mission("test_failure")
         
         # Should return 1 for failure
         self.assertEqual(result, 1)
         
         # Check state
-        final_state = ros2_mission.load_state("test_failure")
+        final_state = mission_runner.load_state("test_failure")
         self.assertEqual(final_state["status"], "failed")
         self.assertIn("failure_reason", final_state)
         self.assertEqual(len(final_state.get("history", [])), 2)
@@ -208,14 +208,14 @@ class TestMissionExecution(unittest.TestCase):
             "status": "pending",
             "steps": [{"type": "invalid_step"}],
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_handlers.return_value = {}
         
-        result = ros2_mission.run_mission("test_unknown")
+        result = mission_runner.run_mission("test_unknown")
         
         self.assertEqual(result, 1)
-        final_state = ros2_mission.load_state("test_unknown")
+        final_state = mission_runner.load_state("test_unknown")
         self.assertEqual(final_state["status"], "failed")
         self.assertIn("unknown step type", final_state.get("failure_reason", ""))
 
@@ -225,13 +225,13 @@ class TestMissionPauseResume(unittest.TestCase):
 
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
-        self.old_mission_dir = ros2_mission._MISSION_DIR
-        ros2_mission._MISSION_DIR = Path(self.test_dir) / "missions"
+        self.old_mission_dir = mission_runner._MISSION_DIR
+        mission_runner._MISSION_DIR = Path(self.test_dir) / "missions"
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
-        ros2_mission._MISSION_DIR = self.old_mission_dir
+        mission_runner._MISSION_DIR = self.old_mission_dir
 
     def test_wait_for_resume_immediate_return(self):
         """Test _wait_for_resume returns immediately when not paused."""
@@ -239,9 +239,9 @@ class TestMissionPauseResume(unittest.TestCase):
             "mission_id": "test_running",
             "status": "running",
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
-        result = ros2_mission._wait_for_resume("test_running")
+        result = mission_runner._wait_for_resume("test_running")
         self.assertIsNotNone(result)
         self.assertEqual(result["status"], "running")
 
@@ -251,9 +251,9 @@ class TestMissionPauseResume(unittest.TestCase):
             "mission_id": "test_cancel",
             "status": "canceling",
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
-        result = ros2_mission._wait_for_resume("test_cancel")
+        result = mission_runner._wait_for_resume("test_cancel")
         self.assertIsNotNone(result)
         self.assertEqual(result["status"], "canceling")
 
@@ -261,7 +261,7 @@ class TestMissionPauseResume(unittest.TestCase):
         """Test _wait_for_resume handles vanished state file."""
         # Don't create a state file
         with patch('ros2skill.nav.mission._mission_fail_safe') as mock_fail_safe:
-            result = ros2_mission._wait_for_resume("nonexistent")
+            result = mission_runner._wait_for_resume("nonexistent")
         
         self.assertIsNone(result)
         mock_fail_safe.assert_called_once()
@@ -273,10 +273,10 @@ class TestMissionPauseResume(unittest.TestCase):
             "mission_id": "test_pause_resume",
             "status": "paused",
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         call_count = [0]
-        original_load = ros2_mission.load_state
+        original_load = mission_runner.load_state
         
         def mock_load(mission_id):
             call_count[0] += 1
@@ -288,7 +288,7 @@ class TestMissionPauseResume(unittest.TestCase):
                 return {"mission_id": mission_id, "status": "running"}
         
         with patch('ros2skill.nav.mission.load_state', side_effect=mock_load):
-            result = ros2_mission._wait_for_resume("test_pause_resume")
+            result = mission_runner._wait_for_resume("test_pause_resume")
         
         self.assertIsNotNone(result)
         self.assertEqual(result["status"], "running")
@@ -301,13 +301,13 @@ class TestMissionFailSafe(unittest.TestCase):
 
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
-        self.old_mission_dir = ros2_mission._MISSION_DIR
-        ros2_mission._MISSION_DIR = Path(self.test_dir) / "missions"
+        self.old_mission_dir = mission_runner._MISSION_DIR
+        mission_runner._MISSION_DIR = Path(self.test_dir) / "missions"
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
-        ros2_mission._MISSION_DIR = self.old_mission_dir
+        mission_runner._MISSION_DIR = self.old_mission_dir
 
     @patch('ros2skill.nav.nav2.cmd_nav2_cancel')
     @patch('ros2skill.nav.mission._capture_output')
@@ -317,11 +317,11 @@ class TestMissionFailSafe(unittest.TestCase):
             "mission_id": "test_failsafe",
             "status": "running",
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_capture.return_value = {"cancelled": True}
         
-        ros2_mission._mission_fail_safe("test_failsafe", "test reason")
+        mission_runner._mission_fail_safe("test_failsafe", "test reason")
         
         # Verify nav2 cancel was attempted
         mock_capture.assert_called_once()
@@ -334,13 +334,13 @@ class TestMissionFailSafe(unittest.TestCase):
             "mission_id": "test_failsafe_state",
             "status": "running",
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_capture.return_value = {}
         
-        ros2_mission._mission_fail_safe("test_failsafe_state", "connection lost")
+        mission_runner._mission_fail_safe("test_failsafe_state", "connection lost")
         
-        final_state = ros2_mission.load_state("test_failsafe_state")
+        final_state = mission_runner.load_state("test_failsafe_state")
         self.assertEqual(final_state["status"], "failed")
         self.assertEqual(final_state["failure_reason"], "connection lost")
 
@@ -352,16 +352,16 @@ class TestMissionFailSafe(unittest.TestCase):
             "mission_id": "test_failsafe_exception",
             "status": "running",
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         # Make cancel raise an exception
         mock_capture.side_effect = Exception("Nav2 not available")
         
         # Should not raise, just handle gracefully
-        ros2_mission._mission_fail_safe("test_failsafe_exception", "test")
+        mission_runner._mission_fail_safe("test_failsafe_exception", "test")
         
         # State should still be updated
-        final_state = ros2_mission.load_state("test_failsafe_exception")
+        final_state = mission_runner.load_state("test_failsafe_exception")
         self.assertEqual(final_state["status"], "failed")
 
 
@@ -370,13 +370,13 @@ class TestMissionCancel(unittest.TestCase):
 
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
-        self.old_mission_dir = ros2_mission._MISSION_DIR
-        ros2_mission._MISSION_DIR = Path(self.test_dir) / "missions"
+        self.old_mission_dir = mission_runner._MISSION_DIR
+        mission_runner._MISSION_DIR = Path(self.test_dir) / "missions"
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
-        ros2_mission._MISSION_DIR = self.old_mission_dir
+        mission_runner._MISSION_DIR = self.old_mission_dir
 
     @patch('ros2skill.nav.mission._step_handlers')
     @patch('ros2skill.nav.mission._mission_fail_safe')
@@ -390,13 +390,13 @@ class TestMissionCancel(unittest.TestCase):
                 {"type": "go", "x": 2.0, "y": 0.0},
             ],
         }
-        ros2_mission.save_state(state)
+        mission_runner.save_state(state)
         
         mock_go = Mock()
         mock_handlers.return_value = {"go": mock_go}
         
         call_count = [0]
-        original_wait = ros2_mission._wait_for_resume
+        original_wait = mission_runner._wait_for_resume
         
         def mock_wait(mission_id):
             call_count[0] += 1
@@ -409,7 +409,7 @@ class TestMissionCancel(unittest.TestCase):
         
         with patch('ros2skill.nav.mission._wait_for_resume', side_effect=mock_wait):
             with patch('ros2skill.nav.mission._capture_output', return_value={"success": True}):
-                result = ros2_mission.run_mission("test_cancel_mid")
+                result = mission_runner.run_mission("test_cancel_mid")
         
         # Should return 2 for canceled
         self.assertEqual(result, 2)
