@@ -103,6 +103,8 @@ python3 scripts/ros2_cli.py estop                             # also halts a mov
 CLI track --color purple                                    # find it (turns to search) and point the camera at it; no driving
 CLI track --marker aruco --marker-id 7 --tolerance 2 --hold   # keep it within 2 degrees of centre until --duration
 CLI follow --color purple --distance 0.25 --duration 60      # track it AND drive to 0.25 m, then keep that distance
+CLI follow --color purple --distance 0.3 --until-reached      # approach: drive to 0.3 m, then finish (success: ended_by reached)
+CLI follow --color purple --distance 0.6 --reverse            # keep 0.6 m: also back away when closer
 CLI follow --shape circle --color red                         # a red ball (shape inside the colour)
 CLI follow --marker aruco:4x4_50 --marker-id 7 --size 0.10    # a fiducial; --size lets it judge distance from the marker's width
 CLI follow --template cup.png                                 # a reference image

@@ -284,3 +284,21 @@ class TestPursuitLoop(unittest.TestCase):
                          {"image_topic": "/gemini2/color/image_raw", "info_topic": "/gemini2/color/camera_info"})
         self.assertEqual(follow.camera_topics({"hardware_fitted": {"gemini2": True}}, None)["image_topic"], "/gemini2/color/image_raw")
         self.assertIsNone(follow.camera_topics({}, None))
+
+
+@unittest.skipIf(cv2 is None, "needs opencv and numpy")
+class TestApproachEnds(TestPursuitLoop):
+    def test_an_approach_ends_when_it_is_at_the_distance_and_centred_for_a_second(self):
+        # distance from the apparent width: 500 * 0.1 m / 100 px = 0.5 m, dead centre
+        there = follow.Detection(320, 200, 245, 100)
+        run, follower, _sent, params = self.go([1] * 80, [there] * 80, track=False, until_reached=True, distance=0.5,
+                                               object_width_m=None, size=0.1, holonomic=False)
+        self.assertEqual(run["ended_by"], "reached")
+        from ros2skill.vision import pursuit
+        result = pursuit.final_result(params, run, follower, {})
+        self.assertTrue(result["success"])
+
+    def test_a_follow_without_until_reached_keeps_going(self):
+        there = follow.Detection(320, 200, 245, 100)
+        run, *_ = self.go([1] * 60, [there] * 60, track=False, until_reached=False, distance=0.5, size=0.1, holonomic=False)
+        self.assertEqual(run["ended_by"], "camera stopped")

@@ -11,6 +11,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+REACHED_TOLERANCE_M = 0.06   # `follow --until-reached` is done at the distance within this
 DETECTOR_KEYS = ("color", "hsv", "shape", "marker", "marker_id", "template", "detector")
 
 
@@ -112,7 +113,7 @@ def pursuit_loop(params, camera, detector, follower, send, cancelled):
     """
     track = bool(params["track"])
     tolerance, hold = math.radians(params.get("tolerance", 3.0)), bool(params.get("hold"))
-    aligned_since = None
+    aligned_since = reached_since = None
     t0, frames, seen, ended, arrived0 = time.time(), 0, 0, "duration", camera.arrived
     while time.time() - t0 < params["duration"]:
         if cancelled():
@@ -132,8 +133,14 @@ def pursuit_loop(params, camera, detector, follower, send, cancelled):
                 if aligned_since and not hold and now - aligned_since >= 0.5:
                     ended = "aligned"   # centred within the tolerance for half a second: tracking is done
                     break
+            elif params.get("until_reached") and follower.distance is not None:
+                at_distance = abs(follower.distance - params["distance"]) <= REACHED_TOLERANCE_M and abs(follower.bearing) <= tolerance
+                reached_since = (reached_since or now) if at_distance else None
+                if reached_since and now - reached_since >= 1.0:
+                    ended = "reached"   # at the distance and centred for a second: the approach is done
+                    break
         else:
-            aligned_since = None
+            aligned_since = reached_since = None
             vx, vy, wz = follower.lost(now)
             send(vx, vy, wz)
             if follower.exhausted and abs(wz) < 0.01:
@@ -151,7 +158,7 @@ def build_follower(params, k):
                     holonomic=bool(params["holonomic"]) and not track, camera_height_m=params.get("camera_height"),
                     object_width_m=params.get("size"), max_vx=max_vel * 0.8, max_vy=max_vel * 0.8,
                     max_wz=float(params["max_ang"]), search=not params.get("no_search"),
-                    search_speed=params.get("search_speed", 0.4))
+                    search_speed=params.get("search_speed", 0.4), allow_reverse=bool(params.get("reverse")))
 
 
 def final_result(params, run, follower, stream_stats, extra=None):
@@ -159,7 +166,7 @@ def final_result(params, run, follower, stream_stats, extra=None):
     track = bool(params["track"])
     tolerance = float(params.get("tolerance", 3.0))
     ended = run["ended_by"]
-    result = {"success": ended in ("duration", "interrupted", "aligned"), "mode": "track" if track else "follow", **run,
+    result = {"success": ended in ("duration", "interrupted", "aligned", "reached"), "mode": "track" if track else "follow", **run,
               "final_bearing_deg": None if follower.bearing is None else round(math.degrees(follower.bearing), 1),
               "final_distance_m": None if follower.distance is None else round(follower.distance, 2), "stream": stream_stats}
     if track and follower.bearing is not None:

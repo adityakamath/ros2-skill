@@ -231,6 +231,12 @@ class TestFollowGoals(unittest.TestCase):
                          ["track --color purple", "follow --distance 0.3 --duration 1800 --color purple"])
         self.assertEqual(plan("follow it")["steps"], [])                                    # nothing to refer back to
 
+    def test_approach_and_keep_distance_are_follows_that_end_or_reverse(self):
+        self.assertEqual(self.cmds("go to the purple box and stop 0.3 m away"), ["follow --distance 0.3 --until-reached --color purple"])
+        self.assertEqual(self.cmds("keep 0.5 m from the purple box"), ["follow --distance 0.5 --reverse --color purple"])
+        self.assertEqual(self.cmds("back away from the purple box to 1 m"), ["follow --distance 1 --reverse --until-reached --color purple"])
+        self.assertEqual(self.cmds("go to the kitchen"), ["nav2 place go kitchen"])                      # a place is still a place
+
     def test_follow_chains_with_a_stop(self):
         self.assertEqual(len(plan("follow the purple box and then stop")["steps"]), 2)
 

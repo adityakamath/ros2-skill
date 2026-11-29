@@ -233,17 +233,19 @@ class Follower:
 
     KW, KY, KD, KX = 0.7, 0.55, 0.12, 0.8   # rotate, strafe, damping, forward gains
 
+    REVERSE_DEADBAND_M = 0.08   # closer than this much inside the target distance: back away
     SEARCH_AFTER_S = 1.0   # lost this long: turn on the spot to find it again
     SEARCH_TURN_RAD = 2 * math.pi + 0.35   # a full turn and a little more, then give up
 
     def __init__(self, fx, fy, cx, cy, target_m=None, holonomic=True, camera_height_m=None, object_width_m=None,
-                 max_vx=0.12, max_vy=0.12, max_wz=0.6, search=True, search_speed=0.4):
+                 max_vx=0.12, max_vy=0.12, max_wz=0.6, search=True, search_speed=0.4, allow_reverse=False):
         self.fx, self.fy, self.cx, self.cy = fx, fy, cx, cy
         self.target_m, self.holonomic = target_m, holonomic
         self.camera_height_m, self.object_width_m = camera_height_m, object_width_m
         self.max_vx, self.max_vy, self.max_wz = max_vx, max_vy, max_wz
         self.vx = self.vy = self.wz = 0.0
         self.search, self.search_speed = search, min(search_speed, max_wz)
+        self.allow_reverse = allow_reverse   # back away when closer than the target distance (never otherwise)
         self.search_turned = 0.0      # radians turned while searching since the target was last seen
         self.search_direction = 1.0   # + = counter-clockwise (left); towards where the target was last seen
         self.exhausted = False        # a full turn without finding it
@@ -280,7 +282,9 @@ class Follower:
         vy = _clip(-self.KY * d * math.tan(self.bearing), -self.max_vy, self.max_vy) if self.holonomic else 0.0
         vx = 0.0
         if self.target_m is not None and self.distance:
-            vx = _clip(self.KX * (d - self.target_m), 0.0, self.max_vx) * max(0.35, 1 - abs(math.degrees(self.bearing)) / 35)
+            error = d - self.target_m
+            low = -0.5 * self.max_vx if self.allow_reverse and error < -self.REVERSE_DEADBAND_M else 0.0   # reverse at half speed
+            vx = _clip(self.KX * error, low, self.max_vx) * max(0.35, 1 - abs(math.degrees(self.bearing)) / 35)
         if abs(self.bearing) > 1e-3:
             self.search_direction = -1.0 if self.bearing > 0 else 1.0   # it was to the right: turn clockwise (negative wz)
         self.vx, self.vy, self.wz = _slew(self.vx, vx, 0.012), _slew(self.vy, vy, 0.012), _slew(self.wz, wz, 0.05)
@@ -361,7 +365,8 @@ def prepare_params(args, track):
     params.update(
         track=track, topic=topic, max_vel=min(float(max_vel), getattr(args, "speed", 0.15)), max_ang=float(max_ang),
         holonomic=drive == "holonomic" or (drive == "auto" and is_holonomic(summary.get("drive_type"))),
-        distance=getattr(args, "distance", 0.5), duration=float(args.duration), no_search=bool(args.no_search),
+        distance=getattr(args, "distance", 0.5), until_reached=getattr(args, "until_reached", False),
+        reverse=getattr(args, "reverse", False), duration=float(args.duration), no_search=bool(args.no_search),
         search_speed=args.search_speed, tolerance=getattr(args, "tolerance", 3.0), hold=getattr(args, "hold", False),
         depth_topic=None if track or getattr(args, "no_depth", False) else (getattr(args, "depth_topic", None) or (depth_source or {}).get("topic")))
     if not params["image_topic"]:

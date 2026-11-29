@@ -49,7 +49,7 @@ _PLACE = re.compile(r"^(?:go|navigate|drive|move)\s+to\s+(?:the\s+)?([\w-]+)\s*$
 
 
 # steps are separated by "then", ";" or "and" followed by another verb ("save this spot as a and list places")
-_VERBS = "follow|track|chase|find|locate|aim|point|what|remember|how|list|save|reset|clear|record|delete|forget|take|move|go|drive|turn|rotate|spin|strafe|back|reverse|look|report|check|snapshot|status|undo|return|come|patrol|visit|navigate"
+_VERBS = "follow|track|chase|find|locate|aim|point|approach|keep|back|retreat|what|remember|how|list|save|reset|clear|record|delete|forget|take|move|go|drive|turn|rotate|spin|strafe|back|reverse|look|report|check|snapshot|status|undo|return|come|patrol|visit|navigate"
 _SPLIT = rf"\bthen\b|;|,\s*(?=(?:and\s+)?(?:{_VERBS})\b)|\s+and\s+(?=(?:{_VERBS.replace('go|', '')})\b)"
 
 
@@ -323,6 +323,10 @@ def _step_save_map_as(m, ctx, warn):
 
 _FOLLOW = re.compile(r"^(?:follow|chase|keep\s+up\s+with)\s+(?:the\s+|a\s+|an\s+)?(?P<what>.+)$", re.I)
 _TRACK = re.compile(r"^(?:track|find|locate|look\s+for|(?:aim|point)\s+(?:the\s+)?camera\s+at|(?:aim|point)\s+at)\s+(?:the\s+|a\s+|an\s+)?(?P<what>.+)$", re.I)
+_TARGET_WORDS = r"(?:red|orange|yellow|green|cyan|blue|purple|pink|circle|ball|round|triangle|square|rectangle|aruco|april\s*tag|apriltag|tag|marker|fiducial)"
+_APPROACH = re.compile(rf"^(?:go\s+(?:up\s+)?to|approach|drive\s+(?:up\s+)?to|move\s+(?:up\s+)?to|come\s+to)\s+(?:the\s+|a\s+|an\s+)?(?=[^,;]*\b{_TARGET_WORDS}\b)(?P<what>.+)$", re.I)
+_KEEP = re.compile(rf"^(?:keep|stay|maintain|hold)\s+(?:a\s+distance\s+of\s+)?(?P<gap>{_NUM}\s*(?:m|cm|metres?|meters?))\s+(?:away\s+)?from\s+(?:the\s+|a\s+|an\s+)?(?P<what>.+)$", re.I)
+_BACK_AWAY = re.compile(rf"^(?:back\s+away\s+from|retreat\s+from|move\s+away\s+from|get\s+away\s+from)\s+(?:the\s+|a\s+|an\s+)?(?P<what>(?=[^,;]*\b{_TARGET_WORDS}\b).+)$", re.I)
 _FOLLOW_COLORS = ("red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink")
 _FOLLOW_SHAPES = {"circle": "circle", "ball": "circle", "round": "circle", "triangle": "triangle", "square": "square", "rectangle": "rectangle"}
 
@@ -332,13 +336,14 @@ _UNTIL_TOLD = re.compile(r"\b(?:until|till)\s+(?:i|you(?:'re|\s+are)?|told|stopp
 _LONGEST_S = 1800   # "until I tell you to stop": the longest one command runs; say it again to go on
 
 
-def _target_step(verb, m, ctx, warn):
+def _target_step(verb, m, ctx, warn, flags=(), gap_text=None, capability=None):
     """"follow|track the purple box [at 0.25 m] [for 30 s | until I tell you to stop]": a colour, a shape, or a marker.
 
     ``track`` turns the camera onto the target and stops; ``follow`` is track plus driving to a distance.
     """
     text = m.group("what").lower()
-    gap = _GAP.search(text) or re.search(rf"\bat\s+{_NUM}\s*(m|cm|metres?|meters?)\b", text)
+    gap = _GAP.search(gap_text or text) or re.search(rf"\b(?:at|to|within)\s+{_NUM}\s*(m|cm|metres?|meters?)\b", gap_text or text) \
+        or (re.match(rf"^\s*{_NUM}\s*(m|cm|metres?|meters?)\b", gap_text) if gap_text else None)
     secs = re.search(rf"\bfor\s+{_NUM}\s*(s|sec|secs|seconds?|min|mins|minutes?)\b", text)
     opts = []
     if gap and verb == "follow":
@@ -363,9 +368,20 @@ def _target_step(verb, m, ctx, warn):
     else:
         return warn(f"{verb} needs something to look for: a colour (purple box), a shape (ball) or a marker (aruco marker 7)")
     ctx.last_target = target
-    step = _static_step(verb, [f"{verb} " + " ".join(opts + target)], target=text)
+    step = _static_step(capability or verb, [f"{verb} " + " ".join(opts + list(flags) + target)], target=text)
     step["motion"], step["source"] = True, "teleop"
     return step
+
+
+def _step_approach(m, ctx, warn):
+    """"go to / approach the purple box [and stop 0.3 m away]": follow that ends once it is there."""
+    return _target_step("follow", m, ctx, warn, flags=("--until-reached",), capability="approach")
+
+
+def _step_keep_distance(m, ctx, warn):
+    """"keep 0.5 m from the purple box" / "back away from the purple box to 1 m": follow that also reverses."""
+    return _target_step("follow", m, ctx, warn, flags=("--reverse",) + (("--until-reached",) if m.re is _BACK_AWAY else ()),
+                        gap_text=(m.groupdict().get("gap") or None), capability="keep_distance")
 
 
 def _step_follow(m, ctx, warn):
@@ -437,6 +453,9 @@ _PATTERNS = [
                 r"|^what(?:'s| is)\s+(?:around|near|nearby|ahead|in\s+front)(?:\s+(?:of\s+)?(?:me|you))?$|^(?:check|scan)\s+(?:the\s+)?(?:surroundings|obstacles|area|path)$", re.I), _step_surroundings),
     (_TURN_AROUND, _step_turn_around),
     (_FOLLOW, _step_follow),
+    (_APPROACH, _step_approach),
+    (_KEEP, _step_keep_distance),
+    (_BACK_AWAY, _step_keep_distance),
     (_TRACK, _step_track),
 ]
 _PATTERNS += [(_UNTIL, _step_until_obstacle), (_MOVE, _step_move), (_ROTATE, _step_rotate), (_STRAFE, _step_strafe),

@@ -371,6 +371,10 @@ def build_parser():
                        "then keep that distance. Target: --color, --hsv, --shape, --marker, --template or --detector")
     _pursuit_args(p, "Follow")
     p.add_argument("--distance", type=float, default=0.5, help="Safe distance to keep from the target, metres (default 0.5)")
+    p.add_argument("--until-reached", dest="until_reached", action="store_true", default=False,
+                   help="Approach: end (success) once the target is at --distance and centred for a second, instead of keeping the distance until --duration")
+    p.add_argument("--reverse", action="store_true", default=False,
+                   help="Also back away when closer than --distance (guarded like any driving; default: only ever drive towards it)")
     p.add_argument("--size", type=float, default=None, help="Real width of the target in metres: distance from its apparent size when depth is unusable")
     p.add_argument("--camera-height", dest="camera_height", type=float, default=None, help="Camera height above the floor, metres: distance from the floor line under the target")
     p.add_argument("--speed", type=float, default=0.15, help="Linear speed cap, m/s (default 0.15; the profile limit still applies)")

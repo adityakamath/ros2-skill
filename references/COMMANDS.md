@@ -193,8 +193,8 @@ usage: ros2_cli.py follow [-h] [--color COLOR] [--hsv HSV]
                           [--duration DURATION] [--topic TOPIC] [--max-vel MAX_VEL]
                           [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC]
                           [--info-topic INFO_TOPIC] [--no-search] [--search-speed SEARCH_SPEED]
-                          [--no-obstacle-stop] [--distance DISTANCE] [--size SIZE]
-                          [--camera-height CAMERA_HEIGHT] [--speed SPEED]
+                          [--no-obstacle-stop] [--distance DISTANCE] [--until-reached] [--reverse]
+                          [--size SIZE] [--camera-height CAMERA_HEIGHT] [--speed SPEED]
                           [--drive {auto,holonomic,differential}] [--depth-topic DEPTH_TOPIC]
                           [--no-depth]
 
@@ -214,6 +214,10 @@ options:
                         Turning speed while searching, rad/s (default 0.4)
   --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
   --distance DISTANCE   Safe distance to keep from the target, metres (default 0.5)
+  --until-reached       Approach: end (success) once the target is at --distance and centred for a
+                        second, instead of keeping the distance until --duration
+  --reverse             Also back away when closer than --distance (guarded like any driving;
+                        default: only ever drive towards it)
   --size SIZE           Real width of the target in metres: distance from its apparent size when
                         depth is unusable
   --camera-height CAMERA_HEIGHT
