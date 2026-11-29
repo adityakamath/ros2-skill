@@ -134,6 +134,7 @@ MINIMAL_ARGS = [
     ("topics",   "subscribe",        ["topics", "subscribe", "/t"]),
     ("topics",   "publish",          ["topics", "publish", "/t", "{}"]),
     ("topics",   "publish-sequence", ["topics", "publish-sequence", "/t", "[]", "[]"]),
+    ("launch",   "cleanup",          ["launch", "cleanup"]),
     ("follow",   None,               ["follow", "--color", "purple"]),
     ("track",    None,               ["track", "--color", "purple"]),
     ("topics",   "publish-stream",   ["topics", "publish-stream", "/t", "--max-vel", "0.1", "--max-ang", "0.5"]),
@@ -6971,3 +6972,33 @@ class TestNav2Diagnose(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLaunchPurpose(unittest.TestCase):
+    """The skill may start a stack: a test stack is cleaned up, a stack to operate the robot is left alone."""
+
+    def setUp(self):
+        from ros2skill.process import launch
+        self.launch, self.out, self.killed = launch, [], []
+        sessions = {"launch_test_a": {"started_by": "skill", "purpose": "test"},
+                    "launch_live_b": {"started_by": "skill", "purpose": "operate"}}
+        for name, value in (("output", self.out.append), ("load_sessions", lambda: sessions),
+                            ("list_sessions", lambda prefix: {"launch_sessions": ["launch_test_a", "launch_live_b", "launch_users_c"]}),
+                            ("kill_session_cmd", lambda s, p: (self.killed.append(s), {"success": True, "session": s})[1])):
+            patcher = patch.object(launch, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_cleanup_kills_only_the_test_stacks_the_skill_started(self):
+        self.launch.cmd_launch_cleanup(argparse.Namespace())
+        self.assertEqual(self.killed, ["launch_test_a"])
+        kept = {k["session"]: k["why"] for k in self.out[-1]["kept"]}
+        self.assertEqual(kept, {"launch_live_b": "started to operate the robot", "launch_users_c": "not started by this skill"})
+
+    def test_list_says_who_started_each_session_and_why(self):
+        base = {"launch_sessions": ["launch_test_a", "launch_users_c"],
+                "launch_sessions_detail": [{"session": "launch_test_a"}, {"session": "launch_users_c"}]}
+        with patch.object(self.launch, "list_sessions", lambda prefix: base):
+            self.launch.cmd_launch_list(argparse.Namespace(keyword=None))
+        detail = {d["session"]: (d["started_by"], d["purpose"]) for d in self.out[-1]["launch_sessions_detail"]}
+        self.assertEqual(detail, {"launch_test_a": ("skill", "test"), "launch_users_c": ("user", "unknown")})

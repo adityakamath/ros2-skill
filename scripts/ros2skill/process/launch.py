@@ -16,6 +16,7 @@ from ros2skill.core.utils import (
     kill_session,
     check_session_alive,
     save_session,
+    load_sessions,
     get_session_metadata,
     delete_session_metadata,
     list_packages,
@@ -452,6 +453,8 @@ def cmd_launch_run(args):
         "preset": preset_name,
         "command": launch_cmd,
         "script_path": script_path,
+        "purpose": getattr(args, "purpose", "operate"),
+        "started_by": "skill",
     })
     
     output(result)
@@ -465,6 +468,11 @@ def cmd_launch_list(args):
     # No keyword → existing behaviour: list running tmux sessions
     if not keyword:
         result = list_sessions("launch_")
+        saved = load_sessions()
+        for detail in result.get("launch_sessions_detail", []):   # who started it and why: decides who may kill it
+            meta = saved.get(detail["session"]) or {}
+            detail["purpose"] = meta.get("purpose", "operate" if meta else "unknown")
+            detail["started_by"] = meta.get("started_by", "user" if not meta else "skill")
         return output(result)
 
     scan_all = keyword.lower() in ('all', '*')
@@ -531,6 +539,21 @@ def cmd_launch_kill(args):
     session = args.session
     result = kill_session_cmd(session, "launch_")
     return output(result)
+
+
+def cmd_launch_cleanup(args):
+    """Kill the launch sessions this skill started for a test or measurement (purpose "test")."""
+    saved = load_sessions()
+    running = set(list_sessions("launch_").get("launch_sessions", []))
+    killed, kept = [], []
+    for session in sorted(running):
+        meta = saved.get(session) or {}
+        if meta.get("started_by") == "skill" and meta.get("purpose") == "test":
+            killed.append(kill_session_cmd(session, "launch_"))
+        else:
+            kept.append({"session": session, "why": "started to operate the robot" if meta.get("started_by") == "skill"
+                         else "not started by this skill"})
+    return output({"success": all(k.get("success") for k in killed), "killed": [k.get("session") for k in killed], "kept": kept})
 
 
 def cmd_launch_restart(args):

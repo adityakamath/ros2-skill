@@ -54,7 +54,7 @@ The user's message is the approval. Do not ask "shall I proceed?" or narrate and
 
 "Move forward" with no qualifier is open-ended: use `publish-sequence` (Rule 3).
 
-**Exception — processes: starting, restarting and killing them.** Start the stack only when the user asks or it is down and the task needs it, and leave it running across prompts. Kill or restart it only when the user asks or it has failed (SKILL.md hard constraint 1 lists the commands). Say what to check afterwards, and once a launch is up continue (Rule 0.6 applies).
+**Exception — processes: starting, restarting and killing them.** Start the stack when it is down and the task needs it, with `--purpose operate` for live robot operation (leave it running across prompts) or `--purpose test` for a test or measurement (remove it afterwards with `launch cleanup`). Kill or restart only a test stack, a failed one, or when the user asks (SKILL.md hard constraint 1). Once a launch is up continue (Rule 0.6 applies).
 
 ## Rule 6 — Minimal reporting
 

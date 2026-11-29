@@ -1998,7 +1998,7 @@ options:
 
 ```
 usage: ros2_cli.py launch new [-h] [--param PARAMS] [--config-path CONFIG_PATH] [--preset PRESET]
-                              [--timeout TIMEOUT]
+                              [--timeout TIMEOUT] [--purpose {operate,test}]
                               package launch_file [args ...]
 
 positional arguments:
@@ -2018,6 +2018,10 @@ options:
   --preset PRESET       Parameter preset name to apply (saved via 'params preset-save'); preset
                         values have lower priority than explicit args and --param
   --timeout TIMEOUT     Timeout for launch to start (default: 30)
+  --purpose {operate,test}
+                        Why the stack is started: `operate` (the robot is to be used: leave it
+                        running) or `test` (a test or measurement: `launch cleanup` kills it when
+                        done). Default: operate
 ```
 
 ### CLI launch list
@@ -2052,6 +2056,15 @@ usage: ros2_cli.py launch kill [-h] session
 
 positional arguments:
   session     Session name to kill
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### CLI launch cleanup
+
+```
+usage: ros2_cli.py launch cleanup [-h]
 
 options:
   -h, --help  show this help message and exit

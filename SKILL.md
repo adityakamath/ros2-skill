@@ -27,7 +27,7 @@ Every task is **resolve → act → verify**:
 
 ## Fast path
 
-The fast daemon starts itself in the background the first time a command that benefits runs (that command runs normally; the next ones are fast) and exits after 120 idle minutes. `CLI daemon-fast start` starts it without the idle exit, `daemon-fast stop` stops it, `ROS2_SKILL_NO_AUTOSTART=1` keeps it from starting itself. It keeps the sensors subscribed and the velocity publisher warm, so `snapshot`, `look` and the pre-motion check answer in about 0.3 s instead of 1.5-2 s, and a closed-loop move (`plan --run`, `topics publish-until`, `stop`) starts in about 0.2 s instead of 1.2 s (`ROS2_SKILL_NO_FASTD=1` turns this off).
+The fast daemon starts itself in the background the first time a command that benefits runs (that command runs normally; the next ones are fast) and exits after 120 idle minutes. `CLI daemon-fast start` starts it without the idle exit, `daemon-fast stop` stops it, `ROS2_SKILL_NO_AUTOSTART=1` keeps it from starting itself. It keeps the sensors subscribed and the velocity publisher warm, so `snapshot`, `look`, the pre-motion check and the read-only commands (`topics list|type|details|subscribe`, `services list|type|details|call|state`, `actions list`, `lifecycle nodes`, `nodes`, `tf list|lookup`, `params get|list`, `nav2 status`) answer in about 0.3 s instead of 1-5 s, a closed-loop move (`plan --run`, `topics publish-until`, `stop`) starts in about 0.2 s instead of 1.2 s, and `track` / `follow` start in about 0.6 s instead of 3 s (`ROS2_SKILL_NO_FASTD=1` turns this off). A run that lasts (`follow`, `track --hold`, a long `plan --run`) goes in the background so that you can answer "stop" while it runs: `CLI stop` ends it (zero velocity, the run reports `interrupted`) without the e-stop.
 
 ```bash
 CLI daemon-fast start
@@ -80,7 +80,7 @@ Before the first action that the fast path does not cover, read these from `refe
 
 ## Hard constraints
 
-1. **The user owns the processes.** Start `launch new` / `run new` only when the user asks, or when `launch list` shows the stack is down and the task needs it; then leave it running across prompts. Never `launch kill|restart`, `run kill|restart`, `nodes kill`, `component standalone|kill` or `foxglove start|stop` unless the user asks, or the stack has failed (`launch list` not `running`, nodes missing) and a restart is the fix. Never kill it to tidy up after a task. Reading (`launch list`, `run list`, `foxglove status`) is fine, as is `component load|unload` in a running container.
+1. **The skill starts and stops the robot stack, and decides by purpose.** When the stack is down and the task needs it, start it (`CLI launch new <pkg> <file> --purpose operate|test`): `operate` when the user wants to use the robot (leave it running across prompts), `test` when it is only for a test or measurement the user asked for. When a test is done, `CLI launch cleanup` kills the stacks started for tests. Never kill a stack the user started, or one started to operate the robot, unless the user asks or it has failed (`launch list` shows `started_by` and `purpose`; a failed stack is restarted). `run`, `component` and `foxglove` follow the same rule: start what the task needs, leave it running for live operation, remove what was started only for a test. Never kill to tidy up after live operation.
 2. **Motion** uses closed loop (`publish-until`) when odometry is usable. Always pass `--max-vel` / `--max-ang` from the profile's safety limits. Run `preflight motion` first, and `stop --verify-odom-topic <ODOM>` after every `publish-until` / `publish-sequence` (also after a timeout or error). Details are in RULES-MOTION.md.
 3. **Never invent a command or flag.** Check `--help`.
 4. **Fix failures yourself** (introspect, correct, retry) before reporting. Report outcomes in one line.
@@ -93,8 +93,8 @@ Before the first action that the fast path does not cover, read these from `refe
 Run once per session (full detail in RULES-PREFLIGHT.md Rule 0.1). The profile is already loaded above.
 
 ```bash
-CLI doctor --exclude-packages          # stop and tell the user on critical failures
 CLI daemon-fast start                  # optional: the daemon also starts itself on the first command that benefits
+CLI doctor --exclude-packages          # only when something fails or the user asks (about 4 s): not a session-start ritual
 CLI context                            # graph snapshot (only if Path B, or you need the graph)
 ```
 

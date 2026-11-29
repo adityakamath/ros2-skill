@@ -77,7 +77,7 @@ Never guess names. The velocity topic may be `/base_controller/cmd_vel`, the typ
 ## Rule 0.1 — Session start (once per session)
 
 1. **Environment:** check `ROS_DOMAIN_ID` (default 0). An unexpectedly large graph usually means a domain collision with another host or container. `ROS_LOCALHOST_ONLY=1` hides remote nodes. If doctor reports "daemon not running", use `daemon start` and re-run doctor.
-2. `doctor --exclude-packages`. Stop and tell the user on critical failures.
+2. `doctor --exclude-packages` only when something fails or the user asks (it takes about 4 s); stop and tell the user on critical failures.
 3. Simulated time: `topics find rosgraph_msgs/msg/Clock`. If it exists, confirm it advances with `topics subscribe /clock --max-messages 1 --timeout 3`. **Repeat that subscribe before every timed command.** A paused simulator makes timeouts misbehave: escalate, do not issue timed commands.
 4. Lifecycle: `lifecycle nodes`, then `lifecycle get` on each.
 5. Log directory: `$ROS_LOG_DIR`, else `$ROS_HOME/log`, else `~/.ros/log` (for diagnostics, no command).

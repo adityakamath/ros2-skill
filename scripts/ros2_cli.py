@@ -1218,6 +1218,9 @@ def build_parser():
                    help="Parameter preset name to apply (saved via 'params preset-save'); "
                         "preset values have lower priority than explicit args and --param")
     p.add_argument("--timeout", type=float, default=30.0, help="Timeout for launch to start (default: 30)")
+    p.add_argument("--purpose", choices=["operate", "test"], default="operate",
+                   help="Why the stack is started: `operate` (the robot is to be used: leave it running) or `test` (a test or "
+                        "measurement: `launch cleanup` kills it when done). Default: operate")
 
     p = lsub.add_parser("list", help="List running launch sessions, or search for launch files by keyword")
     p.add_argument("keyword", nargs="?", default=None,
@@ -1229,6 +1232,9 @@ def build_parser():
 
     p = lsub.add_parser("kill", help="Kill a running launch session")
     p.add_argument("session", help="Session name to kill")
+
+    p = lsub.add_parser("cleanup", help="Kill the launch sessions that were started with --purpose test (never one started to operate the robot, "
+                        "and never one this skill did not start)")
 
     p = lsub.add_parser("restart", help="Restart a launch session (kill and re-launch)")
     p.add_argument("session", help="Session name to restart")
@@ -2194,6 +2200,7 @@ DISPATCH = {
     ("launch", "list"):   ("ros2skill.process.launch", "cmd_launch_list"),
     ("launch", "ls"):    ("ros2skill.process.launch", "cmd_launch_list"),
     ("launch", "kill"):  ("ros2skill.process.launch", "cmd_launch_kill"),
+    ("launch", "cleanup"): ("ros2skill.process.launch", "cmd_launch_cleanup"),
     ("launch", "restart"): ("ros2skill.process.launch", "cmd_launch_restart"),
     ("launch", "foxglove"): ("ros2skill.process.launch", "cmd_launch_foxglove"),
     # run
