@@ -180,5 +180,5 @@ All outputs go inside the skill directory, never `/tmp`:
 |---|---|
 | `.artifacts/` | captures, mission and place state, heartbeat files |
 | `.presets/` | parameter presets, `safety.json` |
-| `.profiles/` | robot profiles |
+| `.profiles/` | robot profiles (and `.lock`, `.scan.json`, `.scan.lock`, `scan.log` while a scan runs) |
 | `.fastd/` | `daemon-fast` socket and pid |

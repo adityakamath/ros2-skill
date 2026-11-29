@@ -260,8 +260,10 @@ class TestOdometryTopic(unittest.TestCase):
         fused = {"imu0": "/imu", "odom0": "/base_controller/odom"}
         self.assertEqual(self.pick(localization_config={"fused_sources": fused}), "/base_controller/odom")
 
-    def test_the_name_decides_when_no_key_says_odom(self):
-        self.assertEqual(self.pick(localization_config={"fused_sources": {"imu0": "/imu", "x": "/wheel/odom"}}), "/wheel/odom")
+    def test_a_fusion_input_is_not_odometry_because_its_topic_name_says_odom(self):
+        imu = {"imu0": "/odometry/imu"}
+        self.assertIsNone(self.pick(localization_config={"fused_sources": imu}))
+        self.assertEqual(self.pick(localization_config={"fused_sources": imu}, odom_frame_ids={"odom_topic": "/odom"}), "/odom")
 
     def test_without_fusion_the_known_output_topic_is_used(self):
         self.assertEqual(self.pick(odom_frame_ids={"odom_topic": "odometry/filtered"}), "/odometry/filtered")

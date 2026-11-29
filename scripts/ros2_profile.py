@@ -19,6 +19,7 @@ Output: .profiles/robot_profile.json next to this file's parent directory.
 
 import contextlib
 import fcntl
+import functools
 import json
 import math
 import os
@@ -3522,6 +3523,15 @@ def profile_lock():
                     handle.close()
 
 
+def profile_locked(function):
+    """Run a short read-modify-write command with the profile lock held, so it edits the latest profile."""
+    @functools.wraps(function)
+    def run(*args, **kwargs):
+        with profile_lock():
+            return function(*args, **kwargs)
+    return run
+
+
 def _save_profile(profile, name="robot"):
     """Write the profile dict to disk as JSON.
 
@@ -3539,6 +3549,8 @@ def _save_profile(profile, name="robot"):
                 for key in _USER_KEYS:
                     if key not in profile and key in current:
                         profile[key] = current[key]
+        if isinstance(profile.get("summary"), dict) and isinstance(profile.get("safety_overrides"), dict):
+            profile["summary"]["safety_overrides"] = profile["safety_overrides"]   # the summary mirrors the top level
         temporary = p.with_name(f"{p.name}.{os.getpid()}.tmp")   # readers never see a half-written profile
         temporary.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
         os.replace(temporary, p)
@@ -4001,12 +4013,11 @@ def cmd_profile_scan(args):
         transport=transport,
     )
 
-    if existing:
-        for field in ("annotations", "camera_rotation_overrides", "safety_overrides", "obstacle_overrides"):
-            if field in existing:
-                profile[field] = existing[field]
-        profile["summary"]["safety_overrides"] = profile.get("safety_overrides", {})
-
+    # A scan can take minutes: what a person stored meanwhile (annotations, overrides) is taken from the file as it is
+    # when this profile is written (`_save_profile`), never from the copy read at the start.
+    for field in _USER_KEYS:
+        if not profile.get(field):
+            profile.pop(field, None)
     profile_file = _save_profile(profile, name=robot_name)
 
     output({
@@ -4109,6 +4120,7 @@ def cmd_profile_show(args):
         output(out)
 
 
+@profile_locked
 def cmd_profile_annotate(args):
     """Append a free-text annotation to the current robot profile.
 
@@ -4170,6 +4182,7 @@ def cmd_profile_annotate(args):
 _VALID_ROTATIONS = {0, 90, 180, -90}
 
 
+@profile_locked
 def cmd_profile_set_camera_rotation(args):
     """Store a structured image-rotation override for a camera.
 
@@ -4242,6 +4255,7 @@ def cmd_profile_set_camera_rotation(args):
     })
 
 
+@profile_locked
 def cmd_profile_set_safety_overlay(args):
     """Persist a structured per-robot safety overlay in the profile JSON."""
     robot_name = getattr(args, "name", None) or "robot"
@@ -4305,6 +4319,7 @@ def cmd_profile_set_safety_overlay(args):
     })
 
 
+@profile_locked
 def cmd_profile_set_context(args):
     """Persist namespace and transport metadata on the current robot profile."""
     robot_name = getattr(args, "name", None) or "robot"
@@ -4359,6 +4374,34 @@ def load_camera_rotation_overrides():
     return profile.get("camera_rotation_overrides", []) or []
 
 
+def _partial_rescan(existing, robot_name, launch_filter):
+    """Re-query one launch file's args in the profile (the fast partial rescan). Call with the profile lock held."""
+    detail = existing.get("detail", {})
+    if launch_filter not in detail:
+        output({
+            "error": f"Launch file '{launch_filter}' not found in existing profile.",
+            "available": list(detail.keys()),
+        })
+        return
+    lf = detail[launch_filter].get("path", "")
+    new_args = _query_launch_args(lf) if lf else {}
+    new_includes = _parse_launch_includes(lf) if lf else []
+    detail[launch_filter]["launch_args"] = new_args
+    detail[launch_filter]["includes"] = new_includes
+    existing["detail"] = detail
+    existing["generated_at"] = datetime.now(timezone.utc).isoformat()
+    profile_file = _save_profile(existing, name=robot_name)
+    output({
+        "success": True,
+        "mode": "partial",
+        "launch_file": launch_filter,
+        "profile_file": profile_file,
+        "launch_args": new_args,
+        "includes": new_includes,
+    })
+    return
+
+
 def cmd_profile_rescan(args):
     """Rescan the robot workspace, updating the profile.
 
@@ -4387,40 +4430,12 @@ def cmd_profile_rescan(args):
                 existing = _load_profile(robot_name)
 
     if launch_filter and existing:
-        # Partial rescan: re-query launch args for the specified launch file.
-        detail = existing.get("detail", {})
-        if launch_filter not in detail:
-            output({
-                "error": f"Launch file '{launch_filter}' not found in existing profile.",
-                "available": list(detail.keys()),
-            })
-            return
-        lf = detail[launch_filter].get("path", "")
-        new_args = _query_launch_args(lf) if lf else {}
-        new_includes = _parse_launch_includes(lf) if lf else []
-        detail[launch_filter]["launch_args"] = new_args
-        detail[launch_filter]["includes"] = new_includes
-        existing["detail"] = detail
-        existing["generated_at"] = datetime.now(timezone.utc).isoformat()
-        profile_file = _save_profile(existing, name=robot_name)
-        output({
-            "success": True,
-            "mode": "partial",
-            "launch_file": launch_filter,
-            "profile_file": profile_file,
-            "launch_args": new_args,
-            "includes": new_includes,
-        })
-        return
+        with profile_lock():   # quick: edit the latest profile, not the copy read above
+            existing = _load_profile(robot_name) or existing
+            return _partial_rescan(existing, robot_name, launch_filter)
 
-    # Full rescan — delegate to scan.
-    # Preserve any user-added annotations so they survive the rescan.
-    preserved_annotations = (existing or {}).get("annotations", [])
-    # Same for camera rotation overrides — these correct URDF heuristics
-    # that a rescan cannot re-derive any better than it did the first time.
-    preserved_camera_overrides = (existing or {}).get("camera_rotation_overrides", [])
-    preserved_obstacle_overrides = (existing or {}).get("obstacle_overrides", {})
-
+    # Full rescan — delegate to scan. Annotations and overrides (camera rotation, obstacle sensing, safety) are kept by
+    # `_save_profile`, from the file as it is when the new profile is written.
     if getattr(args, "namespace", None) is None and existing:
         args.namespace = existing.get("namespace")
     if getattr(args, "transport", None) is None and existing:
@@ -4446,23 +4461,6 @@ def cmd_profile_rescan(args):
         args.packages = explicit_name
 
     cmd_profile_scan(args)
-
-    # Re-inject annotations and camera rotation overrides into the freshly
-    # written profile (if any exist).
-    if preserved_annotations or preserved_camera_overrides or preserved_obstacle_overrides \
-            or (existing or {}).get("safety_overrides"):
-        refreshed = _load_profile(robot_name)
-        if refreshed is not None:
-            if preserved_annotations:
-                refreshed["annotations"] = preserved_annotations
-            if preserved_camera_overrides:
-                refreshed["camera_rotation_overrides"] = preserved_camera_overrides
-            if preserved_obstacle_overrides:
-                refreshed["obstacle_overrides"] = preserved_obstacle_overrides
-            if existing and isinstance(existing.get("safety_overrides"), dict):
-                refreshed["safety_overrides"] = existing["safety_overrides"]
-                refreshed.get("summary", {})["safety_overrides"] = existing["safety_overrides"]
-            _save_profile(refreshed, name=robot_name)
 
 
 def cmd_profile_list(args):

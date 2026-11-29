@@ -103,6 +103,42 @@ class TestNoLostUpdates(ProfileDir):
         self.assertEqual([s["topic"] for s in saved["summary"]["obstacle_sensing"]["sources"]], ["/scan"])
 
 
+class TestCommandsEditTheLatestProfile(ProfileDir):
+    def test_annotate_waits_for_a_change_in_progress_and_keeps_it(self):
+        self.write(obstacle_overrides={"footprint_radius_m": 0.2})
+        inside = threading.Event()
+
+        def slow_change(profile):
+            profile["obstacle_overrides"] = {"footprint_radius_m": 0.25}
+            inside.set()
+            time.sleep(0.15)   # the annotate command starts while this is still being written
+
+        changer = threading.Thread(target=lambda: ros2_profile.update_profile("bot", slow_change))
+        changer.start()
+        inside.wait(2)
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                ros2_profile.cmd_profile_annotate(types.SimpleNamespace(text="dock is left", name="bot"))
+            except SystemExit:
+                pass
+        changer.join()
+        saved = ros2_profile._load_profile("bot")
+        self.assertEqual(saved["obstacle_overrides"], {"footprint_radius_m": 0.25})
+        self.assertEqual([a["note"] for a in saved["annotations"]], ["dock is left"])
+
+    def test_a_scan_commit_keeps_what_was_stored_while_it_ran(self):
+        self.write(obstacle_overrides={"footprint_radius_m": 0.2}, annotations=[{"note": "old"}])
+        started_with = ros2_profile._load_profile("bot")                   # what a scan reads first
+        self.assertEqual(started_with["obstacle_overrides"]["footprint_radius_m"], 0.2)
+        ros2_profile.update_profile("bot", lambda p: p.update(obstacle_overrides={"footprint_radius_m": 0.3},
+                                                              annotations=[{"note": "old"}, {"note": "new"}]))
+        fresh = {"robot_name": "bot", "summary": {"scanned": True}}      # what the scan finally writes: no user keys
+        ros2_profile._save_profile(fresh, name="bot")
+        saved = ros2_profile._load_profile("bot")
+        self.assertEqual(saved["obstacle_overrides"]["footprint_radius_m"], 0.3)
+        self.assertEqual(len(saved["annotations"]), 2)
+
+
 class TestBackgroundScans(ProfileDir):
     def setUp(self):
         super().setUp()
@@ -173,19 +209,28 @@ class TestBackgroundScans(ProfileDir):
         self.assertIn("profile_refreshing", result)
         self.assertEqual(result["robot"], "bot")
 
-    def test_only_one_scan_runs_at_a_time(self):
-        calls = []
+    def test_callers_racing_to_start_a_scan_start_one(self):
+        started = []
 
-        class Child:
-            pid = os.getpid()
+        def slow_popen(*args, **kwargs):
+            started.append(args)
+            time.sleep(0.05)   # long enough for the other callers to reach the check
+            return types.SimpleNamespace(pid=os.getpid())
 
-        with patch.object(context.subprocess, "Popen", lambda *a, **k: calls.append(a) or Child()):
-            first = context.start_background_scan("rescan", ["--name", "bot"])
-        self.assertEqual(first["pid"], os.getpid())
-        with patch.object(context, "background_scan_running", lambda: first), \
-                patch.object(context.subprocess, "Popen", side_effect=AssertionError("a second scan")):
-            self.assertEqual(context.start_background_scan("rescan", []), first)
-        self.assertEqual(len(calls), 1)
+        def running():   # the marker file is the truth; this process is not a ros2_cli, so skip the /proc check
+            try:
+                return json.loads(context._scan_marker().read_text())
+            except (OSError, ValueError):
+                return None
+
+        results = []
+        with patch.object(context.subprocess, "Popen", slow_popen), patch.object(context, "background_scan_running", running):
+            threads = [threading.Thread(target=lambda: results.append(context.start_background_scan("rescan", ["--name", "bot"])))
+                       for _ in range(6)]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+        self.assertEqual(len(started), 1)
+        self.assertEqual(len({r["started"] for r in results}), 1)   # everyone was told about the same scan
 
     def test_a_dead_or_old_marker_is_not_a_running_scan(self):
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -207,7 +252,17 @@ class TestBackgroundScans(ProfileDir):
                 patch.object(ros2_profile, "_run_static_scan", side_effect=AssertionError("workspace read")):
             profile, changed, _problem = context.ensure_current(check_sources=False, wait=False, quick=True)
         self.assertEqual(changed, "added obstacle sensing")
-        self.assertIn("obstacle_sensing", profile["summary"])
+        self.assertTrue(profile["summary"]["obstacle_sensing"]["incomplete"])
+        # the next ordinary call completes it: a background rescan, because nothing else changed
+        started = []
+        info = {"pid": 1, "started": time.time(), "command": "rescan"}
+        with patch.object(context, "start_background_scan", lambda command, argv: started.append(command) or info):
+            _p, refreshing, _problem = context.ensure_current(wait=False)
+        self.assertEqual(started, ["rescan"])
+        self.assertTrue(refreshing.startswith("refreshing"))
+        # a motion command meanwhile does not rebuild it again
+        with patch.object(context, "_fast_sensing", side_effect=AssertionError("rebuilt")):
+            self.assertEqual(context.ensure_current(check_sources=False, wait=False, quick=True)[1], None)
 
 
 class TestDaemonKeepers(unittest.TestCase):

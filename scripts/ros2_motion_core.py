@@ -290,16 +290,13 @@ def slow_move(distance_m, commanded_mps, duration_s, ramp_s=3.0):
 
 
 def odom_topic_of(summary):
-    """The odometry topic a profile names: a fusion input called ``odom<N>`` (robot_localization's naming), else one
-    whose name says odom, else ``odom_frame_ids.odom_topic``. Never an ``imu0`` / ``pose0`` / ``twist0`` input."""
+    """The odometry topic a profile names: a fusion input called ``odom<N>`` (robot_localization's naming), else
+    ``odom_frame_ids.odom_topic``. Never an ``imu0`` / ``pose0`` / ``twist0`` input, whatever its topic is called."""
     summary = summary or {}
     fused = (summary.get("localization_config") or {}).get("fused_sources") or {}
     named = sorted((k, v) for k, v in fused.items() if re.fullmatch(r"odom\d*", str(k)) and v)
     if named:
         return named[0][1]
-    guess = next((v for v in fused.values() if v and "odom" in str(v).lower()), None)
-    if guess:
-        return guess
     topic = (summary.get("odom_frame_ids") or {}).get("odom_topic")
     return "/" + str(topic).lstrip("/") if topic else None
 

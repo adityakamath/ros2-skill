@@ -39,7 +39,7 @@ Every base command with a linear velocity checks the whole path it is about to s
 | `scripts/` | `ros2_cli.py` (entry point and dispatch) plus one module per command group; `gen_commands_doc.py` regenerates `COMMANDS.md` |
 | `tests/` | Unit tests, evals (`tests/evals/`), opt-in live and smoke tests |
 
-Generated at runtime inside the skill directory (gitignored): `.artifacts/` (captures, missions, places), `.presets/` (parameter presets, `safety.json`), `.profiles/`, `.fastd/`.
+Generated at runtime inside the skill directory (gitignored): `.artifacts/` (captures, missions, places), `.presets/` (parameter presets, `safety.json`), `.profiles/` (profiles; a scan that runs in the background leaves `scan.log` there), `.fastd/`.
 
 ## Tests
 

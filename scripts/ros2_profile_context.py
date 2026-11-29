@@ -10,6 +10,7 @@ Also the profile's obstacle-sensing upkeep that motion commands rely on, and ``p
 
 import argparse
 import contextlib
+import fcntl
 import importlib.util
 import io
 import json
@@ -104,19 +105,23 @@ def background_scan_running():
 
 def start_background_scan(command, argv):
     """Run ``profile <command> <argv...>`` as a detached process, unless one already runs. Returns its marker info,
-    or None when it could not be started. The marker goes in before the child can finish, so two callers never both start."""
-    running = background_scan_running()
-    if running:
-        return running
+    or None when it could not be started. The check, the start and the marker happen under one cross-process lock, so
+    two callers (two sessions loading the skill together) never both start a scan."""
     cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ros2_cli.py")
     try:
         ros2_profile._PROFILES_DIR.mkdir(parents=True, exist_ok=True)
-        log = open(ros2_profile._PROFILES_DIR / "scan.log", "ab")
-        child = subprocess.Popen([sys.executable, cli, "profile", command, *argv], stdin=subprocess.DEVNULL, stdout=log,
-                                 stderr=log, start_new_session=True, env=dict(os.environ, ROS2_SKILL_NO_AUTOSTART="1"))
-        info = {"pid": child.pid, "started": time.time(), "command": command}
-        _scan_marker().write_text(json.dumps(info), encoding="utf-8")
-        return info
+        with open(ros2_profile._PROFILES_DIR / ".scan.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            running = background_scan_running()
+            if running:
+                return running
+            with open(ros2_profile._PROFILES_DIR / "scan.log", "ab") as log:
+                child = subprocess.Popen([sys.executable, cli, "profile", command, *argv], stdin=subprocess.DEVNULL,
+                                         stdout=log, stderr=log, start_new_session=True,
+                                         env=dict(os.environ, ROS2_SKILL_NO_AUTOSTART="1"))
+            info = {"pid": child.pid, "started": time.time(), "command": command}
+            _scan_marker().write_text(json.dumps(info), encoding="utf-8")
+            return info
     except OSError:
         return None
 
@@ -146,11 +151,22 @@ def _rescan_argv(profile):
 
 
 def _fast_sensing(profile):
-    """The obstacle-sensing section from what the profile already holds, without reading the workspace."""
+    """The obstacle-sensing section from what the profile already holds, without reading the workspace.
+
+    Marked ``incomplete``: it lacks what only the workspace says (YAML sources, collision monitor). A later non-quick
+    call completes it with a scan, whose section replaces this one and carries no such mark."""
     summary = profile.get("summary") or {}
     frames = summary.get("tf_frames") or {}
-    return ros2_range_sources.build([], lambda _p: None, [], summary.get("lidar_config"), summary.get("kinematics"),
-                                    frames.get("base_frame"), frames.get("urdf_links"))
+    sensing = ros2_range_sources.build([], lambda _p: None, [], summary.get("lidar_config"), summary.get("kinematics"),
+                                       frames.get("base_frame"), frames.get("urdf_links"))
+    sensing["incomplete"] = True
+    return sensing
+
+
+def _needs_workspace_scan(profile):
+    """True when the obstacle-sensing section is missing, from an older version, or only the quick version."""
+    sensing = (profile.get("summary") or {}).get("obstacle_sensing") or {}
+    return sensing.get("version", 0) < ros2_range_sources.VERSION or bool(sensing.get("incomplete"))
 
 
 def ensure_current(check_sources=True, wait=True, quick=False):
@@ -182,7 +198,7 @@ def ensure_current(check_sources=True, wait=True, quick=False):
     name = profile.get("robot_name") or "robot"
     workspace = profile.get("workspace")
     have_workspace = bool(workspace) and os.path.isdir(workspace)
-    outdated = _sensing_version(profile) < ros2_range_sources.VERSION
+    outdated = _needs_workspace_scan(profile)
     changed_sources = bool(check_sources and have_workspace and sources_changed(profile))
     if background and have_workspace and (changed_sources or (outdated and not quick)):
         info = start_background_scan("rescan", _rescan_argv(profile))
@@ -194,7 +210,7 @@ def ensure_current(check_sources=True, wait=True, quick=False):
         problem = _run_scan(ros2_profile.cmd_profile_rescan, name=name, packages=",".join(profile.get("pkg_filter") or []))
         fresh = ros2_profile.load_profile_record()
         return fresh or profile, None if problem else "rescanned: sources changed", problem
-    if outdated:
+    if outdated and (not quick or _sensing_version(profile) < ros2_range_sources.VERSION):
         try:
             if have_workspace and not quick and not background:   # add only the missing section; the rest stays
                 sensing = ros2_profile._run_static_scan(workspace, profile.get("ros_distro") or "unknown",

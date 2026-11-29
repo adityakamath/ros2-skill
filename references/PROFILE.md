@@ -59,7 +59,8 @@ Load this file when you need to look up a specific profile field name, understan
                   {"type": "depth", "topic": "/camera/depth/image_raw", "info_topic": "/camera/depth/camera_info"}],
       "collision_monitor": {"cmd_vel_in": "/cmd_vel_presafety", "cmd_vel_out": "/base_controller/cmd_vel",
                             "state_topic": "/collision_monitor_state", "polygons": ["FootprintApproach"]},
-      "live_verified": false              ← true once the topics were seen published on a running stack
+      "live_verified": false,             ← true once the topics were seen published on a running stack
+      "incomplete": true                  ← only present on a section built quickly by a motion command (no workspace read); the next `profile context` replaces it with a scan
     },
     "camera_configs": [...],
     "sensor_filter_pipeline": [{"name": "range_filter", "type": "laser_filters/LaserScanRangeFilter", "source_file": "...", "params": {...}}],
@@ -121,7 +122,13 @@ Load this file when you need to look up a specific profile field name, understan
 
 `profile context` is the one call that gives an agent the robot: it creates a missing profile (from the workspace, else from the running graph), rescans when the sources changed, adds sections an older profile lacks, and prints a compact single-line JSON (velocity, limits, odometry, frames, sensors, `obstacle_stop`, services, launch files, annotations). SKILL.md runs it while the skill loads, so it is in context for the whole session; `profile show` is only for detail the compact form leaves out.
 
-`obstacle_sensing` is read from the workspace (driver and Nav2 parameter files, launch remappings, collision-monitor and costmap settings, URDF) and completed from the running graph (scans, depth images, and clouds named like a driver's output such as `.../points` or `/tof/pointcloud`; add any other cloud with `--add-source`). Correct what cannot be read with `profile set-obstacle --radius M | --max-height M | --ignore-source TOPIC | --add-source scan|pointcloud|depth:TOPIC` (`--no-sensors` for a robot that has none, `--clear` removes the overrides). With no usable source, linear base motion is blocked.
+`obstacle_sensing` is read from the workspace (driver and Nav2 parameter files, launch remappings, collision-monitor and costmap settings, URDF) and completed from the running graph (scans, depth images, and clouds named like a driver's output such as `.../points` or `/tof/pointcloud`; add any other cloud with `--add-source`). Correct what cannot be read with `profile set-obstacle --radius M | --max-height M | --ignore-source TOPIC | --add-source scan|pointcloud|depth:TOPIC` (`--no-sensors` for a robot that has none, `--clear` removes the overrides). With no usable source, linear base motion is blocked. Sources that are not a sensor's own view (`/slam_toolbox/scan_visualization`, anything named visualization, costmap, map) are never used, even in a profile that lists them.
+
+**Keeping the profile current.** `profile context` never makes the skill wait for a workspace scan (minutes on a large workspace): when the sources changed, obstacle sensing is new or was only built quickly, it answers at once from the existing profile (`profile_refreshing`) and rescans in the background, keeping the stored package filter (an empty filter stays empty); a missing profile is built in the background. `--wait` waits instead. One scan runs at a time (`.profiles/.scan.json`, `.profiles/.scan.lock`, output in `.profiles/scan.log`). A motion command never scans: an older profile gets the section from what it and the running graph hold, marked `incomplete`.
+
+**Concurrent writers.** Profile files are written under `.profiles/.lock`. A scan takes what a person stored (annotations, `obstacle_overrides`, `camera_rotation_overrides`, `safety_overrides`) from the file as it is when the new profile is written, so a `profile set-obstacle` or `profile annotate` made during a scan is kept. `profile annotate`, `set-camera-rotation`, `set-safety-overlay`, `set-context` and `set-obstacle` edit the latest profile, and the daemon's live-source merge cannot overwrite them.
+
+**Odometry topic.** `odom_topic` is the `odom<N>` fusion input, else `odom_frame_ids.odom_topic`; an `imu0`/`pose0`/`twist0` input is never used, whatever it is called.
 
 ## Robot Types
 
