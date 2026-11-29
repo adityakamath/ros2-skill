@@ -24,7 +24,7 @@ Then ask Claude, e.g. "what topics are there?", "drive forward 1 m", "look aroun
 
 ## Speed
 
-`plan "<goal>" --run` compiles and runs a plain goal in one call. The fast daemon (`daemon-fast`, started automatically on the first command that benefits, 120-minute idle exit, `ROS2_SKILL_NO_FASTD=1` to disable) keeps the sensors and the velocity publisher warm: `snapshot` and `look` answer in about 0.3 s, and a closed-loop move starts about 0.15 s after the command. Halting a daemon-hosted move works from Ctrl-C, `kill`, `estop`, or a lost daemon (the controller's `cmd_vel_timeout` ends it); see `references/RULES-MOTION.md`.
+`plan "<goal>" --run` compiles and runs a plain goal in one call. The fast daemon (`daemon-fast`, started automatically on the first command that benefits, 120-minute idle exit, `ROS2_SKILL_NO_FASTD=1` to disable) keeps the sensors and the velocity publisher warm: `snapshot`, `look` and the read-only commands (`topics`, `services`, `actions`, `lifecycle`, `tf list`, `params`, `nav2 status`) answer in about 0.3 s instead of 1-5 s, a closed-loop move starts about 0.15 s after the command, and `track` / `follow` run inside the daemon and start in about 0.6 s instead of 3 s. Halting a daemon-hosted move works from Ctrl-C, `kill`, `estop`, or a lost daemon (the controller's `cmd_vel_timeout` ends it); see `references/RULES-MOTION.md`.
 
 ## Obstacle stop
 
