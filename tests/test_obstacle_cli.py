@@ -19,11 +19,11 @@ import test_obstacle as fakes  # noqa: E402
 
 
 def _import_topic():
-    """``ros2_topic`` with ROS stood in for, without leaving the stand-ins behind for other tests."""
+    """``topic_cmds`` with ROS stood in for, without leaving the stand-ins behind for other tests."""
     try:
         import rclpy  # noqa: F401
-        from ros2skill.ros import topic as ros2_topic
-        return ros2_topic, None
+        from ros2skill.ros import topic as topic_cmds
+        return topic_cmds, None
     except ImportError:
         pass
     node = types.ModuleType("rclpy.node")
@@ -33,13 +33,13 @@ def _import_topic():
     stubs["rclpy"].node = node
     try:
         with patch.dict(sys.modules, stubs):
-            from ros2skill.ros import topic as ros2_topic
-        return ros2_topic, None
+            from ros2skill.ros import topic as topic_cmds
+        return topic_cmds, None
     except Exception as exc:
         return None, exc
 
 
-ros2_topic, IMPORT_ERROR = _import_topic()
+topic_cmds, IMPORT_ERROR = _import_topic()
 
 
 def speed(msg):
@@ -47,7 +47,7 @@ def speed(msg):
     return (lin.get("x", 0.0), lin.get("y", 0.0), ang.get("z", 0.0))
 
 
-@unittest.skipIf(fakes.np is None or ros2_topic is None, f"needs numpy and an importable ros2_topic: {IMPORT_ERROR}")
+@unittest.skipIf(fakes.np is None or topic_cmds is None, f"needs numpy and an importable topic_cmds: {IMPORT_ERROR}")
 class TestInProcessPublish(unittest.TestCase):
     def setUp(self):
         self.sent, self.results, self.scan = [], [], fakes.scan()
@@ -73,12 +73,12 @@ class TestInProcessPublish(unittest.TestCase):
 
         summary = fakes.summary(cmd_vel_topic="/cmd_vel")
         for target, name, value in (
-                (ros2_topic, "ros2_context", contextlib.nullcontext), (ros2_topic, "ROS2CLI", MagicMock()),
-                (ros2_topic, "resolve_topic_type", lambda *a: "geometry_msgs/msg/Twist"),
-                (ros2_topic, "get_msg_type", lambda _t: object), (ros2_topic, "dict_to_msg", lambda _c, d: d),
-                (ros2_topic, "TopicPublisher", lambda *a: publisher), (ros2_topic, "output", self.results.append),
-                (ros2_topic, "validate_publish", lambda t, d, m: (True, "ok", None, {})),
-                (ros2_topic, "heartbeat_touch", lambda: None),
+                (topic_cmds, "ros2_context", contextlib.nullcontext), (topic_cmds, "ROS2CLI", MagicMock()),
+                (topic_cmds, "resolve_topic_type", lambda *a: "geometry_msgs/msg/Twist"),
+                (topic_cmds, "get_msg_type", lambda _t: object), (topic_cmds, "dict_to_msg", lambda _c, d: d),
+                (topic_cmds, "TopicPublisher", lambda *a: publisher), (topic_cmds, "output", self.results.append),
+                (topic_cmds, "validate_publish", lambda t, d, m: (True, "ok", None, {})),
+                (topic_cmds, "heartbeat_touch", lambda: None),
                 (ros2_obstacle, "GuardHost", host), (ros2_obstacle, "confirm_sources", lambda *a: None),
                 (ros2_obstacle, "READY_TIMEOUT_S", 0.2), (ros2_obstacle, "COLD_TIMEOUT_S", 0.2),
                 (ros2_obstacle, "ONE_SHOT_S", 0.15)):
@@ -96,11 +96,11 @@ class TestInProcessPublish(unittest.TestCase):
         return types.SimpleNamespace(**base)
 
     def publish(self, msg, **extra):
-        ros2_topic.cmd_topics_publish(self.args(msg=json.dumps(msg), **extra))
+        topic_cmds.cmd_topics_publish(self.args(msg=json.dumps(msg), **extra))
         return self.results[-1]
 
     def sequence(self, messages, durations):
-        ros2_topic.cmd_topics_publish_sequence(
+        topic_cmds.cmd_topics_publish_sequence(
             self.args(messages=json.dumps(messages), durations=json.dumps(durations)))
         return self.results[-1]
 
@@ -135,7 +135,7 @@ class TestInProcessPublish(unittest.TestCase):
             yield
             order.append("ros shut down")
 
-        with patch.object(ros2_topic, "ros2_context", context), \
+        with patch.object(topic_cmds, "ros2_context", context), \
                 patch.object(ros2_obstacle, "confirm_sources", lambda *a: order.append("guard closed")):
             self.publish(fakes.twist(0.2), duration=0.1)
             self.sequence([fakes.twist(0.2), fakes.twist()], [0.1, 0.1])
@@ -198,7 +198,7 @@ class TestInProcessPublish(unittest.TestCase):
         feeder = threading.Thread(target=feed)
         feeder.start()
         try:
-            ros2_topic.cmd_topics_publish_stream(self.args(max_vel=0.15, max_ang=0.6, rate=40.0, duration=duration,
+            topic_cmds.cmd_topics_publish_stream(self.args(max_vel=0.15, max_ang=0.6, rate=40.0, duration=duration,
                                                            idle_timeout=idle_timeout, **extra))
         finally:
             feeder.join()

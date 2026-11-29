@@ -541,8 +541,8 @@ class TestDiagLevel(unittest.TestCase):
     def test_byte_level_arriving_as_a_list_is_handled(self):
         if not check_rclpy_available():
             self.skipTest("rclpy not available")
-        from ros2skill.ros import topic as ros2_topic
-        parsed = ros2_topic._parse_diag_array({"status": [{"level": [2], "name": "motor", "message": "hot"}]})
+        from ros2skill.ros import topic as topic_cmds
+        parsed = topic_cmds._parse_diag_array({"status": [{"level": [2], "name": "motor", "message": "hot"}]})
         self.assertEqual(parsed[0]["level"] if isinstance(parsed, list) else parsed["status"][0]["level"], 2)
 
 
@@ -682,9 +682,9 @@ class TestDiagnosticsParsing(unittest.TestCase):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         import ros2_cli
-        from ros2skill.ros import topic as ros2_topic
+        from ros2skill.ros import topic as topic_cmds
         cls.ros2_cli = ros2_cli
-        cls.ros2_topic = ros2_topic
+        cls.ros2_topic = topic_cmds
         cls.parser = ros2_cli.build_parser()
 
     def test_diag_parsing_and_logic(self):
@@ -736,11 +736,11 @@ class TestFastDaemonIntrospection(unittest.TestCase):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         import ros2_cli
-        from ros2skill.ros import topic as ros2_topic
+        from ros2skill.ros import topic as topic_cmds
         from ros2skill.ros import service as ros2_service
         from ros2skill.ros import action as ros2_action
         cls.ros2_cli = ros2_cli
-        cls.ros2_topic = ros2_topic
+        cls.ros2_topic = topic_cmds
         cls.ros2_service = ros2_service
         cls.ros2_action = ros2_action
 
@@ -793,9 +793,9 @@ class TestBatteryParsing(unittest.TestCase):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         import ros2_cli
-        from ros2skill.ros import topic as ros2_topic
+        from ros2skill.ros import topic as topic_cmds
         cls.ros2_cli = ros2_cli
-        cls.ros2_topic = ros2_topic
+        cls.ros2_topic = topic_cmds
         cls.parser = ros2_cli.build_parser()
 
     def test_battery_parsing_and_logic(self):
@@ -1019,8 +1019,8 @@ class TestRotationMath(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import topic as ros2_topic
-        cls.ros2_topic = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.ros2_topic = topic_cmds
 
     def test_math_helpers(self):
         import math
@@ -2343,7 +2343,7 @@ class TestValidateLaunchArgs(unittest.TestCase):
 
 
 class TestNanToNone(unittest.TestCase):
-    """Tests for ros2_topic._nan_to_none — used to sanitise sensor values
+    """Tests for topic_cmds._nan_to_none — used to sanitise sensor values
     before JSON serialisation (float NaN is not valid JSON).
 
     Covers the 'edge cases' gap for sensor data: battery, IMU, and other
@@ -2684,10 +2684,10 @@ class TestScaleTwistVelocity(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import topic as ros2_topic
+        from ros2skill.ros import topic as topic_cmds
         # staticmethod prevents Python binding self as the first argument when
         # the function is stored as a class attribute and called via self.fn().
-        cls.fn = staticmethod(ros2_topic.scale_twist_velocity)
+        cls.fn = staticmethod(topic_cmds.scale_twist_velocity)
 
     def test_scale_twist_velocity(self):
         """Plain Twist: scale halves/zeroes/preserves-negatives, no mutation; TwistStamped: nested scaled, no top-level leak."""
@@ -2733,8 +2733,8 @@ class TestHasVelocityFields(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import topic as ros2_topic
-        cls.fn = staticmethod(ros2_topic._has_velocity_fields)
+        from ros2skill.ros import topic as topic_cmds
+        cls.fn = staticmethod(topic_cmds._has_velocity_fields)
 
     def test_velocity_detection(self):
         """Twist/angular-only/TwistStamped → True; non-velocity dicts, non-dicts → False."""
@@ -2761,8 +2761,8 @@ class TestClampVelocity(unittest.TestCase):
     def setUpClass(cls):
         import sys, os
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'scripts'))
-        from ros2skill.ros import topic as ros2_topic
-        cls.fn = staticmethod(ros2_topic._clamp_velocity)
+        from ros2skill.ros import topic as topic_cmds
+        cls.fn = staticmethod(topic_cmds._clamp_velocity)
 
     # ------------------------------------------------------------------
     # Pass-through cases
@@ -3048,8 +3048,8 @@ class TestConditionMonitorCallback(unittest.TestCase):
         # a dynamic subclass of MagicMock, which object.__new__ cannot allocate.
         if not _ROS_AVAILABLE:
             raise unittest.SkipTest("live rclpy required — ConditionMonitor must be a real class")
-        from ros2skill.ros import topic as ros2_topic
-        cls.ros2_topic = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.ros2_topic = topic_cmds
 
     def _make_monitor(self, *, euclidean=False, rotate=None,
                       field='x', fields=None, operator='delta', threshold=1.0):
@@ -3339,8 +3339,8 @@ class TestEstopBranching(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import topic as ros2_topic
-        cls.mod = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.mod = topic_cmds
 
     def _run_estop(self, topics, msg_has_twist, explicit_topic=None, services=(), service_resp=None):
         """Run cmd_estop with a mocked ROS graph. Return (output_dict, msg_instance, call_service_mock)."""
@@ -3466,8 +3466,8 @@ class TestConditionMonitorQoS(unittest.TestCase):
         # qos_profile_sensor_data / qos_profile_system_default identity.
         if not _ROS_AVAILABLE:
             raise unittest.SkipTest("live rclpy required — real QoS enum values needed")
-        from ros2skill.ros import topic as ros2_topic
-        cls.mod = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.mod = topic_cmds
 
     def _captured_qos(self, pub_infos):
         """Instantiate ConditionMonitor with mocked Node; return QoS passed to create_subscription."""
@@ -5184,8 +5184,8 @@ class TestRecentFeatureOutput(unittest.TestCase):
     def test_recent_feature_output(self):
         """Subscribe→capped/dropped; actions list→has_active_goals; params_exists valid/bad; actions_status None→error."""
         import argparse
-        from ros2skill.ros import action as ros2_action, param as ros2_param, topic as ros2_topic
-        r_sub = self._capture(ros2_topic.cmd_topics_subscribe,
+        from ros2skill.ros import action as ros2_action, param as ros2_param, topic as topic_cmds
+        r_sub = self._capture(topic_cmds.cmd_topics_subscribe,
                               self._ns(topic="/t", msg_type=None, duration=0.05,
                                        max_messages=3, timeout=5.0, throttle_rate_ms=None))
         self.assertIsInstance(r_sub, dict)
@@ -6178,8 +6178,8 @@ class TestMaxBytesSubscribe(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import topic as ros2_topic
-        cls.mod = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.mod = topic_cmds
 
     # ------------------------------------------------------------------
     # Unit: _bytes_seen via _count_msg_bytes helper
@@ -6495,15 +6495,15 @@ class TestTopicsClassify(unittest.TestCase):
 
     _classify_topics is a pure Python function (no rclpy calls), so these
     tests run without a live ROS 2 environment — the rclpy guard is only
-    needed to import ros2_topic safely.
+    needed to import topic_cmds safely.
     """
 
     @classmethod
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import topic as ros2_topic
-        cls.mod = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.mod = topic_cmds
 
     def _classify(self, topics_and_types):
         return self.mod._classify_topics(topics_and_types)
