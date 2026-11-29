@@ -97,7 +97,7 @@ python3 scripts/ros2_cli.py estop                             # also halts a mov
 
 ---
 
-### Following an object smoothly (visual servoing on a holonomic base)
+### Tracking and following an object (visual servoing on a holonomic base)
 
 ```bash
 CLI track --color purple                                    # find it (turns to search) and point the camera at it; no driving
@@ -107,7 +107,9 @@ CLI follow --shape circle --color red                         # a red ball (shap
 CLI follow --marker aruco:4x4_50 --marker-id 7 --size 0.10    # a fiducial; --size lets it judge distance from the marker's width
 CLI follow --template cup.png                                 # a reference image
 CLI follow --detector ./mydetector.py:find                    # your own: find(bgr) -> None or (u, v, bottom_row, width_px)
-CLI plan "follow the purple box at 0.25 m for 30 s" --run    # same, from a plain goal
+CLI plan "follow the purple box at 0.25 m for 30 s" --run
+CLI plan "find the purple box and track it until I tell you to stop" --run   # track, then keep it centred (--hold, up to 30 min)
+CLI plan "find the purple box and follow it at 0.3 m until I tell you to stop" --run    # same, from a plain goal
 ```
 
 `follow` blends forward, strafe and turn into one smooth command (damped, slew-limited), drives it through `publish-stream` (limits, obstacle stop, `estop`), turns on the spot towards where the target left the view to find it again (one full turn at most, then stops with `ended_by: "target not found"`), and ends after `--duration`, and reports `target_seen_frames`, `final_bearing_deg` and `final_distance_m`. Distance comes from depth, else `--size`, else the floor line under the target (`--camera-height`). For any other control law, feed `publish-stream` yourself (RULES-MOTION Rule 26).
