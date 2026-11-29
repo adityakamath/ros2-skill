@@ -2519,10 +2519,10 @@ class TestArgumentIntrospectionExtended(unittest.TestCase):
 
 
 class TestDaemonHelpers(unittest.TestCase):
-    """Tests for ros2_daemon pure-Python helpers.
+    """Tests for ros_daemon pure-Python helpers.
 
     No rclpy calls are made by the functions under test, but utils
-    (imported by ros2_daemon) calls sys.exit(1) when rclpy is absent, so
+    (imported by ros_daemon) calls sys.exit(1) when rclpy is absent, so
     the rclpy guard is still required to import the module safely.
     """
 
@@ -2530,8 +2530,8 @@ class TestDaemonHelpers(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.process import daemon as ros2_daemon
-        cls.ros2_daemon = ros2_daemon
+        from ros2skill.process import daemon as ros_daemon
+        cls.ros2_daemon = ros_daemon
 
     def test_domain_id_default_and_env(self):
         """ROS_DOMAIN_ID absent → 0; explicitly set → integer value."""
@@ -2549,7 +2549,7 @@ class TestDaemonCommands(unittest.TestCase):
     """End-to-end tests for cmd_daemon_status, cmd_daemon_start, cmd_daemon_stop.
 
     All three commands delegate to ``ros2 daemon <subcmd>`` via subprocess.
-    Tests mock ``ros2_daemon.subprocess.run`` — no real daemon is touched.
+    Tests mock ``ros_daemon.subprocess.run`` — no real daemon is touched.
     """
 
     @classmethod
@@ -2557,8 +2557,8 @@ class TestDaemonCommands(unittest.TestCase):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         import subprocess as sp
-        from ros2skill.process import daemon as ros2_daemon
-        cls.ros2_daemon = ros2_daemon
+        from ros2skill.process import daemon as ros_daemon
+        cls.ros2_daemon = ros_daemon
         cls.CP = sp.CompletedProcess  # convenience alias
 
     def _run_cmd(self, func, proc):
