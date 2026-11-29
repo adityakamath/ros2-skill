@@ -22,7 +22,7 @@ import time
 from datetime import datetime
 
 from ros2skill.profile import profile as ros2_profile
-from ros2skill.profile import range_sources as ros2_range_sources
+from ros2skill.profile import range_sources
 from ros2skill.motion.core import odom_topic_of
 from ros2skill.core.utils import output
 from ros2skill.paths import CLI_PATH
@@ -158,7 +158,7 @@ def _fast_sensing(profile):
     call completes it with a scan, whose section replaces this one and carries no such mark."""
     summary = profile.get("summary") or {}
     frames = summary.get("tf_frames") or {}
-    sensing = ros2_range_sources.build([], lambda _p: None, [], summary.get("lidar_config"), summary.get("kinematics"),
+    sensing = range_sources.build([], lambda _p: None, [], summary.get("lidar_config"), summary.get("kinematics"),
                                        frames.get("base_frame"), frames.get("urdf_links"))
     sensing["incomplete"] = True
     return sensing
@@ -167,7 +167,7 @@ def _fast_sensing(profile):
 def _needs_workspace_scan(profile):
     """True when the obstacle-sensing section is missing, from an older version, or only the quick version."""
     sensing = (profile.get("summary") or {}).get("obstacle_sensing") or {}
-    return sensing.get("version", 0) < ros2_range_sources.VERSION or bool(sensing.get("incomplete"))
+    return sensing.get("version", 0) < range_sources.VERSION or bool(sensing.get("incomplete"))
 
 
 def ensure_current(check_sources=True, wait=True, quick=False):
@@ -211,7 +211,7 @@ def ensure_current(check_sources=True, wait=True, quick=False):
         problem = _run_scan(ros2_profile.cmd_profile_rescan, name=name, packages=",".join(profile.get("pkg_filter") or []))
         fresh = ros2_profile.load_profile_record()
         return fresh or profile, None if problem else "rescanned: sources changed", problem
-    if outdated and (not quick or _sensing_version(profile) < ros2_range_sources.VERSION):
+    if outdated and (not quick or _sensing_version(profile) < range_sources.VERSION):
         try:
             if have_workspace and not quick and not background:   # add only the missing section; the rest stays
                 sensing = ros2_profile._run_static_scan(workspace, profile.get("ros_distro") or "unknown",
@@ -239,7 +239,7 @@ def save_live_sources(graph):
 
     def merge(current):
         sensing = (current.get("summary") or {}).get("obstacle_sensing")
-        if sensing is None or not ros2_range_sources.merge_live(sensing, graph):
+        if sensing is None or not range_sources.merge_live(sensing, graph):
             return False
         changed.append(True)
 
@@ -304,7 +304,7 @@ def compact_context(profile):
     sensing = s.get("obstacle_sensing") or {}
     overrides = profile.get("obstacle_overrides") or {}
     ignored = set(overrides.get("ignore_sources") or [])
-    ranges = ros2_range_sources.drop_derived(sensing.get("sources"))
+    ranges = range_sources.drop_derived(sensing.get("sources"))
     ranges += [x for x in overrides.get("add_sources") or [] if x["topic"] not in {r["topic"] for r in ranges}]
     monitor = sensing.get("collision_monitor")
     nav2 = s.get("nav2_config") or {}
@@ -416,7 +416,7 @@ def cmd_profile_set_obstacle(args):
         return
     added_sources = []
     for spec in getattr(args, "add_source", None) or []:
-        source = ros2_range_sources.source_from_spec(spec)
+        source = range_sources.source_from_spec(spec)
         if source is None:
             output({"error": f"--add-source takes scan:TOPIC, pointcloud:TOPIC or depth:TOPIC, not '{spec}'"})
             return
@@ -439,7 +439,7 @@ def cmd_profile_set_obstacle(args):
             overrides["add_sources"] = list(added.values())
         if args.ignore_source:
             ignored = set(overrides.get("ignore_sources") or [])
-            ignored.update(ros2_range_sources.normalise(t) for t in args.ignore_source)
+            ignored.update(range_sources.normalise(t) for t in args.ignore_source)
             overrides["ignore_sources"] = sorted(ignored)
         current["obstacle_overrides"] = overrides
 
@@ -458,7 +458,7 @@ def guard_inputs():
 
     profile = ros2_profile.load_profile_record(readonly=True)
     if not os.environ.get("ROS2_SKILL_NO_AUTOPROFILE"):   # set by the unit tests
-        if not profile or _sensing_version(profile) < ros2_range_sources.VERSION:
+        if not profile or _sensing_version(profile) < range_sources.VERSION:
             profile, _changed, _problem = ensure_current(check_sources=False, wait=False, quick=True)
         if profile and not _sensing_confirmed(profile):
             served = try_fastd("published_topics", {}, timeout=2.0)

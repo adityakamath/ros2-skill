@@ -125,8 +125,8 @@ def resolve(summary, msg_data, topic, msg_type="", overrides=None, clearance=Non
     sensing = dict((summary or {}).get("obstacle_sensing") or {})
     overrides = overrides or {}
     ignored = set(overrides.get("ignore_sources") or [])
-    from ros2skill.profile import range_sources as ros2_range_sources
-    listed = ros2_range_sources.drop_derived(sensing.get("sources"))
+    from ros2skill.profile import range_sources
+    listed = range_sources.drop_derived(sensing.get("sources"))
     known = {s.get("topic") for s in listed}
     listed += [s for s in overrides.get("add_sources") or [] if s.get("topic") not in known]
     sources = [s for s in listed if s.get("topic") not in ignored]

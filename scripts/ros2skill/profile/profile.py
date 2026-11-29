@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from ros2skill.core.utils import output
-from ros2skill.profile import range_sources as ros2_range_sources
+from ros2skill.profile import range_sources
 from ros2skill.profile.capabilities import infer_capabilities, generate_capability_summary
 from ros2skill.paths import PROFILES_DIR
 
@@ -3362,7 +3362,7 @@ def _run_static_scan(ws_path, distro, allow_live=False,
 
     # --- 6. Obstacle sensing (what a motion command watches) ---
     scan_steps.append("obstacle_sensing")
-    obstacle_sensing = ros2_range_sources.build(
+    obstacle_sensing = range_sources.build(
         _outside_modules(all_yaml_files), _load_yaml, _outside_modules(primary_src_files + all_launch_files),
         _outside_lidar_modules(lidar_config), ros2_ctrl["kinematics"], tf_frames.get("base_frame"),
         tf_frames.get("urdf_links"))

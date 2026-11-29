@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ros2skill.motion import core as ros2_motion_core  # noqa: E402
 from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
-from ros2skill.profile import range_sources as ros2_range_sources  # noqa: E402
+from ros2skill.profile import range_sources  # noqa: E402
 import test_obstacle as fakes  # noqa: E402
 
 np = fakes.np
@@ -233,19 +233,19 @@ class TestProjectionNeedsMotion(unittest.TestCase):
 class TestSensorFilter(unittest.TestCase):
     def test_visualization_topics_are_not_sensors(self):
         for topic in ("/slam_toolbox/scan_visualization", "/scan_viz", "/slam_toolbox/graph_visualization"):
-            self.assertFalse(ros2_range_sources.looks_like_sensor(topic), topic)
+            self.assertFalse(range_sources.looks_like_sensor(topic), topic)
         for topic in ("/scan", "/tof/pointcloud", "/gemini2/depth/image_raw"):
-            self.assertTrue(ros2_range_sources.looks_like_sensor(topic), topic)
+            self.assertTrue(range_sources.looks_like_sensor(topic), topic)
 
     def test_the_running_graph_does_not_add_one(self):
         graph = {"/scan": "sensor_msgs/msg/LaserScan", "/slam_toolbox/scan_visualization": "sensor_msgs/msg/LaserScan"}
-        self.assertEqual([s["topic"] for s in ros2_range_sources.live_sources(graph)], ["/scan"])
+        self.assertEqual([s["topic"] for s in range_sources.live_sources(graph)], ["/scan"])
 
     def test_an_old_profile_that_already_lists_one_is_cleaned_when_read(self):
         sources = [{"type": "scan", "topic": "/scan", "from": "workspace"},
                    {"type": "scan", "topic": "/slam_toolbox/scan_visualization", "from": "live", "seen_live": True},
                    {"type": "scan", "topic": "/user_scan_map", "from": "user"}]
-        self.assertEqual([s["topic"] for s in ros2_range_sources.drop_derived(sources)], ["/scan", "/user_scan_map"])
+        self.assertEqual([s["topic"] for s in range_sources.drop_derived(sources)], ["/scan", "/user_scan_map"])
         summary = fakes.summary()
         summary["obstacle_sensing"]["sources"] = sources
         guard = ros2_obstacle.resolve(summary, fakes.twist(0.2), "/cmd_vel_teleop")

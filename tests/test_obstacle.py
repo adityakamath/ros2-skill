@@ -27,7 +27,7 @@ from ros2skill.motion import core as ros2_motion_core  # noqa: E402
 from ros2skill.fastd import host as ros2_motionhost  # noqa: E402
 from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
 from ros2skill.motion import plan as ros2_plan  # noqa: E402
-from ros2skill.profile import range_sources as ros2_range_sources  # noqa: E402
+from ros2skill.profile import range_sources  # noqa: E402
 
 RADIUS = 0.17
 SCAN_SOURCE = {"type": "scan", "topic": "/scan"}
@@ -372,11 +372,11 @@ class TestResolve(unittest.TestCase):
     def test_a_source_added_by_hand_is_used(self):
         s = summary()
         s["obstacle_sensing"]["sources"] = []
-        added = ros2_range_sources.source_from_spec("depth:/oak/stereo/image_raw")
+        added = range_sources.source_from_spec("depth:/oak/stereo/image_raw")
         self.assertEqual(added["info_topic"], "/oak/stereo/camera_info")
         result = self.resolve(s, overrides={"add_sources": [added]})
         self.assertEqual(result["sensing"]["sources"], [added])
-        self.assertIsNone(ros2_range_sources.source_from_spec("/scan"))
+        self.assertIsNone(range_sources.source_from_spec("/scan"))
 
     def test_nonsense_numbers_are_refused(self):
         for kwargs in ({"clearance": float("nan")}, {"clearance": -1.0}, {"radius": float("nan")}, {"radius": 0.0}):
@@ -938,7 +938,7 @@ class TestRangeSources(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "tof.launch.py"
             path.write_text(source_text)
-            return ros2_range_sources.build(list(self.YAML), self.YAML.get, [str(path)],
+            return range_sources.build(list(self.YAML), self.YAML.get, [str(path)],
                                             [{"laser_scan_topic_name": "scan"}], {"robot_radius": 0.17}, "base_footprint",
                                             ["base_footprint", "base_link"])
 
@@ -959,21 +959,21 @@ class TestRangeSources(unittest.TestCase):
         graph = {"/scan": "sensor_msgs/msg/LaserScan", "/scan_raw": "sensor_msgs/msg/LaserScan",
                  "/camera/depth/points": "sensor_msgs/msg/PointCloud2", "/global_costmap/voxel_points":
                  "sensor_msgs/msg/PointCloud2", "/camera/color/image_raw": "sensor_msgs/msg/Image"}
-        self.assertTrue(ros2_range_sources.merge_live(sensing, graph))
+        self.assertTrue(range_sources.merge_live(sensing, graph))
         self.assertEqual([s["topic"] for s in sensing["sources"]], ["/scan", "/camera/depth/points"])
         self.assertTrue(sensing["live_verified"])
-        self.assertFalse(ros2_range_sources.merge_live(sensing, graph))
+        self.assertFalse(range_sources.merge_live(sensing, graph))
 
     def test_depth_topics_by_name_and_processed_clouds(self):
         graph = {"/oak/stereo/image_raw": "sensor_msgs/msg/Image", "/oak/stereo/left/image_raw": "sensor_msgs/msg/Image",
                  "/cloud_registered": "sensor_msgs/msg/PointCloud2", "/scan_matched_points2": "sensor_msgs/msg/PointCloud2",
                  "/cam/depth_registered/points": "sensor_msgs/msg/PointCloud2"}
-        self.assertEqual(sorted(s["topic"] for s in ros2_range_sources.live_sources(graph)),
+        self.assertEqual(sorted(s["topic"] for s in range_sources.live_sources(graph)),
                          ["/cam/depth_registered/points", "/oak/stereo/image_raw"])
 
     def test_an_empty_graph_confirms_nothing(self):
         sensing = self.build("")
-        self.assertFalse(ros2_range_sources.merge_live(sensing, {"/rosout": "rcl_interfaces/msg/Log"}))
+        self.assertFalse(range_sources.merge_live(sensing, {"/rosout": "rcl_interfaces/msg/Log"}))
         self.assertFalse(sensing["live_verified"])
 
 
