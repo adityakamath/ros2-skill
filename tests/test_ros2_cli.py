@@ -738,11 +738,11 @@ class TestFastDaemonIntrospection(unittest.TestCase):
         import ros2_cli
         from ros2skill.ros import topic as topic_cmds
         from ros2skill.ros import service as ros2_service
-        from ros2skill.ros import action as ros2_action
+        from ros2skill.ros import action as action_cmds
         cls.ros2_cli = ros2_cli
         cls.ros2_topic = topic_cmds
         cls.ros2_service = ros2_service
-        cls.ros2_action = ros2_action
+        cls.ros2_action = action_cmds
 
     def test_topic_and_service_fast_paths(self):
         from types import SimpleNamespace
@@ -5184,7 +5184,7 @@ class TestRecentFeatureOutput(unittest.TestCase):
     def test_recent_feature_output(self):
         """Subscribe→capped/dropped; actions list→has_active_goals; params_exists valid/bad; actions_status None→error."""
         import argparse
-        from ros2skill.ros import action as ros2_action, param as ros2_param, topic as topic_cmds
+        from ros2skill.ros import action as action_cmds, param as ros2_param, topic as topic_cmds
         r_sub = self._capture(topic_cmds.cmd_topics_subscribe,
                               self._ns(topic="/t", msg_type=None, duration=0.05,
                                        max_messages=3, timeout=5.0, throttle_rate_ms=None))
@@ -5192,7 +5192,7 @@ class TestRecentFeatureOutput(unittest.TestCase):
         if "error" not in r_sub:
             self.assertIn("capped", r_sub)
             self.assertIn("messages_dropped", r_sub)
-        r_list = self._capture(ros2_action.cmd_actions_list, self._ns(timeout=0.1))
+        r_list = self._capture(action_cmds.cmd_actions_list, self._ns(timeout=0.1))
         self.assertIsInstance(r_list, dict)
         if "error" not in r_list:
             self.assertIn("has_active_goals", r_list)
@@ -5202,9 +5202,9 @@ class TestRecentFeatureOutput(unittest.TestCase):
         self.assertTrue("exists" in r or "error" in r)
         self.assertIn("error", self._capture(ros2_param.cmd_params_exists,
                                              self._ns(name="/nocolon", timeout=0.1)))
-        self.assertIn("error", self._capture(ros2_action.cmd_actions_status,
+        self.assertIn("error", self._capture(action_cmds.cmd_actions_status,
                                              argparse.Namespace(action=None, timeout=0.1)))
-        r2 = self._capture(ros2_action.cmd_actions_status,
+        r2 = self._capture(action_cmds.cmd_actions_status,
                            argparse.Namespace(action="/a", timeout=0.1))
         self.assertIsInstance(r2, dict)
         self.assertTrue("action" in r2 or "error" in r2)

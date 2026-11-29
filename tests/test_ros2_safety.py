@@ -169,9 +169,9 @@ class TestSafetyCore(unittest.TestCase):
 class TestSafetyHooks(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from ros2skill.ros import action as ros2_action
+        from ros2skill.ros import action as action_cmds
         from ros2skill.ros import topic as topic_cmds
-        cls.ros2_action = ros2_action
+        cls.ros2_action = action_cmds
         cls.ros2_topic = topic_cmds
 
     def test_publish_blocked_by_safety_before_ros_context(self):
