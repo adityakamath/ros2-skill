@@ -16,7 +16,7 @@ import socket
 import threading
 import time
 
-from ros2skill.motion import obstacle as ros2_obstacle
+from ros2skill.motion import obstacle
 from ros2skill.motion.core import (ConditionTracker, _clamp_velocity, _twist_speed, compute_decel_params, probe_throttle,
                               scale_twist_velocity, slow_move)
 
@@ -167,7 +167,7 @@ def _guard_host(sensing, tf_buffer, keeper=False):
                 return None
             for old in list(_GUARDS):
                 _GUARDS.pop(old).close()
-            host = _GUARDS[key] = ros2_obstacle.GuardHost(sensing, tf_buffer)
+            host = _GUARDS[key] = obstacle.GuardHost(sensing, tf_buffer)
         return host
 
 
@@ -176,7 +176,7 @@ def keep_guard_warm(tf_buffer):
     from ros2skill.profile.profile import load_profile_record
     profile = load_profile_record(readonly=True)
     summary = (profile or {}).get("summary") or {}
-    cfg = ros2_obstacle.resolve(summary, {"linear": {"x": 0.1}}, summary.get("cmd_vel_topic") or "/cmd_vel", "",
+    cfg = obstacle.resolve(summary, {"linear": {"x": 0.1}}, summary.get("cmd_vel_topic") or "/cmd_vel", "",
                                 (profile or {}).get("obstacle_overrides"))
     if not cfg.get("active"):
         return False
@@ -234,11 +234,11 @@ def run_move(node, params, conn=None, tf_buffer=None):
         timeout, interval = min(float(params.get("timeout") or 60.0), 600.0), 1.0 / float(params.get("rate") or 10.0)
         base_msg_data, start, published, cancelled, throttle = msg_data, time.time(), 0, False, None
         if guard is not None:
-            interval = min(interval, ros2_obstacle.MAX_PUBLISH_INTERVAL_S)
+            interval = min(interval, obstacle.MAX_PUBLISH_INTERVAL_S)
         try:
             if guard is not None:   # nothing is published until a sensor has looked along the path
-                wait = ros2_obstacle.READY_TIMEOUT_S if guard.has_data() else ros2_obstacle.COLD_TIMEOUT_S
-                guard.arm(ros2_obstacle.twist_of(msg_data), guard_cfg["move"], stop_event, timeout=wait)
+                wait = obstacle.READY_TIMEOUT_S if guard.has_data() else obstacle.COLD_TIMEOUT_S
+                guard.arm(obstacle.twist_of(msg_data), guard_cfg["move"], stop_event, timeout=wait)
                 start = time.time()
             hub.tracker = tracker
             while not stop_event.is_set():
@@ -318,9 +318,9 @@ def run_move(node, params, conn=None, tf_buffer=None):
                 result = {**base, "success": False, "condition_met": False, "decel_zone": decel_meta,
                           "error": f"Timeout after {params.get('timeout')}s: condition not met",
                           **({"limited_downstream": throttle} if throttle else {}), **extra}
-            result = ros2_obstacle.annotate(result, guard_cfg, guard, met)
+            result = obstacle.annotate(result, guard_cfg, guard, met)
         if guard is not None:
-            ros2_obstacle.confirm_sources(guard_cfg, hub.node)
+            obstacle.confirm_sources(guard_cfg, hub.node)
         return result
     finally:
         if guard is not None:

@@ -321,16 +321,16 @@ def _number(args, name):
 def prepare_guard(args, msg_data, topic, msg_type=""):
     """Obstacle-stop setup for one velocity command, from the profile. Returns ``(error_dict, None)`` or ``(None, guard)``.
 
-    *guard* is None when there is nothing to guard (no linear velocity), else ``ros2_obstacle.resolve``'s answer.
+    *guard* is None when there is nothing to guard (no linear velocity), else ``obstacle.resolve``'s answer.
     A cached profile read: no ROS, no scan (unless the profile has no obstacle-sensing section yet).
     """
-    from ros2skill.motion import obstacle as ros2_obstacle
+    from ros2skill.motion import obstacle
     until = getattr(args, "until_obstacle", False) is True
     disabled = getattr(args, "no_obstacle_stop", False) is True
     clearance = _number(args, "obstacle_stop")
     demanded = until or clearance is not None
-    velocity = ros2_obstacle.twist_of(msg_data)
-    moving = velocity is not None and math.hypot(velocity[0], velocity[1]) >= ros2_obstacle.MIN_LINEAR_MPS
+    velocity = obstacle.twist_of(msg_data)
+    moving = velocity is not None and math.hypot(velocity[0], velocity[1]) >= obstacle.MIN_LINEAR_MPS
     if not moving and not demanded:
         return None, None
     try:
@@ -338,7 +338,7 @@ def prepare_guard(args, msg_data, topic, msg_type=""):
         if not disabled:
             from ros2skill.profile.context import guard_inputs
             summary, overrides = guard_inputs()
-        guard = ros2_obstacle.resolve(
+        guard = obstacle.resolve(
             summary, msg_data, topic, msg_type or "", overrides, clearance=clearance, radius=_number(args, "robot_radius"),
             until=until, disabled=disabled)
     except Exception as exc:  # never drive on as if there were nothing to look at

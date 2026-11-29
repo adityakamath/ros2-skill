@@ -31,7 +31,7 @@ from typing import Optional
 
 import rclpy
 
-from ros2skill.motion import obstacle as ros2_obstacle
+from ros2skill.motion import obstacle
 from ros2skill.motion.core import prepare_guard
 from ros2skill.core.utils import (
     ROS2CLI, call_ros_service, get_action_type, get_msg_type, get_srv_type, msg_to_dict, dict_to_msg,
@@ -1453,7 +1453,7 @@ def cmd_nav2_move_timed(args):
             err, guard_cfg = prepare_guard(args, command, vel_topic, vel_type)
             if err:
                 return output(err)
-            guard, halt, published = ros2_obstacle.CommandGuard(guard_cfg), threading.Event(), 0
+            guard, halt, published = obstacle.CommandGuard(guard_cfg), threading.Event(), 0
             result = {"topic": vel_topic, "msg_type": vel_type, "topic_subscribers": chosen["subscribers"],
                       "direction": direction, "speed": speed, "duration_s": duration}
             try:

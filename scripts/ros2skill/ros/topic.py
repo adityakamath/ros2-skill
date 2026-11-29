@@ -21,7 +21,7 @@ from ros2skill.core.utils import (
     resolve_output_path, ros2_context, resolve_topic_type, try_fastd, uninterruptible,
 )
 from ros2skill.core.safety import heartbeat_touch, validate_publish
-from ros2skill.motion import obstacle as ros2_obstacle
+from ros2skill.motion import obstacle
 # ---------------------------------------------------------------------------
 # Velocity message types used to identify velocity command topics.
 VELOCITY_TYPES = {
@@ -688,7 +688,7 @@ def cmd_topics_publish(args):
         pass
 
     dry_run = getattr(args, 'dry_run', False)
-    guard = ros2_obstacle.CommandGuard(guard_cfg)
+    guard = obstacle.CommandGuard(guard_cfg)
 
     try:
         with ros2_context(), guard:   # the guard closes while ROS is still up
@@ -768,7 +768,7 @@ def cmd_topics_publish(args):
                 if guard.active:   # one velocity message is watched briefly and then withdrawn, never left latched
                     try:
                         publisher.pub.publish(msg)
-                        end_time = time.time() + ros2_obstacle.ONE_SHOT_S
+                        end_time = time.time() + obstacle.ONE_SHOT_S
                         while time.time() < end_time and not halt.is_set() and not guard.poll():
                             halt.wait(0.05)
                     finally:
@@ -778,7 +778,7 @@ def cmd_topics_publish(args):
                     time.sleep(0.1)
                 result = {"success": True, "topic": topic, "msg_type": msg_type}
                 if guard.active:
-                    result["note"] = (f"single velocity message: zeroed after {ros2_obstacle.ONE_SHOT_S} s; "
+                    result["note"] = (f"single velocity message: zeroed after {obstacle.ONE_SHOT_S} s; "
                                       "use --duration to drive longer")
                 if clamp_notices:
                     result["velocity_clamped"] = clamp_notices
@@ -816,7 +816,7 @@ def cmd_topics_publish_sequence(args):
     except Exception:
         pass
 
-    guard = ros2_obstacle.CommandGuard(None)
+    guard = obstacle.CommandGuard(None)
 
     try:
         with ros2_context(), guard:   # the guard closes while ROS is still up
@@ -918,7 +918,7 @@ def cmd_topics_publish_sequence(args):
                         break
                     step_interval = interval
                     if step_guards[idx] and step_guards[idx].get("active"):
-                        step_interval = min(interval, ros2_obstacle.MAX_PUBLISH_INTERVAL_S)
+                        step_interval = min(interval, obstacle.MAX_PUBLISH_INTERVAL_S)
                     if _has_velocity_fields(msg_data):
                         last_velocity = msg_data
                     if dur > 0:
@@ -962,7 +962,7 @@ def cmd_topics_publish_sequence(args):
             if guard.host is not None:
                 guard.annotate(result, met=stopped_at is None)
             elif inactive:
-                ros2_obstacle.annotate(result, inactive)
+                obstacle.annotate(result, inactive)
             output(result)
     except Exception as e:
         output({"error": str(e)})
@@ -995,13 +995,13 @@ def cmd_topics_publish_stream(args):
         heartbeat_touch()
     except Exception:
         pass
-    guard = ros2_obstacle.CommandGuard(guard_cfg)
+    guard = obstacle.CommandGuard(guard_cfg)
     try:
         with ros2_context(), guard:
             temp_node = ROS2CLI("temp")
             msg_type = resolve_topic_type(temp_node, args.topic, args.msg_type)
             temp_node.destroy_node()
-            if not msg_type or not ros2_obstacle.is_twist_type(msg_type):
+            if not msg_type or not obstacle.is_twist_type(msg_type):
                 return output({"error": f"publish-stream needs a Twist or TwistStamped topic, got {msg_type}"})
             msg_class = get_msg_type(msg_type)
             publisher = TopicPublisher(args.topic, msg_type)
@@ -1096,7 +1096,7 @@ def cmd_topics_publish_until(args):
     if served is not None:
         return output(served)
 
-    guard = ros2_obstacle.CommandGuard(plan.get("guard"))
+    guard = obstacle.CommandGuard(plan.get("guard"))
     try:
         from ros2skill.core.utils import trace
         trace('publish-until: validated')

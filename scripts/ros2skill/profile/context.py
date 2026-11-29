@@ -21,7 +21,7 @@ import sys
 import time
 from datetime import datetime
 
-from ros2skill.profile import profile as ros2_profile
+from ros2skill.profile import profile as robot_profile
 from ros2skill.profile import range_sources
 from ros2skill.motion.core import odom_topic_of
 from ros2skill.core.utils import output
@@ -85,7 +85,7 @@ _SCAN_STALE_S = 900.0   # a scan marker older than this is a crashed scan
 
 
 def _scan_marker():
-    return ros2_profile._PROFILES_DIR / _SCAN_MARKER
+    return robot_profile._PROFILES_DIR / _SCAN_MARKER
 
 
 def background_scan_running():
@@ -110,13 +110,13 @@ def start_background_scan(command, argv):
     two callers (two sessions loading the skill together) never both start a scan."""
     cli = str(CLI_PATH)
     try:
-        ros2_profile._PROFILES_DIR.mkdir(parents=True, exist_ok=True)
-        with open(ros2_profile._PROFILES_DIR / ".scan.lock", "a") as lock:
+        robot_profile._PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+        with open(robot_profile._PROFILES_DIR / ".scan.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             running = background_scan_running()
             if running:
                 return running
-            with open(ros2_profile._PROFILES_DIR / "scan.log", "ab") as log:
+            with open(robot_profile._PROFILES_DIR / "scan.log", "ab") as log:
                 child = subprocess.Popen([sys.executable, cli, "profile", command, *argv], stdin=subprocess.DEVNULL,
                                          stdout=log, stderr=log, start_new_session=True,
                                          env=dict(os.environ, ROS2_SKILL_NO_AUTOSTART="1"))
@@ -178,22 +178,22 @@ def ensure_current(check_sources=True, wait=True, quick=False):
     scans: an old profile lacking obstacle sensing gets it from what the profile and the running graph know.
     """
     background = _background_allowed(wait)
-    profile = ros2_profile.load_profile_record()
+    profile = robot_profile.load_profile_record()
     wanted = os.environ.get("ROS2_SKILL_PROFILE") or os.environ.get("ROS2_SKILL_PROFILE_NAME")
     if not profile:
-        if background and ros2_profile._discover_workspace(None)[1] != "not_found":
+        if background and robot_profile._discover_workspace(None)[1] != "not_found":
             info = start_background_scan("scan", ["--name", wanted] if wanted else [])
             if info:
                 return None, None, (f"the profile is being built in the background (started "
                                     f"{int(time.time() - info['started'])} s ago, a few minutes): discover live meanwhile, "
                                     "then run `profile context` again")
-        problem = _run_scan(ros2_profile.cmd_profile_scan, name=wanted, packages=None)
-        profile = ros2_profile.load_profile_record()
-        if not profile and ros2_profile._discover_workspace(None)[1] == "not_found":
+        problem = _run_scan(robot_profile.cmd_profile_scan, name=wanted, packages=None)
+        profile = robot_profile.load_profile_record()
+        if not profile and robot_profile._discover_workspace(None)[1] == "not_found":
             if not _ros_available():
                 return None, None, "no ROS 2 workspace found, and ROS 2 is not sourced so the running graph cannot be read"
-            problem = _run_scan(ros2_profile.cmd_profile_scan, name=wanted, allow_live=True)
-            profile = ros2_profile.load_profile_record()
+            problem = _run_scan(robot_profile.cmd_profile_scan, name=wanted, allow_live=True)
+            profile = robot_profile.load_profile_record()
         return profile, "created" if profile else None, None if profile else (problem or "no profile could be built")
 
     name = profile.get("robot_name") or "robot"
@@ -208,13 +208,13 @@ def ensure_current(check_sources=True, wait=True, quick=False):
                              ("sources changed" if changed_sources else "obstacle sensing is new") +
                              "); this is the previous scan"), None
     if changed_sources:
-        problem = _run_scan(ros2_profile.cmd_profile_rescan, name=name, packages=",".join(profile.get("pkg_filter") or []))
-        fresh = ros2_profile.load_profile_record()
+        problem = _run_scan(robot_profile.cmd_profile_rescan, name=name, packages=",".join(profile.get("pkg_filter") or []))
+        fresh = robot_profile.load_profile_record()
         return fresh or profile, None if problem else "rescanned: sources changed", problem
     if outdated and (not quick or _sensing_version(profile) < range_sources.VERSION):
         try:
             if have_workspace and not quick and not background:   # add only the missing section; the rest stays
-                sensing = ros2_profile._run_static_scan(workspace, profile.get("ros_distro") or "unknown",
+                sensing = robot_profile._run_static_scan(workspace, profile.get("ros_distro") or "unknown",
                                                         pkg_filter=",".join(profile.get("pkg_filter") or []) or None
                                                         )["obstacle_sensing"]
             else:
@@ -223,7 +223,7 @@ def ensure_current(check_sources=True, wait=True, quick=False):
             def add(current):
                 current.setdefault("summary", {})["obstacle_sensing"] = sensing
 
-            profile = ros2_profile.update_profile(name, add) or profile
+            profile = robot_profile.update_profile(name, add) or profile
         except Exception as exc:
             return profile, None, f"could not add obstacle sensing: {type(exc).__name__}: {exc}"
         return profile, "added obstacle sensing", None
@@ -232,7 +232,7 @@ def ensure_current(check_sources=True, wait=True, quick=False):
 
 def save_live_sources(graph):
     """Merge the range topics the running graph publishes into the profile. Returns True when it changed."""
-    profile = ros2_profile.load_profile_record(readonly=True)
+    profile = robot_profile.load_profile_record(readonly=True)
     if not profile or not graph:
         return False
     changed = []
@@ -243,7 +243,7 @@ def save_live_sources(graph):
             return False
         changed.append(True)
 
-    ros2_profile.update_profile(profile.get("robot_name") or "robot", merge)
+    robot_profile.update_profile(profile.get("robot_name") or "robot", merge)
     return bool(changed)
 
 
@@ -388,7 +388,7 @@ def cmd_profile_context(args):
         # an unconfirmed profile is worth a short look at the graph; a confirmed one only takes what the daemon knows
         graph = None if not profile else _daemon_graph() if _sensing_confirmed(profile) else _live_graph()
         if graph and save_live_sources(graph):
-            profile = ros2_profile.load_profile_record() or profile
+            profile = robot_profile.load_profile_record() or profile
         if not profile:
             output({"robot": None, "profile_problem": problem,
                     "use": "No profile: discover live (Path B), or run `profile scan --workspace <path>`."})
@@ -410,7 +410,7 @@ def _sensing_confirmed(profile):
 
 def cmd_profile_set_obstacle(args):
     """Store what the scan cannot know about obstacle sensing; kept across rescans."""
-    profile = ros2_profile.load_profile_record(profile_name=args.name) if args.name else ros2_profile.load_profile_record()
+    profile = robot_profile.load_profile_record(profile_name=args.name) if args.name else robot_profile.load_profile_record()
     if not profile:
         output({"error": "No profile found to update.", "hint": "Run: profile context"})
         return
@@ -443,7 +443,7 @@ def cmd_profile_set_obstacle(args):
             overrides["ignore_sources"] = sorted(ignored)
         current["obstacle_overrides"] = overrides
 
-    saved = ros2_profile.update_profile(profile.get("robot_name") or "robot", apply) or profile
+    saved = robot_profile.update_profile(profile.get("robot_name") or "robot", apply) or profile
     output({"success": True, "robot_name": saved.get("robot_name"), "obstacle_overrides": saved.get("obstacle_overrides"),
             "obstacle_stop": compact_context(saved).get("obstacle_stop")})
 
@@ -456,14 +456,14 @@ def guard_inputs():
     """
     from ros2skill.core.utils import try_fastd
 
-    profile = ros2_profile.load_profile_record(readonly=True)
+    profile = robot_profile.load_profile_record(readonly=True)
     if not os.environ.get("ROS2_SKILL_NO_AUTOPROFILE"):   # set by the unit tests
         if not profile or _sensing_version(profile) < range_sources.VERSION:
             profile, _changed, _problem = ensure_current(check_sources=False, wait=False, quick=True)
         if profile and not _sensing_confirmed(profile):
             served = try_fastd("published_topics", {}, timeout=2.0)
             if served and save_live_sources(served.get("topics")):
-                profile = ros2_profile.load_profile_record(readonly=True)
+                profile = robot_profile.load_profile_record(readonly=True)
     if not profile:
         return {}, {}
     return profile.get("summary") or {}, profile.get("obstacle_overrides") or {}
