@@ -121,6 +121,64 @@ def _nav2_status(args):
     return _ok(try_fastd("nav2_status", {"timeout": args.timeout}, timeout=args.timeout + 4.0))
 
 
+def _system_battery(args):
+    from ros2skill.core.battery import BATTERY_TYPES, summarize_batteries
+    threshold, warn = getattr(args, "threshold", 20), getattr(args, "warn", 30)
+    timeout = getattr(args, "timeout", 5)
+    listing = _ok(try_fastd("list_topics", {}))
+    if listing is None:
+        return None
+    types = dict(zip(listing["topics"], listing["types"]))
+    topics = [args.topic] if getattr(args, "topic", None) else sorted(t for t, kind in types.items() if kind in BATTERY_TYPES)
+    if not topics or any(t not in types for t in topics):
+        return None   # nothing found or an unknown topic: the handler explains it
+    readings = []
+    for topic in topics:
+        resp = try_fastd("subscribe_once", {"topic": topic, "timeout": timeout, "msg_type": None}, timeout=timeout + 2.0)
+        if resp is None:
+            return None
+        readings.append((topic, None if "error" in resp else resp["msg"]))
+    return summarize_batteries(readings, threshold, warn, timeout)
+
+
+def _tf_echo(args):
+    import time
+
+    from ros2skill.core.geometry import euler_from_quaternion
+    count = 1 if getattr(args, "once", False) else getattr(args, "count", 5)
+    timeout = getattr(args, "timeout", 5.0)
+    results = []
+    for i in range(count):
+        resp = _ok(try_fastd("tf_lookup", {"source": args.source, "target": args.target,
+                                           "timeout": min(timeout, 2.0) if i == 0 else 0.5}, timeout=timeout + 2.0))
+        if resp is None:
+            return None   # an unknown frame or an old daemon: the handler reports it with the frame list
+        t, r = resp["translation"], resp["rotation"]
+        roll, pitch, yaw = euler_from_quaternion(r["x"], r["y"], r["z"], r["w"])
+        results.append({"translation": {k: round(t[k], 4) for k in "xyz"}, "rotation": {k: round(r[k], 4) for k in "xyzw"},
+                        "euler": {"roll": round(roll, 4), "pitch": round(pitch, 4), "yaw": round(yaw, 4)}})
+        if i + 1 < count:
+            time.sleep(0.2)
+    return {"source_frame": args.source, "target_frame": args.target, "count": len(results), "transforms": results}
+
+
+def _topics_hz(args):
+    topic, window, timeout = args.topic, args.window, args.timeout
+    if getattr(args, "duration", None):   # sample for a fixed time instead of a fixed message count
+        window, timeout = 10 ** 6, float(args.duration)
+    resp = try_fastd("topic_hz", {"topic": topic, "window": window, "timeout": timeout}, timeout=timeout + 5.0)
+    if resp is None or "timestamps" not in resp:
+        return resp if resp and resp.get("not_found") else None
+    stamps = resp["timestamps"]
+    if len(stamps) < 2:
+        return {"error": f"Fewer than 2 messages received within {timeout}s on '{topic}'"}
+    deltas = [stamps[i + 1] - stamps[i] for i in range(len(stamps) - 1)]
+    mean_delta = sum(deltas) / len(deltas)
+    variance = sum((d - mean_delta) ** 2 for d in deltas) / len(deltas)
+    return {"topic": topic, "rate": round(1.0 / mean_delta if mean_delta > 0 else 0.0, 4), "min_delta": round(min(deltas), 6),
+            "max_delta": round(max(deltas), 6), "std_dev": round(variance ** 0.5, 6), "samples": len(deltas)}
+
+
 def _lifecycle_nodes(args):
     resp = _ok(try_fastd("list_services", {}))
     if resp is None:
@@ -131,6 +189,9 @@ def _lifecycle_nodes(args):
 
 
 _TABLE = {
+    ("system", "battery"): _system_battery,
+    ("tf", "echo"): _tf_echo,
+    ("topics", "hz"): _topics_hz,
     ("tf", "list"): _tf_list,
     ("params", "list"): _params_list,
     ("nav2", "status"): _nav2_status,

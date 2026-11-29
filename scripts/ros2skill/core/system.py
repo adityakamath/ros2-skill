@@ -20,10 +20,10 @@ from ros2skill.core.utils import output, get_msg_type, ros2_context, ROS2CLI, ru
 # Re-use the battery helpers and TopicSubscriber from ros2_topic to avoid
 # duplicating logic.  No circular dependency: ros2_topic does not import
 # from ros2_system.
+from ros2skill.core.battery import summarize_batteries
 from ros2skill.ros.topic import (
     TopicSubscriber,
     _discover_battery_topics,
-    _parse_battery_state,
 )
 
 # ---------------------------------------------------------------------------
@@ -133,71 +133,13 @@ def cmd_system_battery(args):
                     break
 
             # ---- Process results -------------------------------------------
-            results = []
+            readings = []
             for t in battery_topics:
-                topic_name = t["topic"]
-                sub = subscribers[topic_name]
+                sub = subscribers[t["topic"]]
                 with sub.lock:
                     msgs = sub.messages[:]
-
-                if not msgs:
-                    results.append({
-                        "topic": topic_name,
-                        "error": "Timeout — no message received",
-                        "hint": (
-                            f"Increase --timeout (current: {timeout_sec}s) "
-                            "or check that the publisher is active."
-                        ),
-                    })
-                    continue
-
-                parsed = _parse_battery_state(msgs[0])
-                pct = parsed.get("percentage")   # 0–100 or None
-
-                critical = (pct is not None) and (pct < threshold_pct)
-                warning  = (not critical) and (pct is not None) and (pct < warn_pct)
-
-                entry = {
-                    "topic":        topic_name,
-                    "percentage":   pct,
-                    "voltage":      parsed.get("voltage"),
-                    "current":      parsed.get("current"),
-                    "status_name":  parsed.get("status_name"),
-                    "health_name":  parsed.get("health_name"),
-                    "present":      parsed.get("present"),
-                    "critical":     critical,
-                    "warning":      warning,
-                    "threshold_pct": threshold_pct,
-                    "warn_pct":     warn_pct,
-                }
-                # Include optional fields only when non-empty
-                location = parsed.get("location", "")
-                if location:
-                    entry["location"] = location
-
-                results.append(entry)
-
-        # ---- Overall health summary ----------------------------------------
-        any_critical = any(r.get("critical") for r in results)
-        any_warning  = any(r.get("warning")  for r in results)
-
-        health = "critical" if any_critical else ("warning" if any_warning else "ok")
-
-        response: dict = {
-            "health":  health,
-            "batteries": results,
-            "count":   len(results),
-        }
-        if any_critical:
-            response["action"] = (
-                f"STOP — one or more batteries are below the critical threshold "
-                f"({threshold_pct}%). Halt operation and charge immediately."
-            )
-        elif any_warning:
-            response["action"] = (
-                f"WARNING — one or more batteries are below the warning threshold "
-                f"({warn_pct}%). Complete the current task, then charge."
-            )
+                readings.append((t["topic"], msgs[0] if msgs else None))
+            response = summarize_batteries(readings, threshold_pct, warn_pct, timeout_sec)
 
         return output(response)
 

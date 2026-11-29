@@ -198,6 +198,25 @@ class TestFastPath(unittest.TestCase):
         out, _ = self.serve("nav2", "status", {"timeout": 5.0}, {"nav2_status": {"nav2_available": True, "active_goal": None}})
         self.assertTrue(out["nav2_available"])
 
+    def test_battery_tf_echo_and_hz_come_from_the_daemon_with_the_same_shape(self):
+        listing = {"list_topics": {"topics": ["/battery_state", "/scan"], "types": ["sensor_msgs/msg/BatteryState", "sensor_msgs/msg/LaserScan"], "count": 2},
+                   "subscribe_once": {"msg": {"percentage": 0.15, "voltage": 11.0, "power_supply_status": 2}}}
+        out, _ = self.serve("system", "battery", {"threshold": 20, "warn": 30, "timeout": 5, "topic": None}, listing)
+        self.assertEqual(out["health"], "critical")
+        self.assertEqual(out["batteries"][0]["status_name"], "DISCHARGING")
+        self.assertIn("STOP", out["action"])
+        self.assertIsNone(self.serve("system", "battery", {"timeout": 5, "topic": "/nope"}, listing)[0])          # unknown: the handler explains
+        frame = {"tf_lookup": {"translation": {"x": 1.0, "y": 2.0, "z": 0.0}, "rotation": {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}, "timestamp": "t"}}
+        out, _ = self.serve("tf", "echo", {"source": "a", "target": "b", "timeout": 5.0, "once": True}, frame)
+        self.assertEqual(out["count"], 1)
+        self.assertEqual(out["transforms"][0]["translation"], {"x": 1.0, "y": 2.0, "z": 0.0})
+        self.assertIsNone(self.serve("tf", "echo", {"source": "a", "target": "b", "timeout": 5.0, "once": True}, {"tf_lookup": {"error": "x"}})[0])
+        out, _ = self.serve("topics", "hz", {"topic": "/scan", "window": 10, "timeout": 5.0, "duration": None},
+                            {"topic_hz": {"timestamps": [0.0, 0.1, 0.2, 0.3]}})
+        self.assertEqual((out["rate"], out["samples"]), (10.0, 3))
+        out, _ = self.serve("topics", "hz", {"topic": "/scan", "window": 10, "timeout": 5.0, "duration": None}, {"topic_hz": {"timestamps": [0.0]}})
+        self.assertIn("Fewer than 2 messages", out["error"])
+
 
 class TestDaemonSubscriptionCache(unittest.TestCase):
     """The daemon's per-topic cache must not do work for topics nobody is reading."""

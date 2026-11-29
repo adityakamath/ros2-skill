@@ -39,19 +39,10 @@ DIAG_TYPES = {f"diagnostic_msgs{q}DiagnosticArray" for q in ("/msg/", "/")}
 _DIAG_LEVEL_NAMES = {0: "OK", 1: "WARN", 2: "ERROR", 3: "STALE"}
 
 # Battery message types (with and without /msg/ qualifier).
-BATTERY_TYPES = {f"sensor_msgs{q}BatteryState" for q in ("/msg/", "/")}
-
-# Numeric code → human-readable name (mirrors BatteryState constants).
-_BATTERY_POWER_SUPPLY_STATUS = {
-    0: "UNKNOWN", 1: "CHARGING", 2: "DISCHARGING", 3: "NOT_CHARGING", 4: "FULL",
-}
-_BATTERY_POWER_SUPPLY_HEALTH = {
-    0: "UNKNOWN", 1: "GOOD", 2: "OVERHEAT", 3: "DEAD", 4: "OVERVOLTAGE",
-    5: "UNSPEC_FAILURE", 6: "COLD", 7: "WATCHDOG_TIMER_EXPIRE", 8: "SAFETY_TIMER_EXPIRE",
-}
-_BATTERY_POWER_SUPPLY_TECHNOLOGY = {
-    0: "UNKNOWN", 1: "NIMH", 2: "LION", 3: "LIPO", 4: "LIFE", 5: "NICD", 6: "LIMN",
-}
+from ros2skill.core.battery import (  # noqa: E402,F401
+    BATTERY_TYPES, _BATTERY_POWER_SUPPLY_HEALTH, _BATTERY_POWER_SUPPLY_STATUS, _BATTERY_POWER_SUPPLY_TECHNOLOGY,
+    nan_to_none as _nan_to_none, parse_battery_state as _parse_battery_state,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -2188,50 +2179,6 @@ def _discover_battery_topics(node):
                 results.append({"topic": name, "type": t})
                 break
     return sorted(results, key=lambda x: x["topic"])
-
-
-def _nan_to_none(v):
-    """Return None for float NaN (which is invalid JSON); pass other values through."""
-    if isinstance(v, float) and v != v:
-        return None
-    return v
-
-
-def _parse_battery_state(msg_dict):
-    """Convert a msg_to_dict() BatteryState into a clean summary dict.
-
-    All float fields use NaN to signal 'unmeasured' per the sensor_msgs spec;
-    those are converted to null so the output is valid JSON.  percentage is
-    scaled from the 0.0–1.0 ROS convention to 0–100 for readability.
-    """
-    pct = msg_dict.get("percentage", float("nan"))
-    status_code = msg_dict.get("power_supply_status", 0)
-    health_code = msg_dict.get("power_supply_health", 0)
-    tech_code = msg_dict.get("power_supply_technology", 0)
-
-    raw_cell_v = msg_dict.get("cell_voltage", []) or []
-    raw_cell_t = msg_dict.get("cell_temperature", []) or []
-
-    return {
-        "percentage": (pct * 100) if pct == pct else None,
-        "voltage": _nan_to_none(msg_dict.get("voltage")),
-        "current": _nan_to_none(msg_dict.get("current")),
-        "charge": _nan_to_none(msg_dict.get("charge")),
-        "capacity": _nan_to_none(msg_dict.get("capacity")),
-        "design_capacity": _nan_to_none(msg_dict.get("design_capacity")),
-        "temperature": _nan_to_none(msg_dict.get("temperature")),
-        "present": msg_dict.get("present"),
-        "power_supply_status": status_code,
-        "status_name": _BATTERY_POWER_SUPPLY_STATUS.get(status_code, str(status_code)),
-        "power_supply_health": health_code,
-        "health_name": _BATTERY_POWER_SUPPLY_HEALTH.get(health_code, str(health_code)),
-        "power_supply_technology": tech_code,
-        "technology_name": _BATTERY_POWER_SUPPLY_TECHNOLOGY.get(tech_code, str(tech_code)),
-        "cell_voltage": [_nan_to_none(v) for v in raw_cell_v],
-        "cell_temperature": [_nan_to_none(v) for v in raw_cell_t],
-        "location": msg_dict.get("location", ""),
-        "serial_number": msg_dict.get("serial_number", ""),
-    }
 
 
 def cmd_topics_battery_list(args):

@@ -5655,7 +5655,7 @@ class TestSystem(unittest.TestCase):
                          return_value=[{"topic": "/battery_state", "type": "sensor_msgs/msg/BatteryState"}]),
             patch.object(self.mod, "get_msg_type", return_value=MagicMock()),
             patch.object(self.mod, "TopicSubscriber", return_value=fake_sub),
-            patch.object(self.mod, "_parse_battery_state", return_value=parsed_data),
+            patch("ros2skill.core.battery.parse_battery_state", return_value=parsed_data),
             patch("rclpy.executors.SingleThreadedExecutor", return_value=executor),
         ):
             r = self._capture(self.mod.cmd_system_battery, self._ns())
@@ -5688,7 +5688,7 @@ class TestSystem(unittest.TestCase):
                          return_value=[{"topic": "/battery_state", "type": "sensor_msgs/msg/BatteryState"}]),
             patch.object(self.mod, "get_msg_type", return_value=MagicMock()),
             patch.object(self.mod, "TopicSubscriber", return_value=fake_sub),
-            patch.object(self.mod, "_parse_battery_state", return_value=parsed_data),
+            patch("ros2skill.core.battery.parse_battery_state", return_value=parsed_data),
             patch("rclpy.executors.SingleThreadedExecutor", return_value=executor),
         ):
             r = self._capture(self.mod.cmd_system_battery, self._ns())
@@ -5721,7 +5721,7 @@ class TestSystem(unittest.TestCase):
                          return_value=[{"topic": "/battery_state", "type": "sensor_msgs/msg/BatteryState"}]),
             patch.object(self.mod, "get_msg_type", return_value=MagicMock()),
             patch.object(self.mod, "TopicSubscriber", return_value=fake_sub),
-            patch.object(self.mod, "_parse_battery_state", return_value=parsed_data),
+            patch("ros2skill.core.battery.parse_battery_state", return_value=parsed_data),
             patch("rclpy.executors.SingleThreadedExecutor", return_value=executor),
         ):
             r = self._capture(self.mod.cmd_system_battery, self._ns())
@@ -5754,7 +5754,7 @@ class TestSystem(unittest.TestCase):
                          return_value=[{"topic": "/battery_state", "type": "sensor_msgs/msg/BatteryState"}]),
             patch.object(self.mod, "get_msg_type", return_value=MagicMock()),
             patch.object(self.mod, "TopicSubscriber", return_value=fake_sub),
-            patch.object(self.mod, "_parse_battery_state", return_value=parsed_data),
+            patch("ros2skill.core.battery.parse_battery_state", return_value=parsed_data),
             patch("rclpy.executors.SingleThreadedExecutor", return_value=executor),
         ):
             r = self._capture(self.mod.cmd_system_battery,

@@ -484,6 +484,43 @@ def _handle_nav2_status(node, params):
     return nav2_status_data(node, float(params.get("timeout", 5.0)), time.sleep)
 
 
+def _handle_topic_hz(node, params):
+    """Arrival times of up to ``window + 1`` messages (or until ``timeout``) on a node of its own, so a slow sample never
+    holds up the daemon's other requests."""
+    import rclpy
+    from rclpy.node import Node
+    from rclpy.qos import QoSProfile, ReliabilityPolicy
+    from ros2skill.core.utils import get_msg_type
+
+    topic = params["topic"]
+    types = dict(node.get_topic_names_and_types())
+    if topic not in types:
+        return {"error": f"Topic '{topic}' not found in the ROS graph", "not_found": True}
+    msg_class = get_msg_type(types[topic][0])
+    if msg_class is None:
+        return {"error": f"Could not subscribe to '{topic}' with type '{types[topic][0]}'", "not_found": True}
+    window, stamps, done = int(params["window"]), [], threading.Event()
+
+    def on_message(_msg):
+        if not done.is_set():
+            stamps.append(time.time())
+            if len(stamps) >= window + 1:
+                done.set()
+
+    monitor = Node(f"skill_fastd_hz_{int(time.time() * 1000) % 100000}")
+    executor = rclpy.executors.SingleThreadedExecutor()
+    executor.add_node(monitor)
+    monitor.create_subscription(msg_class, topic, on_message, QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT))
+    spin = threading.Thread(target=lambda: [executor.spin_once(timeout_sec=0.1) for _ in iter(lambda: done.is_set(), True)], daemon=True)
+    spin.start()
+    done.wait(timeout=float(params["timeout"]))
+    done.set()
+    spin.join(timeout=1.0)
+    executor.shutdown()
+    monitor.destroy_node()
+    return {"timestamps": stamps}
+
+
 def _handle_snapshot(node, params):
     from ros2skill.core.snapshot import daemon_snapshot
     return daemon_snapshot(node, params, _SNAPSHOT_STATE)
@@ -529,7 +566,7 @@ _HANDLERS = {
 
 
 # "guarded_move" is its own op so that a daemon started by older code rejects it instead of moving without the guard.
-_MOTION_OPS = frozenset({"move", "guarded_move", "pursuit", "stop", "cancel_motion", "preflight_motion"})
+_MOTION_OPS = frozenset({"topic_hz", "move", "guarded_move", "pursuit", "stop", "cancel_motion", "preflight_motion"})
 
 
 _LAST_REQUEST = [time.monotonic()]
@@ -628,7 +665,9 @@ def _serve_one(node, conn, rclpy_lock):
             from ros2skill.fastd import host
             conn.settimeout(None)
             try:
-                if op == "guarded_move" and not params.get("guard"):
+                if op == "topic_hz":   # a sample of seconds on its own node: never queued behind rclpy_lock
+                    response = _handle_topic_hz(node, params)
+                elif op == "guarded_move" and not params.get("guard"):
                     response = {"error": "guarded_move without a guard"}
                 elif op in ("move", "guarded_move"):
                     response = host.run_move(node, params, conn, tf_buffer=_TF_BUFFER)
