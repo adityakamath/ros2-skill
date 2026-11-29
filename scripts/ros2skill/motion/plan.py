@@ -347,6 +347,8 @@ def _target_step(verb, m, ctx, warn):
         opts.append(f"--duration {_fmt(float(secs.group(1)) * (60 if secs.group(2).startswith('m') else 1))}")
     elif _UNTIL_TOLD.search(text):
         opts.append(f"--duration {_LONGEST_S}")
+        if verb == "track":
+            opts.append("--hold")   # tracking normally ends once aligned; "until told to stop" keeps it aligned
     marker = re.search(r"\b(aruco|april\s*tag|apriltag|tag|marker|fiducial)\b", text)
     ident = re.search(r"(?:marker|tag|id|number|#)\s*(\d+)", text)
     words = set(re.findall(r"[a-z]+", text))
