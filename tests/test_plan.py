@@ -273,18 +273,19 @@ class TestRunPlan(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertEqual(log[-1][0], "stop")
         self.assertNotIn("estop", [a[0] for a in log])
-        self.assertTrue(report["estop"].startswith("not latched"))
+        self.assertTrue(report["stop"].startswith("stopped with zero velocity"))
         self.assertNotIn(["nav2", "rotate", "90"], log)           # the second step never ran
 
-    def test_the_estop_is_only_for_a_robot_that_cannot_be_confirmed_stationary(self):
+    def test_a_robot_that_will_not_settle_gets_zero_velocity_again_never_the_estop(self):
         log = []
         timeout = ({"success": True, "condition_met": False}, 0)
         moving = ({"verified_stationary": False, "verify_error": "still moving"}, 0)
         result = compile_plan("move forward 1 m", LEKIWI, [])
         report = self.run_plan(result, fake_cli({("preflight",): READY, ("topics", "publish-until"): timeout,
                                                  ("stop",): moving}, log), "/odom")
-        self.assertEqual(log[-1][0], "estop")
-        self.assertIn("engaged", report["estop"])
+        self.assertNotIn("estop", [a[0] for a in log])
+        self.assertEqual([a[0] for a in log].count("stop"), 2)
+        self.assertIn("not confirmed stationary", report["stop"])
 
     def test_empty_plan_is_not_executed(self):
         report = self.run_plan(compile_plan("dance", LEKIWI, []), fake_cli({}, []), "/odom")

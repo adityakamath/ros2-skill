@@ -65,7 +65,7 @@ CLI safety block topics publish        # blocklist a command; `unblock` removes 
 CLI safety validate --topic <cmd_vel> --msg '<twist_json>' [--msg-type <type>]   # dry run
 CLI safety enable|disable
 CLI safety reset --yes
-CLI safety heartbeat start [--timeout 5] [--poll 1]   # tmux watchdog; estops if no ping within timeout
+CLI safety heartbeat start [--timeout 5] [--poll 1]   # tmux watchdog; zeroes velocity if no ping within timeout (--on-timeout estop for the e-stop)
 CLI safety heartbeat ping|status|stop
 ```
 

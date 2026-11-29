@@ -41,7 +41,7 @@ def main():
     p = argparse.ArgumentParser(description="ros2-skill heartbeat watchdog")
     p.add_argument("--timeout", type=int, default=5)
     p.add_argument("--poll", type=int, default=1)
-    p.add_argument("--on-timeout", choices=["estop", "log"], default="estop")
+    p.add_argument("--on-timeout", choices=["stop", "estop", "log"], default="stop")
     args = p.parse_args()
 
     os.makedirs(os.path.dirname(SENTINEL), exist_ok=True)

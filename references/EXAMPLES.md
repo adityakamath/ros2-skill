@@ -57,9 +57,9 @@ A successful report (one line to the user: `moved_m`, `ok`):
 Reports that need a decision (see RULES-DIAGNOSTICS.md, "Fields that explain a motion result"):
 
 ```json
-// A limiter cut the speed: the robot is stopped normally, the e-stop is NOT latched. Do not retry blindly.
+// A limiter cut the speed: the robot is stopped with zero velocity. Do not retry blindly.
 {"ok": false, "cause": {"commanded_mps": 0.2, "executed_mps": 0.025, "limiter_node": "collision_monitor"},
- "estop": "not latched: stopped normally (the move was limited downstream)"}
+ "stop": "stopped with zero velocity (the move was limited downstream)"}
 
 // Finished, but a limiter was throttling it (0.2 m took 9.5 s): report it
 {"result": {"success": true, "slow": {"commanded_mps": 0.2, "average_mps": 0.021, "duration_s": 9.5}}}

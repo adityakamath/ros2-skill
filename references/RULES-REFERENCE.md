@@ -17,7 +17,7 @@ Any of these words is a motion command and triggers the full Rule 3 workflow: mo
 | no | distance or angle | `publish-sequence` with a calculated duration; tell the user it is open loop |
 | no | none | `publish-sequence` with a zero payload last; tell the user |
 
-A bare "move" or "go" with no direction and no target is the one case to ask: *"Which direction, and how far?"* "Stop/halt/freeze" means a routine `stop`; `estop` only for an emergency. "Turn around" is 180°. Strafe needs a holonomic drive (positive `linear.y` is left).
+A bare "move" or "go" with no direction and no target is the one case to ask: *"Which direction, and how far?"* "Stop/halt/freeze" means `stop` (zero velocity); `estop` only when the user asks for it. "Turn around" is 180°. Strafe needs a holonomic drive (positive `linear.y` is left).
 
 ## Intent → command
 

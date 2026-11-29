@@ -575,8 +575,7 @@ def run_plan(plan, run_cli_fn, odom_topic):
         report["ok"] = False
         step_report["ok"] = False
         step_report["result"] = _gist(out)
-        # A failed step is not an emergency: stop normally and say why. The e-stop is only for a robot that cannot be
-        # confirmed stationary (RULES-MOTION Rule 18).
+        # A failed step is not an emergency: send zero velocity and say why. The skill never engages the e-stop itself.
         stop, _rc = run_cli_fn(["stop", "--verify-odom-topic", odom_topic] if odom_topic else ["stop"])
         if out.get("limited_downstream"):
             report["cause"], why = out["limited_downstream"], "the move was limited downstream"
@@ -584,15 +583,15 @@ def run_plan(plan, run_cli_fn, odom_topic):
             report["cause"], why = out.get("error"), "the obstacle stop ended it"
         else:
             report["cause"], why = out.get("error") or "the step failed", "the step failed"
-        if odom_topic and not stop.get("verified_stationary"):
-            run_cli_fn(["estop", "--verify-odom-topic", odom_topic])
-            report["estop"] = ("engaged: the stop did not confirm that the robot is stationary "
-                               f"({stop.get('verify_error') or 'still moving'}); release it from the joystick or "
-                               "`services call <estop> '{\"data\": false}'`")
-            return
+        if odom_topic and not stop.get("verified_stationary"):   # still moving: more zero velocity, never the e-stop
+            stop, _rc = run_cli_fn(["stop", "--verify-odom-topic", odom_topic])
+            if not stop.get("verified_stationary"):
+                report["stop"] = (f"zero velocity sent twice, but the robot was not confirmed stationary "
+                                  f"({stop.get('verify_error') or 'still moving'}): check it by hand")
+                return
         if not odom_topic:
             why += "; the stop could not be verified without an odometry topic"
-        report["estop"] = f"not latched: stopped normally ({why})"
+        report["stop"] = f"stopped with zero velocity ({why})"
 
     for st in steps:
         trace(f"step {st['step']} {st['capability']}")

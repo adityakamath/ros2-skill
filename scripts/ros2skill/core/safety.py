@@ -76,7 +76,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "enabled": False,
         "timeout_s": 5,
         "poll_interval_s": 1,
-        "on_timeout": "estop",
+        "on_timeout": "stop",
     },
 }
 
@@ -270,10 +270,10 @@ def _validate_config(config: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]
     hb["enabled"] = bool(hb.get("enabled", False))
     hb["timeout_s"] = _clean_int_min(hb.get("timeout_s"), 5, 1, warnings, "heartbeat.timeout_s")
     hb["poll_interval_s"] = _clean_int_min(hb.get("poll_interval_s"), 1, 1, warnings, "heartbeat.poll_interval_s")
-    hb_mode = hb.get("on_timeout", "estop")
-    if hb_mode not in {"estop", "log"}:
-        warnings.append("invalid heartbeat.on_timeout; using estop")
-        hb_mode = "estop"
+    hb_mode = hb.get("on_timeout", "stop")
+    if hb_mode not in {"stop", "estop", "log"}:
+        warnings.append("invalid heartbeat.on_timeout; using stop")
+        hb_mode = "stop"
     hb["on_timeout"] = hb_mode
 
     cfg["enabled"] = bool(cfg.get("enabled", True))
@@ -666,7 +666,7 @@ def get_heartbeat_status(base_dir: Optional[str] = None, timeout_s: Optional[int
 def trigger_fail_safe(
     reason: str,
     base_dir: Optional[str] = None,
-    on_timeout: str = "estop",
+    on_timeout: str = "stop",
     timeout_s: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Fail closed when the watchdog or session loses contact.
@@ -699,9 +699,9 @@ def trigger_fail_safe(
         "estop": None,
     }
 
-    if on_timeout == "estop":
+    if on_timeout in ("stop", "estop"):   # `stop` = zero velocity (the default); the e-stop only when it was asked for
         try:
-            proc = subprocess.run(["python3", str(CLI_PATH), "estop"], capture_output=True, text=True)
+            proc = subprocess.run(["python3", str(CLI_PATH), on_timeout], capture_output=True, text=True)
             event["estop"] = {
                 "returncode": proc.returncode,
                 "stdout": proc.stdout.strip(),
@@ -888,7 +888,7 @@ def cmd_safety_heartbeat_start(args):
     ok, detail = _watchdog_start(
         timeout_s=int(hb.get("timeout_s", 5)),
         poll_s=int(hb.get("poll_interval_s", 1)),
-        on_timeout=str(hb.get("on_timeout", "estop")),
+        on_timeout=str(hb.get("on_timeout", "stop")),
     )
     if not ok:
         return output({"error": "failed to start heartbeat watchdog", "detail": detail})

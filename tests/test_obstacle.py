@@ -880,7 +880,7 @@ class TestPlan(unittest.TestCase):
         self.assertNotIn("estop", calls)
         self.assertEqual(report["steps"][-1]["result"]["stopped_by"], "obstacle")
 
-    def test_an_unconfirmed_stop_escalates_to_the_estop(self):
+    def test_an_unconfirmed_stop_sends_zero_velocity_again_and_never_the_estop(self):
         for stop_result in ({"verified_stationary": False}, {"verify_error": "no fresh message on /odom"}, {}):
             plan = self.compile("drive forward 1 m")
             plan["preflight"] = None
@@ -893,8 +893,9 @@ class TestPlan(unittest.TestCase):
                 return (stop_result if argv[0] == "stop" else {}), 0
 
             report = planner.run_plan(plan, run, "/odom")
-            self.assertIn("estop", calls, stop_result)
-            self.assertIn("did not confirm", report["estop"])
+            self.assertNotIn("estop", calls, stop_result)
+            self.assertEqual(calls.count("stop"), 2, stop_result)            # the second zero-velocity stop
+            self.assertIn("not confirmed stationary", report["stop"])
             self.assertIn("obstacle", report["cause"])
 
     def test_without_an_odometry_topic_the_stop_cannot_be_verified_and_does_not_escalate(self):

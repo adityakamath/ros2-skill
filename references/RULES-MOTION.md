@@ -26,7 +26,7 @@ Load before any command that moves the robot (cmd_vel, joints, Nav2). Related: [
 ## Rule 9 — Pre-motion check (before every motion command)
 
 - **Combined check:** `preflight motion --controller <NAME> --odom-topic <ODOM> [--source teleop|nav2]`. It confirms the controller is active and the robot is stationary in one spin, and when the profile knows them it also reads the e-stop state, the twist-switch drive mode and the battery. Read `ready_for_motion` and, when false, `blocked_by` (each entry says why and how to fix it). `--source` is the velocity input the command uses: `teleop` for `topics publish*`, `nav2` for `nav2 go|rotate|mission|place go`. With a twist switch, a command on the unselected input is silently ignored (a `nav2 rotate` in teleop mode just times out).
-- **Stationary:** |linear.x|, |linear.y| and |angular.z| are all < 0.01. If any is higher, run `stop --verify-odom-topic <ODOM>` and re-read. If it will not settle, that is an emergency: `estop`, then escalate and do not move.
+- **Stationary:** |linear.x|, |linear.y| and |angular.z| are all < 0.01. If any is higher, run `stop --verify-odom-topic <ODOM>` and re-read. If it will not settle, report it and do not move.
 - **Baseline pose:** record a fresh `pose.pose.position` and orientation from this reading for post-motion comparison. Never use a cached pose. For sequential moves, the previous move's confirmed final pose may serve as the baseline, but the velocity and odom-rate checks run fresh every time.
 - **Controller or velocity-node absent:** halt, run `doctor`, and do not proceed until it is back.
 - **Segmentation:** if the estimated duration is over 30 s, split into ≤ 30 s segments. Between segments run `stop --verify-odom-topic <ODOM>`, `topics hz <ODOM> --duration 1`, and re-baseline.
@@ -50,7 +50,7 @@ After a normal completion, or a move the obstacle stop ended or refused (`stoppe
 
 `estop` does three things: it interrupts a running motion command (SIGINT, so that command's own zero burst runs), engages the robot's idempotent SetBool e-stop service when one exists (`summary.estop_config`; never a Trigger toggle, which would release on a second call), and zeroes **every** velocity topic (zeroing one input does nothing while another source is selected). A service e-stop disables motor torque, so wheels coast. Releasing it (`services call <svc> '{"data": false}'`) is the operator's decision. Afterwards run `nav2 cancel` if navigating; it cancels every Nav2 action server (navigate, waypoints, spin, backup, wait), not just NavigateToPose.
 
-**The e-stop is for emergencies only.** On every exit, normal or failed (timeout, error), the first action is the routine `stop --verify-odom-topic <ODOM>`, before diagnosing, reading odom, reporting or retrying. Use `estop` only when the robot is unsafe or the stop cannot confirm that it is stationary (all velocity axes < 0.01 within 5 s, 10 s above 20 kg; otherwise report a critical failure), or when the user asks for it. A failed step, a refused command or a missing sensor is not an emergency.
+**Stopping means zero velocity, not the e-stop.** On every exit, normal or failed (timeout, error), the first action is `stop --verify-odom-topic <ODOM>`, before diagnosing, reading odom, reporting or retrying. If the robot is not confirmed stationary (all velocity axes < 0.01 within 5 s, 10 s above 20 kg), send the zero velocity again; if it still moves, report a critical failure. The skill never engages the e-stop by itself: use `estop` only when the user asks for it.
 
 - The CLI sends a zero-velocity burst in a `finally` block, but this is best effort. SIGKILL or a crash skips it.
 - SIGINT and SIGTERM unwind a motion command like Ctrl-C, so its zero burst runs; SIGKILL does not. If a motion command's process dies abruptly, treat the robot as possibly still moving and `estop` first.
@@ -75,7 +75,7 @@ Reject without explicit user confirmation: linear > 50 m or rotation > 3600° in
 
 The CLI enforces one motion command at a time (a lock file): a second motion command is refused with `blocked: true` and the owner's pid while the first runs.
 
-`stop` and verify before handling anything new, even when the robot was nearly done. A "stop/halt" request is a routine `stop`; `estop` only when the user says emergency or e-stop. Never run two motion commands in parallel.
+`stop` and verify before handling anything new, even when the robot was nearly done. A "stop/halt" request is a `stop`; `estop` only when the user asks for the e-stop. Never run two motion commands in parallel.
 
 ## Rule 24 — Branching and retries
 
@@ -126,15 +126,15 @@ my_controller | CLI topics publish-stream /cmd_vel_teleop --max-vel 0.15 --max-a
 | Situation | Action |
 |---|---|
 | Graceful abort of a running goal | `actions cancel` |
-| Robot moving unsafely and a normal stop does not settle it, goal server dead, or coasting after the goal ended | `stop`, then `estop` if it does not settle (then `actions cancel` to clear goal state) |
+| Robot moving unsafely, goal server dead, or coasting after the goal ended | `stop` (zero velocity), then `actions cancel` to clear goal state |
 | Goal rejected or timed out, robot still | `actions cancel` |
 
-When in doubt, `stop` first and check that the robot settled; escalate to `estop` only if it did not.
+When in doubt, `stop` first and check that the robot settled. `estop` only when the user asks.
 
 ## Motion failure recovery
 
 - A `publish-until` timeout means odometry never reached the delta. It does not mean the command is unavailable. Run `stop --verify-odom-topic <ODOM>`, read odom, run `topics hz <ODOM>`, run `control list-controllers`, then report actual distance, odom status and controller state.
-- If odom stops updating mid-motion, `stop` at once and do not keep publishing, because that is a runaway risk (`estop` if the robot is still moving). Check `topics details <ODOM>` and `topics hz`.
+- If odom stops updating mid-motion, `stop` at once and do not keep publishing, because that is a runaway risk. Check `topics details <ODOM>` and `topics hz`.
 - `Could not detect message type`: the topic has no publisher yet. Check `topics details`, wait, or pass `--msg-type`.
 
 ## Moves hosted by the fast daemon
