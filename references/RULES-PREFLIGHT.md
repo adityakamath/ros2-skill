@@ -10,7 +10,8 @@ Load at session start and before the first action. Related: [RULES-CORE.md](RULE
 
 **0.0 Path selection (once per session).** The profile is loaded with the skill: the block under "Robot profile" in SKILL.md is the output of `profile context`, which first creates a missing profile and brings an incomplete or stale one up to date. Where that block was not filled in (an agent that does not run commands while loading a skill), run `profile context` once. Keep the answer for the session.
 - **Path A:** it names a `robot`. Static data comes from it and live calls cover runtime state only.
-- **Path B:** `robot` is null. Discover everything live and tell the user `profile_problem`.
+- **Path B:** `robot` is null. Discover everything live and tell the user `profile_problem`. When it says the profile is being built in the background, run `profile context` again in a few minutes (or `profile context --wait` to block): the path may then flip to A, once.
+- `profile_refreshing` means the sources changed and a rescan runs in the background: the profile shown is the previous scan, and Path A applies.
 
 Do not run `profile show`, and do not run `profile context` again, to look something up. The path never flips mid-session, except after a `profile scan|rescan` completes (then run `profile context` once).
 

@@ -16,6 +16,7 @@ Every command is `python3 ${CLAUDE_SKILL_DIR}/scripts/ros2_cli.py <command> [sub
 
 !`python3 "${CLAUDE_SKILL_DIR}/scripts/ros2_cli.py" profile context 2>/dev/null || true`
 
+- If it carries `profile_refreshing`, the sources changed and a rescan runs in the background (a few minutes): what you see is the previous scan, which is fine to work with. If `robot` is null and `profile_problem` says the profile is being built, discover live and run `CLI profile context` again after a few minutes (`--wait` blocks until it is done). Loading the skill also starts the fast daemon.
 - This describes the robot and its ROS stack for the **whole session**. Do not run `profile show` or `profile context` again, and do not discover live anything it already says. Run `CLI profile context` once more only after `profile scan|rescan|set-obstacle`, or after a user-run launch with changed sources.
 - If the command itself appears above instead of its JSON, or a notice that shell execution is disabled (other agents), run `CLI profile context` once now and keep the answer for the session.
 
