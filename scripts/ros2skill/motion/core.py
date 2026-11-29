@@ -329,6 +329,9 @@ def prepare_guard(args, msg_data, topic, msg_type=""):
     disabled = getattr(args, "no_obstacle_stop", False) is True
     clearance = _number(args, "obstacle_stop")
     demanded = until or clearance is not None
+    if disabled and demanded:
+        return {"error": "--no-obstacle-stop contradicts --obstacle-stop / --until-obstacle: choose one", "blocked": True,
+                "obstacle_stop_blocked": True}, None
     velocity = obstacle.twist_of(msg_data)
     moving = velocity is not None and math.hypot(velocity[0], velocity[1]) >= obstacle.MIN_LINEAR_MPS
     if not moving and not demanded:

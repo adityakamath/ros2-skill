@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ros2skill.core.utils import check_tmux, kill_session, output, run_cmd, session_exists
 from ros2skill.profile.profile import load_profile_record
-from ros2skill.paths import CLI_PATH, SCRIPTS_DIR, SKILL_ROOT, module_command
+from ros2skill.paths import CLI_PATH, SKILL_ROOT, module_command, module_env
 
 
 _DEFAULT_SKILL_ROOT = str(SKILL_ROOT)
@@ -867,7 +867,7 @@ def _watchdog_start(timeout_s: int, poll_s: int, on_timeout: str) -> Tuple[bool,
     heartbeat_touch()
     cmd = (
         f"tmux new-session -d -s {_WATCHDOG_SESSION} "
-        f"env PYTHONPATH={shlex.quote(str(SCRIPTS_DIR))} {_WATCHDOG_COMMAND} --timeout {int(timeout_s)} --poll {int(poll_s)} --on-timeout {on_timeout}"
+        f"env PYTHONPATH={shlex.quote(module_env()['PYTHONPATH'])} {_WATCHDOG_COMMAND} --timeout {int(timeout_s)} --poll {int(poll_s)} --on-timeout {on_timeout}"
     )
     _out, err, rc = run_cmd(cmd)
     if rc != 0:

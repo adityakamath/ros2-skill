@@ -145,3 +145,13 @@ class TestFollower(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(cv2 is None, "needs opencv and numpy")
+class TestFollowRequests(unittest.TestCase):
+    def test_two_kinds_of_target_are_refused_but_colour_with_shape_is_one(self):
+        with self.assertRaises(ValueError):
+            follow.build_detector(ns(color="purple", marker="aruco"))
+        with self.assertRaises(ValueError):
+            follow.build_detector(ns(template="a.png", detector="x.py:f"))
+        self.assertIsNotNone(follow.build_detector(ns(color="red", shape="circle")))

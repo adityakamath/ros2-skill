@@ -211,6 +211,11 @@ class TestFollowGoals(unittest.TestCase):
         self.assertEqual(result["steps"], [])
         self.assertTrue(result["warnings"])
 
+    def test_follow_is_teleop_motion_so_it_gets_the_pre_motion_check_and_mode_switch(self):
+        step = plan("follow the purple box")["steps"][0]
+        self.assertTrue(step["_motion"])
+        self.assertEqual(step["_source"], "teleop")
+
     def test_follow_chains_with_a_stop(self):
         self.assertEqual(len(plan("follow the purple box and then stop")["steps"]), 2)
 

@@ -146,7 +146,7 @@ usage: ros2_cli.py follow [-h] [--color COLOR] [--hsv HSV]
                           [--drive {auto,holonomic,differential}] [--topic TOPIC]
                           [--max-vel MAX_VEL] [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC]
                           [--info-topic INFO_TOPIC] [--depth-topic DEPTH_TOPIC] [--no-depth]
-                          [--no-obstacle-stop] [--allow-single-beam]
+                          [--no-obstacle-stop]
 
 options:
   -h, --help            show this help message and exit
@@ -172,7 +172,6 @@ options:
                         Depth image topic (default: the profile's depth source)
   --no-depth
   --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
-  --allow-single-beam
 
 target (one kind):
   --color COLOR         red, orange, yellow, green, cyan, blue, purple, pink (combine with --shape

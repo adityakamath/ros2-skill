@@ -1052,6 +1052,8 @@ def cmd_topics_publish_stream(args):
                         rearm = moved or (blocked and tick - last_arm > 0.5)   # arm() may wait for sensors: not on every blocked tick
                         if rearm:
                             last_arm = tick
+                            if armed is not None and vx * armed[0] + vy * armed[1] < 0:   # reversing: withdraw the old command while arm() waits
+                                publisher.pub.publish(dict_to_msg(msg_class, payload(0.0, 0.0, 0.0)))
                         trip = guard.arm(data, threading.Event()) if rearm else guard.poll()
                         if trip:
                             if not blocked:
@@ -1061,7 +1063,9 @@ def cmd_topics_publish_stream(args):
                         else:
                             if blocked:
                                 event(event="clear")
-                            blocked, armed = None, (vx, vy, wz)
+                            blocked = None
+                            if rearm:
+                                armed = (vx, vy, wz)   # what the guard evaluated: a slow ramp must not drag it along
                     elif guard.active and armed is not None:
                         guard.pause()
                         armed = blocked = None

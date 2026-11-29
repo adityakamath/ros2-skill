@@ -198,6 +198,12 @@ class PluginDetector:
 
 def build_detector(args):
     """The detector the command-line options ask for; exactly one kind of target is required."""
+    kinds = [name for name, given in (("--detector", getattr(args, "detector", None)), ("--marker", getattr(args, "marker", None)),
+                                      ("--template", getattr(args, "template", None)),
+                                      ("--color/--hsv/--shape", getattr(args, "shape", None) or getattr(args, "color", None) or getattr(args, "hsv", None)))
+             if given]
+    if len(kinds) > 1:
+        raise ValueError(f"choose one kind of target, got {' and '.join(kinds)} (--color and --shape may be combined)")
     ranges = None
     if getattr(args, "hsv", None):
         ranges = parse_hsv(args.hsv)
@@ -336,6 +342,8 @@ def cmd_follow(args):
             return output({"error": "no colour camera topic found: pass --image-topic"})
         if camera_rotation(image_topic, False)[0]:
             return output({"error": f"{image_topic} is rotated by the profile; follow needs an upright image (set --image-topic to an unrotated camera)"})
+        if image_topic.endswith(("/compressed", "compressedDepth")):
+            return output({"error": f"{image_topic} is a compressed image; pass the raw topic with --image-topic"})
         info_topic = args.info_topic or image_topic.rsplit("/", 1)[0] + "/camera_info"
         depth_topic = args.depth_topic or (depth_source or {}).get("topic")
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
@@ -344,6 +352,7 @@ def cmd_follow(args):
             state["img"], state["stamp"] = image_to_bgr(msg, 0), time.time()
 
         def on_depth(msg):
+            state["depth_at"] = time.time()
             if msg.encoding in ("16UC1", "mono16"):
                 state["depth"] = np.frombuffer(msg.data, np.uint16).reshape(msg.height, msg.step // 2)[:, :msg.width].astype(np.float32) * 0.001
 
@@ -370,7 +379,7 @@ def cmd_follow(args):
 
         def depth_at(det):
             d = state["depth"]
-            if d is None:
+            if d is None or time.time() - state.get("depth_at", 0.0) > 0.5:   # a stalled depth stream must not steer
                 return None
             h, w = d.shape
             ch, cw = state["img"].shape[:2]
@@ -382,9 +391,8 @@ def cmd_follow(args):
         cmd = [sys.executable, str(CLI_PATH), "topics", "publish-stream", topic,
                "--max-vel", str(max_vel), "--max-ang", str(max_ang), "--rate", "20", "--idle-timeout", "0.4",
                "--duration", str(args.duration + 10)]
-        for flag, attr in (("--no-obstacle-stop", "no_obstacle_stop"), ("--allow-single-beam", "allow_single_beam")):
-            if getattr(args, attr, False):
-                cmd.append(flag)
+        if getattr(args, "no_obstacle_stop", False):
+            cmd.append("--no-obstacle-stop")
         stream = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         t0, frames, seen, ended = time.time(), 0, 0, "duration"
         try:
@@ -420,10 +428,14 @@ def cmd_follow(args):
         stream_result = json.loads(out) if out.strip() else {}
     except ValueError:
         stream_result = {"raw": out[:200]}
-    result = {"success": ended in ("duration", "interrupted") and stream_result.get("success", True) is not False, "ended_by": ended,
+    failed = "error" in stream_result or stream_result.get("success") is False
+    result = {"success": ended in ("duration", "interrupted") and not failed, "ended_by": ended,
               "seconds": round(time.time() - t0, 1), "frames": frames, "target_seen_frames": seen,
               "final_bearing_deg": None if follower.bearing is None else round(math.degrees(follower.bearing), 1),
               "final_distance_m": None if follower.distance is None else round(follower.distance, 2), "stream": stream_result}
+    for key in ("error", "stopped_by", "obstacle"):   # what a caller needs to explain a failure, without digging into `stream`
+        if key in stream_result:
+            result[key] = stream_result[key]
     if err.strip():
         result["stream_events"] = err.strip()[-400:]
     if not seen:

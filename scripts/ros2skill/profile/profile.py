@@ -3973,6 +3973,8 @@ def cmd_profile_scan(args):
         return
 
     # --- Run scan ---
+    from ros2skill.profile.context import newest_source_mtime
+    stamp_before_scan = (newest_source_mtime(ws_path) or None) if ws_path else None   # a file saved during the scan then counts as newer
     scan_result = _run_static_scan(
         ws_path=ws_path,
         distro=distro,
@@ -3981,8 +3983,7 @@ def cmd_profile_scan(args):
         pkg_filter=pkg_filter,
     )
 
-    from ros2skill.profile.context import newest_source_mtime
-    scan_result["source_stamp"] = (newest_source_mtime(ws_path) or None) if ws_path else None
+    scan_result["source_stamp"] = stamp_before_scan
 
     # --- Derive robot name ---
     # If --packages was given and no --name provided, derive from the first pattern.

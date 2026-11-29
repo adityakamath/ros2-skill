@@ -366,7 +366,6 @@ def build_parser():
     p.add_argument("--depth-topic", dest="depth_topic", default=None, help="Depth image topic (default: the profile's depth source)")
     p.add_argument("--no-depth", dest="no_depth", action="store_true", default=False)
     p.add_argument("--no-obstacle-stop", dest="no_obstacle_stop", action="store_true", default=False, help="Drive without obstacle detection. Only when the user asks for that")
-    p.add_argument("--allow-single-beam", dest="allow_single_beam", action="store_true", default=False)
 
     stop = sub.add_parser("stop", help="Routine stop: publish zero velocity on every velocity topic and optionally verify; does not latch the e-stop service")
     stop.add_argument("--topic", dest="topic", default=None, help="Zero only this velocity topic (default: every velocity topic)")

@@ -348,7 +348,7 @@ def _step_follow(m, ctx, warn):
     else:
         return warn("follow needs something to look for: a colour (purple box), a shape (ball) or a marker (aruco marker 7)")
     step = _static_step("follow", ["follow " + " ".join(opts)], target=text)
-    step["motion"] = False
+    step["motion"], step["source"] = True, "teleop"
     return step
 
 
@@ -545,7 +545,7 @@ def _gist(out):
     keep = ("success", "condition_met", "euclidean_distance", "duration", "velocity_clamped", "status", "message",
             "path", "verified_stationary", "final_position", "linear_speed", "error", "blocked_by", "translation",
             "limited_downstream", "slow", "places", "saved", "deleted", "place",
-            "stopped_by", "obstacle", "obstacle_stop", "hint")
+            "stopped_by", "obstacle", "obstacle_stop", "hint", "ended_by", "warning", "target_seen_frames", "stream_events")
     gist = {k: out[k] for k in keep if k in out}
     reply = out.get("result")
     if isinstance(reply, dict) and reply.get("message"):  # a service reply's message ("Waypoint 0 recorded at ...")
