@@ -10,7 +10,7 @@ from types import SimpleNamespace as NS
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 from ros2skill.ros import logs  # noqa: E402
-from ros2skill.motion import plan as ros2_plan  # noqa: E402
+from ros2skill.motion import plan as planner  # noqa: E402
 from ros2skill.core import snapshot as snap  # noqa: E402
 
 
@@ -72,7 +72,7 @@ class TestLaunchLogParsing(unittest.TestCase):
 
 class TestNewPlanVerbs(unittest.TestCase):
     def cmds(self, goal):
-        return [s["commands"] for s in ros2_plan.compile_plan(goal, None, [])["steps"]]
+        return [s["commands"] for s in planner.compile_plan(goal, None, [])["steps"]]
 
     def test_save_place_and_list_in_one_goal(self):
         self.assertEqual(self.cmds("Save this spot as 'bench' and list my places"),
@@ -84,7 +84,7 @@ class TestNewPlanVerbs(unittest.TestCase):
         self.assertEqual(self.cmds("save the map as kitchen"), [["nav2 map save --name kitchen"]])
 
     def test_patrol_keeps_its_own_and(self):
-        warnings = ros2_plan.compile_plan("patrol a and b", None, [])["warnings"]
+        warnings = planner.compile_plan("patrol a and b", None, [])["warnings"]
         self.assertTrue(any("unknown place" in w for w in warnings))
 
 
@@ -111,11 +111,11 @@ class TestPlanRunRefusesPartialGoals(unittest.TestCase):
         import contextlib
         import json
         import types
-        from ros2skill.motion import plan as ros2_plan
+        from ros2skill.motion import plan as planner
         buf = io.StringIO()
         args = types.SimpleNamespace(goal=["rotate", "90", "then", "fly"], run=True)
         with contextlib.redirect_stdout(buf):
-            ros2_plan.cmd_plan(args)
+            planner.cmd_plan(args)
         out = json.loads(buf.getvalue())
         self.assertFalse(out["executed"])
         self.assertIn("nothing ran", out["refused"])

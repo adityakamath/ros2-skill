@@ -26,7 +26,7 @@ from ros2skill.fastd import motion as fastd_motion  # noqa: E402
 from ros2skill.motion import core as motion_core  # noqa: E402
 from ros2skill.fastd import host as ros2_motionhost  # noqa: E402
 from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
-from ros2skill.motion import plan as ros2_plan  # noqa: E402
+from ros2skill.motion import plan as planner  # noqa: E402
 from ros2skill.profile import range_sources  # noqa: E402
 
 RADIUS = 0.17
@@ -795,7 +795,7 @@ class TestPlan(unittest.TestCase):
                "obstacle_sensing": {"sources": [SCAN_SOURCE], "live_verified": True}}
 
     def compile(self, goal, s=None):
-        return ros2_plan.compile_plan(goal, self.SUMMARY if s is None else s, [])
+        return planner.compile_plan(goal, self.SUMMARY if s is None else s, [])
 
     def test_phrasings(self):
         cases = {
@@ -860,7 +860,7 @@ class TestPlan(unittest.TestCase):
                 return ros2_obstacle.resolve({}, twist(0.2), "/cmd_vel"), 0
             return ({"verified_stationary": True} if argv[0] == "stop" else {}), 0
 
-        self.assertFalse(ros2_plan.run_plan(plan, run, "/odom")["ok"])
+        self.assertFalse(planner.run_plan(plan, run, "/odom")["ok"])
         self.assertNotIn("estop", calls)
 
     def test_an_obstacle_stop_does_not_latch_the_estop(self):
@@ -874,7 +874,7 @@ class TestPlan(unittest.TestCase):
                 return {"success": False, "stopped_by": "obstacle", "error": "stopped for an obstacle"}, 0
             return ({"verified_stationary": True} if argv[0] == "stop" else {}), 0
 
-        report = ros2_plan.run_plan(plan, run, "/odom")
+        report = planner.run_plan(plan, run, "/odom")
         self.assertFalse(report["ok"])
         self.assertIn("stop", calls)
         self.assertNotIn("estop", calls)
@@ -892,7 +892,7 @@ class TestPlan(unittest.TestCase):
                     return {"success": False, "stopped_by": "obstacle", "error": "stopped for an obstacle"}, 0
                 return (stop_result if argv[0] == "stop" else {}), 0
 
-            report = ros2_plan.run_plan(plan, run, "/odom")
+            report = planner.run_plan(plan, run, "/odom")
             self.assertIn("estop", calls, stop_result)
             self.assertIn("did not confirm", report["estop"])
             self.assertIn("obstacle", report["cause"])
@@ -908,7 +908,7 @@ class TestPlan(unittest.TestCase):
                 return {"success": False, "stopped_by": "obstacle", "error": "stopped for an obstacle"}, 0
             return {}, 0
 
-        ros2_plan.run_plan(plan, run, None)
+        planner.run_plan(plan, run, None)
         self.assertNotIn("estop", calls)
 
     def test_the_stricter_of_two_distance_limits_holds(self):
