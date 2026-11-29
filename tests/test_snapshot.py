@@ -197,10 +197,10 @@ class TestNotes(unittest.TestCase):
     def setUp(self):
         import tempfile
         from pathlib import Path
-        from ros2skill.core import memory as ros2_notes
-        self.mod, self.original = ros2_notes, ros2_notes.NOTES_STORE
+        from ros2skill.core import memory as notes
+        self.mod, self.original = notes, notes.NOTES_STORE
         self.tmp = tempfile.TemporaryDirectory()
-        ros2_notes.NOTES_STORE = Path(self.tmp.name) / "notes.json"
+        notes.NOTES_STORE = Path(self.tmp.name) / "notes.json"
 
     def tearDown(self):
         self.mod.NOTES_STORE = self.original
