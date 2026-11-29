@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch, mock_open
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from ros2_nav2 import cmd_nav2_map_list, cmd_nav2_map_save, cmd_nav2_map_load, cmd_nav2_map_delete
+from ros2skill.nav.nav2 import cmd_nav2_map_list, cmd_nav2_map_save, cmd_nav2_map_load, cmd_nav2_map_delete
 
 
 class TestNav2MapList(unittest.TestCase):
@@ -26,7 +26,7 @@ class TestNav2MapList(unittest.TestCase):
         shutil.rmtree(self.test_dir, ignore_errors=True)
         shutil.rmtree(self.profile_dir, ignore_errors=True)
 
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.output')
     def test_list_empty_directory(self, mock_output):
         """Test listing maps from an empty directory."""
         args = Mock(maps_dir=self.test_dir)
@@ -37,7 +37,7 @@ class TestNav2MapList(unittest.TestCase):
         self.assertEqual(call_args['maps'], [])
         self.assertIn('hint', call_args)
 
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.output')
     def test_list_with_yaml_files(self, mock_output):
         """Test listing maps with YAML files in directory."""
         # Create test map files
@@ -53,7 +53,7 @@ class TestNav2MapList(unittest.TestCase):
         self.assertIn('map1', map_names)
         self.assertIn('map2', map_names)
 
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.output')
     def test_list_deduplicates_profile_and_filesystem(self, mock_output):
         """Test that maps appearing in both profile and filesystem are deduplicated."""
         # Create filesystem map
@@ -81,10 +81,10 @@ class TestNav2MapList(unittest.TestCase):
 class TestNav2MapSave(unittest.TestCase):
     """Test nav2 map save command."""
 
-    @patch('ros2_nav2.ros2_context')
-    @patch('ros2_nav2.ROS2CLI')
-    @patch('ros2_nav2._call_service')
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.ros2_context')
+    @patch('ros2skill.nav.nav2.ROS2CLI')
+    @patch('ros2skill.nav.nav2._call_service')
+    @patch('ros2skill.nav.nav2.output')
     def test_save_with_slam_toolbox(self, mock_output, mock_call_service, mock_cli, mock_context):
         """Test saving map via slam_toolbox."""
         mock_resp = Mock(result=0)  # slam_toolbox RESULT_SUCCESS == 0
@@ -104,10 +104,10 @@ class TestNav2MapSave(unittest.TestCase):
         self.assertIn('test_map.yaml', call_args['files'])
         self.assertIn('test_map.pgm', call_args['files'])
 
-    @patch('ros2_nav2.ros2_context')
-    @patch('ros2_nav2.ROS2CLI')
-    @patch('ros2_nav2._call_service')
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.ros2_context')
+    @patch('ros2skill.nav.nav2.ROS2CLI')
+    @patch('ros2skill.nav.nav2._call_service')
+    @patch('ros2skill.nav.nav2.output')
     def test_slam_toolbox_nonzero_result_is_failure(self, mock_output, mock_call_service, mock_cli, mock_context):
         mock_call_service.return_value = (Mock(result=3), None)
         args = Mock()
@@ -117,9 +117,9 @@ class TestNav2MapSave(unittest.TestCase):
             cmd_nav2_map_save(args)
         self.assertFalse(mock_output.call_args[0][0]['success'])
 
-    @patch('ros2_nav2.ros2_context')
-    @patch('ros2_nav2.ROS2CLI')
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.ros2_context')
+    @patch('ros2skill.nav.nav2.ROS2CLI')
+    @patch('ros2skill.nav.nav2.output')
     def test_save_without_service(self, mock_output, mock_cli, mock_context):
         """Test save command when no map service is available."""
         args = Mock()
@@ -148,10 +148,10 @@ def _has_module(name):
 class TestNav2MapLoad(unittest.TestCase):
     """Test nav2 map load command."""
 
-    @patch('ros2_nav2.ros2_context')
-    @patch('ros2_nav2.ROS2CLI')
-    @patch('ros2_nav2._call_service')
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.ros2_context')
+    @patch('ros2skill.nav.nav2.ROS2CLI')
+    @patch('ros2skill.nav.nav2._call_service')
+    @patch('ros2skill.nav.nav2.output')
     @patch('os.path.exists')
     @patch('os.path.isabs')
     def test_load_map_success(self, mock_isabs, mock_exists, mock_output, mock_call_service, mock_cli, mock_context):
@@ -170,7 +170,7 @@ class TestNav2MapLoad(unittest.TestCase):
         self.assertTrue(call_args['success'])
         self.assertEqual(call_args['service'], '/map_server/load_map')
 
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.output')
     @patch('os.path.exists')
     def test_load_map_file_not_found(self, mock_exists, mock_output):
         """Test loading a non-existent map."""
@@ -196,7 +196,7 @@ class TestNav2MapDelete(unittest.TestCase):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.output')
     def test_delete_without_confirm(self, mock_output):
         """Test that delete requires --confirm flag."""
         args = Mock()
@@ -209,7 +209,7 @@ class TestNav2MapDelete(unittest.TestCase):
         self.assertIn('error', call_args)
         self.assertIn('confirm', call_args['error'].lower())
 
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.output')
     def test_delete_nonexistent_map(self, mock_output):
         """Test deleting a map that doesn't exist."""
         args = Mock()
@@ -222,7 +222,7 @@ class TestNav2MapDelete(unittest.TestCase):
         self.assertIn('error', call_args)
         self.assertIn('not found', call_args['error'].lower())
 
-    @patch('ros2_nav2.output')
+    @patch('ros2skill.nav.nav2.output')
     def test_delete_map_success(self, mock_output):
         """Test successfully deleting a map."""
         # Create test files

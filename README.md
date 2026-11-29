@@ -40,7 +40,8 @@ Every base command with a linear velocity checks the whole path it is about to s
 |---|---|
 | `SKILL.md` | What Claude loads: rules index, hard constraints, core commands |
 | `references/` | `RULES-*.md` (conduct, preflight, motion, diagnostics, intent map), `GUIDES.md`, `PROFILE.md`, `EXAMPLES.md`, generated `COMMANDS.md` |
-| `scripts/` | `ros2_cli.py` (entry point and dispatch) plus one module per command group; `gen_commands_doc.py` regenerates `COMMANDS.md` |
+| `scripts/` | `ros2_cli.py` (the only entry point: parser and dispatch), `gen_commands_doc.py` (regenerates `COMMANDS.md`), `discord_tools.py`, and the `ros2skill/` package |
+| `scripts/ros2skill/` | `core/` (shared helpers, safety policy, pre-motion check, `snapshot`/`look`, doctor, notes), `ros/` (topics, nodes, services, actions, parameters, controllers, lifecycle, components, packages, bags, logs), `motion/` (motion core, obstacle stop, `plan`), `vision/` (`follow`), `nav/` (Nav2, missions, TF), `profile/` (robot profile, obstacle sensing, capabilities), `process/` (launch, run, Foxglove, ROS daemon, safety watchdog), `fastd/` (the fast daemon and the moves it hosts); `paths.py` has every path the skill uses |
 | `tests/` | Unit tests, evals (`tests/evals/`), opt-in live and smoke tests |
 
 Generated at runtime inside the skill directory (gitignored): `.artifacts/` (captures, missions, places), `.presets/` (parameter presets, `safety.json`), `.profiles/` (profiles; a scan that runs in the background leaves `scan.log` there), `.fastd/`.

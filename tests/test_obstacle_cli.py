@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import ros2_obstacle  # noqa: E402
+from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
 import test_obstacle as fakes  # noqa: E402
 
 
@@ -22,7 +22,7 @@ def _import_topic():
     """``ros2_topic`` with ROS stood in for, without leaving the stand-ins behind for other tests."""
     try:
         import rclpy  # noqa: F401
-        import ros2_topic
+        from ros2skill.ros import topic as ros2_topic
         return ros2_topic, None
     except ImportError:
         pass
@@ -33,7 +33,7 @@ def _import_topic():
     stubs["rclpy"].node = node
     try:
         with patch.dict(sys.modules, stubs):
-            import ros2_topic
+            from ros2skill.ros import topic as ros2_topic
         return ros2_topic, None
     except Exception as exc:
         return None, exc
@@ -85,7 +85,7 @@ class TestInProcessPublish(unittest.TestCase):
             patcher = patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = patch("ros2_profile_context.guard_inputs", lambda: (summary, {}))
+        patcher = patch("ros2skill.profile.context.guard_inputs", lambda: (summary, {}))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -174,7 +174,7 @@ class TestInProcessPublish(unittest.TestCase):
         self.assertTrue(result["success"], result)
 
     def test_a_dry_run_shows_the_obstacle_stop_instead_of_refusing(self):
-        with patch("ros2_profile_context.guard_inputs", lambda: ({}, {})):
+        with patch("ros2skill.profile.context.guard_inputs", lambda: ({}, {})):
             result = self.publish(fakes.twist(0.2), dry_run=True)
         self.assertTrue(result["dry_run"], result)
         self.assertTrue(result["obstacle_stop"]["would_block"])

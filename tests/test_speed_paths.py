@@ -11,9 +11,9 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 try:
-    import ros2_utils
-    import ros2_topic
-    import ros2_profile
+    from ros2skill.core import utils as ros2_utils
+    from ros2skill.ros import topic as ros2_topic
+    from ros2skill.profile import profile as ros2_profile
     _ERR = None
 except Exception as exc:  # no ROS 2 environment
     _ERR = exc
@@ -31,7 +31,7 @@ class TestSpeedPaths(unittest.TestCase):
             shutdown.assert_called_once()
 
     def test_decel_params_without_a_node_use_defaults_instantly(self):
-        with patch("ros2_motion_core.load_braking", return_value=None):  # a stored measurement would replace the default
+        with patch("ros2skill.motion.core.load_braking", return_value=None):  # a stored measurement would replace the default
             zone, factor, meta = ros2_topic.compute_decel_params({"linear": {"x": 0.2}}, 1.0, False, False, node=None)
         self.assertEqual(meta["params_source"], "defaults")
         self.assertAlmostEqual(zone, 0.05)
@@ -56,7 +56,7 @@ class TestRunCli(unittest.TestCase):
     def test_in_process_commands_get_the_same_defaults_as_main(self):
         """Without main()'s global overrides, --retries stayed None and `services call` crashed."""
         import ros2_cli
-        import ros2_plan
+        from ros2skill.motion import plan as ros2_plan
         seen = {}
 
         def handler(args):
@@ -70,8 +70,7 @@ class TestRunCli(unittest.TestCase):
 
     def test_handler_errors_come_back_as_json_not_exceptions(self):
         import ros2_cli
-        import ros2_plan
-
+        from ros2skill.motion import plan as ros2_plan
         def boom(args):
             raise RuntimeError("nope")
 
@@ -91,7 +90,7 @@ class TestGraphSettle(unittest.TestCase):
     def make(self):
         try:
             import rclpy.node
-            from ros2_utils import _get_ROS2CLI_class
+            from ros2skill.core.utils import _get_ROS2CLI_class
             cls = _get_ROS2CLI_class()
         except Exception:
             self.skipTest("needs a real rclpy")

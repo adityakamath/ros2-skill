@@ -30,7 +30,7 @@ Ask only if the profile field is absent and the live command comes back empty.
 
 ## Rule 2 — `ros2_cli.py` is the only interface
 
-Use `CLI` for everything. Never call `ros2 ...` directly, and never run another `scripts/ros2_*.py` module directly. Use the `ros2` tool only if no skill command can do the job, and then say why. Before telling the user something can't be done, check `CLI --help` and COMMANDS.md.
+Use `CLI` for everything. Never call `ros2 ...` directly, and never run a module under `scripts/ros2skill/` directly. Use the `ros2` tool only if no skill command can do the job, and then say why. Before telling the user something can't be done, check `CLI --help` and COMMANDS.md.
 
 ## Rule 4 — Infer the goal, resolve the details
 

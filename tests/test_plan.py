@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from ros2_plan import compile_plan  # pure module: no ROS needed
+from ros2skill.motion.plan import compile_plan  # pure module: no ROS needed
 
 SUMMARY = {
     "cmd_vel_topic": "/base_controller/cmd_vel",
@@ -217,7 +217,7 @@ class TestFollowGoals(unittest.TestCase):
 
 class TestRunPlan(unittest.TestCase):
     def setUp(self):
-        from ros2_plan import run_plan
+        from ros2skill.motion.plan import run_plan
         self.run_plan = run_plan
 
     def test_runs_check_then_move_then_stop_and_reports_the_distance(self):
@@ -275,7 +275,7 @@ class TestRunPlan(unittest.TestCase):
 
 class TestGist(unittest.TestCase):
     def test_service_reply_message_is_kept(self):
-        from ros2_plan import _gist
+        from ros2skill.motion.plan import _gist
         out = {"service": "/record_waypoint", "success": True, "result": {"success": True, "message": "Waypoint 0 recorded at (1, 2)"}}
         self.assertEqual(_gist(out)["message"], "Waypoint 0 recorded at (1, 2)")
 

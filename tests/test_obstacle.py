@@ -22,12 +22,12 @@ try:
 except ImportError:  # the geometry needs numpy; everything else here does not
     np = None
 
-import ros2_fastmotion  # noqa: E402
-import ros2_motion_core  # noqa: E402
-import ros2_motionhost  # noqa: E402
-import ros2_obstacle  # noqa: E402
-import ros2_plan  # noqa: E402
-import ros2_range_sources  # noqa: E402
+from ros2skill.fastd import motion as ros2_fastmotion  # noqa: E402
+from ros2skill.motion import core as ros2_motion_core  # noqa: E402
+from ros2skill.fastd import host as ros2_motionhost  # noqa: E402
+from ros2skill.motion import obstacle as ros2_obstacle  # noqa: E402
+from ros2skill.motion import plan as ros2_plan  # noqa: E402
+from ros2skill.profile import range_sources as ros2_range_sources  # noqa: E402
 
 RADIUS = 0.17
 SCAN_SOURCE = {"type": "scan", "topic": "/scan"}
@@ -403,11 +403,11 @@ class TestResolve(unittest.TestCase):
 
     def test_prepare_guard_reads_nothing_for_a_rotation(self):
         args = types.SimpleNamespace()
-        with patch("ros2_profile_context.guard_inputs", side_effect=AssertionError("must not be called")):
+        with patch("ros2skill.profile.context.guard_inputs", side_effect=AssertionError("must not be called")):
             self.assertEqual(ros2_motion_core.prepare_guard(args, twist(wz=1.0), "/cmd_vel"), (None, None))
 
     def test_prepare_guard_never_drives_blind_after_a_failure(self):
-        with patch("ros2_profile_context.guard_inputs", side_effect=OSError("disk")):
+        with patch("ros2skill.profile.context.guard_inputs", side_effect=OSError("disk")):
             err, guard = ros2_motion_core.prepare_guard(types.SimpleNamespace(), twist(0.2), "/cmd_vel")
         self.assertTrue(err["blocked"])
         self.assertIsNone(guard)
@@ -705,7 +705,7 @@ def move_params(until, **extra):
 
 
 @patch.object(ros2_motionhost, "_types", lambda node, topic, given: given)
-@patch("ros2_safety.validate_publish", lambda topic, data, mtype: (True, "ok", None, {}))
+@patch("ros2skill.core.safety.validate_publish", lambda topic, data, mtype: (True, "ok", None, {}))
 class TestGuardedDaemonMove(unittest.TestCase):
     def run_move(self, guard, params):
         hub = FakeHub()
@@ -979,8 +979,8 @@ class TestRangeSources(unittest.TestCase):
 
 class TestProfileContext(unittest.TestCase):
     def setUp(self):
-        import ros2_profile
-        import ros2_profile_context
+        from ros2skill.profile import profile as ros2_profile
+        from ros2skill.profile import context as ros2_profile_context
         self.profile, self.context = ros2_profile, ros2_profile_context
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

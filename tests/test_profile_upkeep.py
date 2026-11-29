@@ -18,8 +18,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import ros2_profile  # noqa: E402
-import ros2_profile_context as context  # noqa: E402
+from ros2skill.profile import profile as ros2_profile  # noqa: E402
+from ros2skill.profile import context as context  # noqa: E402
 
 
 class ProfileDir(unittest.TestCase):
@@ -267,25 +267,25 @@ class TestBackgroundScans(ProfileDir):
 
 class TestDaemonKeepers(unittest.TestCase):
     def test_the_guard_keeper_warms_the_guard_and_saves_what_the_graph_shows(self):
-        import ros2_fastd
+        from ros2skill.fastd import daemon as ros2_fastd
         calls = []
         stop = RuntimeError("one round is enough")
 
         def sleep(_seconds):
             raise stop
 
-        fake_host = types.SimpleNamespace(keep_guard_warm=lambda tf: calls.append(("warm", tf)))
-        with patch.dict(sys.modules, {"ros2_motionhost": fake_host}), \
+        from ros2skill.fastd import host
+        with patch.object(host, "keep_guard_warm", lambda tf: calls.append(("warm", tf))), \
                 patch.object(ros2_fastd, "_handle_published_topics", lambda node, p: {"topics": {"/scan": "x"}}), \
                 patch.object(ros2_fastd, "_TF_BUFFER", "tf", create=True), \
-                patch("ros2_profile_context.save_live_sources", lambda topics: calls.append(("save", topics))), \
+                patch("ros2skill.profile.context.save_live_sources", lambda topics: calls.append(("save", topics))), \
                 patch.object(ros2_fastd.time, "sleep", sleep):
             with self.assertRaises(RuntimeError):
                 ros2_fastd._guard_keeper(object(), threading.Lock())
         self.assertEqual(calls, [("save", {"/scan": "x"}), ("warm", "tf")])
 
     def test_the_guard_keeper_survives_a_failing_round(self):
-        import ros2_fastd
+        from ros2skill.fastd import daemon as ros2_fastd
         rounds = []
 
         def sleep(_seconds):
@@ -303,7 +303,7 @@ class TestDaemonKeepers(unittest.TestCase):
         self.assertEqual(len(rounds), 2)
 
     def test_a_stale_daemon_is_stopped_and_replaced(self):
-        import ros2_fastmotion
+        from ros2skill.fastd import motion as ros2_fastmotion
         ran, started = [], []
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(ros2_fastmotion, "_FASTD_SOCKET", os.path.join(tmp, "fastd.sock")), \
@@ -317,13 +317,13 @@ class TestDaemonKeepers(unittest.TestCase):
         self.assertEqual(len(started), 1)
 
     def test_it_leaves_the_daemon_alone_when_starting_is_switched_off(self):
-        import ros2_fastmotion
+        from ros2skill.fastd import motion as ros2_fastmotion
         with patch.dict(os.environ, {"ROS2_SKILL_NO_AUTOSTART": "1"}), \
                 patch("subprocess.run", side_effect=AssertionError("must not stop it")):
             ros2_fastmotion.restart_stale_daemon()
 
     def test_an_old_daemon_that_does_not_know_guarded_moves_is_replaced_and_the_move_runs_locally(self):
-        import ros2_fastmotion
+        from ros2skill.fastd import motion as ros2_fastmotion
         plan = {"dry_run": False, "euclidean": True, "rotate_angle": None, "operator": "delta", "threshold": 0.3,
                 "msg_data": {}, "field_paths": ["pose.pose.position"], "use_degrees": False, "clamp_notices": [],
                 "safety_action": "ok", "safety_warning": None, "guard": {"active": True, "sensing": {}, "move": {}}}
@@ -336,7 +336,7 @@ class TestDaemonKeepers(unittest.TestCase):
         self.assertEqual(restarted, [1])
 
     def test_keep_guard_warm_only_subscribes_when_something_can_be_guarded(self):
-        import ros2_motionhost
+        from ros2skill.fastd import host as ros2_motionhost
         sensing = {"base_frame": "base_footprint", "sources": [{"type": "scan", "topic": "/scan"}], "footprint_radius_m": 0.17}
         profile = {"summary": {"cmd_vel_topic": "/cmd_vel", "obstacle_sensing": sensing}}
         hosts = []
@@ -344,12 +344,12 @@ class TestDaemonKeepers(unittest.TestCase):
         class Host:
             guard = types.SimpleNamespace(drop_idle_heavy=lambda: hosts.append("dropped"))
 
-        with patch("ros2_profile.load_profile_record", lambda **k: profile), \
+        with patch("ros2skill.profile.profile.load_profile_record", lambda **k: profile), \
                 patch.object(ros2_motionhost, "_guard_host", lambda s, tf, keeper=False: hosts.append("host") or Host()):
             self.assertTrue(ros2_motionhost.keep_guard_warm("tf"))
         self.assertEqual(hosts, ["host", "dropped"])
         hosts.clear()
-        with patch("ros2_profile.load_profile_record", lambda **k: {"summary": {"cmd_vel_topic": "/cmd_vel"}}), \
+        with patch("ros2skill.profile.profile.load_profile_record", lambda **k: {"summary": {"cmd_vel_topic": "/cmd_vel"}}), \
                 patch.object(ros2_motionhost, "_guard_host", side_effect=AssertionError("nothing to guard")):
             self.assertFalse(ros2_motionhost.keep_guard_warm("tf"))
 

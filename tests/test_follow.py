@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 try:
     import cv2
     import numpy as np
-    import ros2_snapshot as follow
+    from ros2skill.vision import follow
 except ImportError as exc:   # no numpy/opencv/rclpy: nothing to test here
     cv2 = None
     IMPORT_ERROR = exc

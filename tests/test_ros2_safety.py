@@ -14,7 +14,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 
-import ros2_safety  # noqa: E402
+from ros2skill.core import safety as ros2_safety  # noqa: E402
 
 
 class TestSafetyCore(unittest.TestCase):
@@ -169,9 +169,8 @@ class TestSafetyCore(unittest.TestCase):
 class TestSafetyHooks(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import ros2_action
-        import ros2_topic
-
+        from ros2skill.ros import action as ros2_action
+        from ros2skill.ros import topic as ros2_topic
         cls.ros2_action = ros2_action
         cls.ros2_topic = ros2_topic
 

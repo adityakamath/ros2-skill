@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 try:
     from rclpy.qos import ReliabilityPolicy, qos_profile_sensor_data, qos_profile_system_default
-    import ros2_topic
+    from ros2skill.ros import topic as ros2_topic
     _IMPORT_ERROR = None
 except Exception as exc:  # no ROS 2 environment
     _IMPORT_ERROR = exc

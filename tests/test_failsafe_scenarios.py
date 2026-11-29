@@ -12,11 +12,9 @@ from unittest.mock import Mock, patch, MagicMock, call
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-import ros2_mission
-import ros2_safety
-import ros2_watchdog
-
-
+from ros2skill.nav import mission as ros2_mission
+from ros2skill.core import safety as ros2_safety
+from ros2skill.process import watchdog as ros2_watchdog
 class TestWatchdogFailSafeHardened(unittest.TestCase):
     """Test the explicit stale-session and disconnect fail-safe path."""
 
@@ -28,7 +26,7 @@ class TestWatchdogFailSafeHardened(unittest.TestCase):
             sentinel.parent.mkdir(parents=True, exist_ok=True)
             sentinel.write_text(json.dumps({"created_at": time.time() - 30.0}), encoding="utf-8")
 
-            with patch("ros2_safety.subprocess.run") as mock_run:
+            with patch("ros2skill.core.safety.subprocess.run") as mock_run:
                 mock_run.return_value = Mock(returncode=0, stdout="stopped", stderr="")
                 result = ros2_safety.trigger_fail_safe(
                     reason="heartbeat stale",
@@ -63,9 +61,9 @@ class TestWatchdogTimeout(unittest.TestCase):
         import shutil
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
-    @patch('ros2_watchdog.fire_estop')
-    @patch('ros2_watchdog.SENTINEL')
-    @patch('ros2_watchdog.LOG_PATH')
+    @patch('ros2skill.process.watchdog.fire_estop')
+    @patch('ros2skill.process.watchdog.SENTINEL')
+    @patch('ros2skill.process.watchdog.LOG_PATH')
     def test_watchdog_fires_on_stale_sentinel(self, mock_log_path, mock_sentinel, mock_estop):
         """Test that watchdog fires estop when sentinel is stale."""
         mock_sentinel.__str__ = lambda x: self.sentinel_path
@@ -79,14 +77,14 @@ class TestWatchdogTimeout(unittest.TestCase):
         mock_estop.return_value = {"returncode": 0, "stdout": "estop triggered", "stderr": ""}
         
         # Mock main to run once and exit
-        with patch('ros2_watchdog.main') as mock_main:
+        with patch('ros2skill.process.watchdog.main') as mock_main:
             # Simulate watchdog detecting stale sentinel
             mtime = os.path.getmtime(self.sentinel_path)
             age = time.time() - mtime
             
             self.assertGreater(age, 5.0)  # Should be stale
 
-    @patch('ros2_watchdog.fire_estop')
+    @patch('ros2skill.process.watchdog.fire_estop')
     def test_watchdog_writes_log_on_timeout(self, mock_estop):
         """Test that watchdog writes log entry when timeout occurs."""
         # Create stale sentinel
@@ -210,8 +208,8 @@ class TestMissionStateCorruption(unittest.TestCase):
         result = ros2_mission.load_state(mission_id)
         self.assertIsNone(result)
 
-    @patch('ros2_mission._step_handlers')
-    @patch('ros2_mission._mission_fail_safe')
+    @patch('ros2skill.nav.mission._step_handlers')
+    @patch('ros2skill.nav.mission._mission_fail_safe')
     def test_mission_handles_vanished_state_mid_execution(self, mock_fail_safe, mock_handlers):
         """Test that mission triggers fail-safe when state file vanishes."""
         mission_id = "vanishing_test"
@@ -225,13 +223,13 @@ class TestMissionStateCorruption(unittest.TestCase):
         mock_handlers.return_value = {"go": Mock()}
         
         # Mock _wait_for_resume to simulate state vanishing
-        with patch('ros2_mission._wait_for_resume', return_value=None):
+        with patch('ros2skill.nav.mission._wait_for_resume', return_value=None):
             result = ros2_mission.run_mission(mission_id)
         
         self.assertEqual(result, 1)  # Should return error
         # Fail-safe should have been called by _wait_for_resume
 
-    @patch('ros2_mission._step_handlers')
+    @patch('ros2skill.nav.mission._step_handlers')
     def test_mission_handles_corrupted_state_mid_execution(self, mock_handlers):
         """Test that mission detects corrupted state during execution."""
         mission_id = "corrupt_mid_test"
@@ -260,9 +258,9 @@ class TestMissionStateCorruption(unittest.TestCase):
                 # Later calls return None (simulating corruption)
                 return None
         
-        with patch('ros2_mission.load_state', side_effect=mock_load):
-            with patch('ros2_mission._capture_output', return_value={"success": True}):
-                with patch('ros2_mission._wait_for_resume') as mock_wait:
+        with patch('ros2skill.nav.mission.load_state', side_effect=mock_load):
+            with patch('ros2skill.nav.mission._capture_output', return_value={"success": True}):
+                with patch('ros2skill.nav.mission._wait_for_resume') as mock_wait:
                     # First wait returns running state
                     mock_wait.return_value = {"mission_id": mission_id, "status": "running"}
                     result = ros2_mission.run_mission(mission_id)
@@ -284,8 +282,8 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
         shutil.rmtree(self.test_dir, ignore_errors=True)
         ros2_mission._MISSION_DIR = self.old_mission_dir
 
-    @patch('ros2_nav2.cmd_nav2_cancel')
-    @patch('ros2_mission._capture_output')
+    @patch('ros2skill.nav.nav2.cmd_nav2_cancel')
+    @patch('ros2skill.nav.mission._capture_output')
     def test_fail_safe_on_state_vanish(self, mock_capture, mock_cancel):
         """Test fail-safe behavior when state file vanishes."""
         mission_id = "vanish_test"
@@ -307,8 +305,8 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
         self.assertEqual(final_state["status"], "failed")
         self.assertIn("vanish", final_state["failure_reason"])
 
-    @patch('ros2_nav2.cmd_nav2_cancel')
-    @patch('ros2_mission._capture_output')
+    @patch('ros2skill.nav.nav2.cmd_nav2_cancel')
+    @patch('ros2skill.nav.mission._capture_output')
     def test_fail_safe_when_nav2_unavailable(self, mock_capture, mock_cancel):
         """Test fail-safe handles nav2 being unavailable."""
         mission_id = "nav2_down_test"
@@ -331,8 +329,8 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
         final_state = ros2_mission.load_state(mission_id)
         self.assertEqual(final_state["status"], "failed")
 
-    @patch('ros2_nav2.cmd_nav2_cancel')
-    @patch('ros2_mission._capture_output')
+    @patch('ros2skill.nav.nav2.cmd_nav2_cancel')
+    @patch('ros2skill.nav.mission._capture_output')
     def test_fail_safe_on_keyboard_interrupt(self, mock_capture, mock_cancel):
         """Test fail-safe behavior on keyboard interrupt simulation."""
         mission_id = "interrupt_test"
@@ -351,8 +349,8 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
         self.assertEqual(final_state["status"], "failed")
         self.assertIn("interrupt", final_state["failure_reason"])
 
-    @patch('ros2_mission._step_handlers')
-    @patch('ros2_mission._mission_fail_safe')
+    @patch('ros2skill.nav.mission._step_handlers')
+    @patch('ros2skill.nav.mission._mission_fail_safe')
     def test_fail_safe_preserves_history(self, mock_fail_safe, mock_handlers):
         """Test that fail-safe preserves execution history."""
         mission_id = "history_test"
@@ -370,8 +368,8 @@ class TestMissionFailSafeScenarios(unittest.TestCase):
         mock_handlers.return_value = {"go": mock_go}
         
         # First step succeeds, second step triggers cancel
-        with patch('ros2_mission._capture_output', return_value={"success": True}):
-            with patch('ros2_mission._wait_for_resume') as mock_wait:
+        with patch('ros2skill.nav.mission._capture_output', return_value={"success": True}):
+            with patch('ros2skill.nav.mission._wait_for_resume') as mock_wait:
                 # First call returns running, second returns canceling
                 mock_wait.side_effect = [
                     {"mission_id": mission_id, "status": "running"},
@@ -460,7 +458,7 @@ class TestMissionStepHandlerFailures(unittest.TestCase):
         shutil.rmtree(self.test_dir, ignore_errors=True)
         ros2_mission._MISSION_DIR = self.old_mission_dir
 
-    @patch('ros2_mission._step_handlers')
+    @patch('ros2skill.nav.mission._step_handlers')
     def test_mission_handles_handler_exception(self, mock_handlers):
         """Test mission handles exceptions from step handlers."""
         mission_id = "handler_exception_test"
@@ -477,14 +475,14 @@ class TestMissionStepHandlerFailures(unittest.TestCase):
         
         # _capture_output should catch the exception
         # We need to mock _capture_output to return an error
-        with patch('ros2_mission._capture_output', return_value={"error": "handler exception"}):
+        with patch('ros2skill.nav.mission._capture_output', return_value={"error": "handler exception"}):
             result = ros2_mission.run_mission(mission_id)
         
         self.assertEqual(result, 1)  # Should fail
         final_state = ros2_mission.load_state(mission_id)
         self.assertEqual(final_state["status"], "failed")
 
-    @patch('ros2_mission._step_handlers')
+    @patch('ros2skill.nav.mission._step_handlers')
     def test_mission_handles_handler_timeout(self, mock_handlers):
         """Test mission handles step timeouts."""
         mission_id = "timeout_test"
@@ -499,14 +497,14 @@ class TestMissionStepHandlerFailures(unittest.TestCase):
         mock_handlers.return_value = {"go": mock_go}
         
         # Simulate timeout by returning timeout error
-        with patch('ros2_mission._capture_output', return_value={"error": "timeout", "blocked": True}):
+        with patch('ros2skill.nav.mission._capture_output', return_value={"error": "timeout", "blocked": True}):
             result = ros2_mission.run_mission(mission_id)
         
         self.assertEqual(result, 1)
         final_state = ros2_mission.load_state(mission_id)
         self.assertEqual(final_state["status"], "failed")
 
-    @patch('ros2_mission._step_handlers')
+    @patch('ros2skill.nav.mission._step_handlers')
     def test_mission_records_partial_success_before_failure(self, mock_handlers):
         """Test that mission records successful steps before failure."""
         mission_id = "partial_success_test"
@@ -525,7 +523,7 @@ class TestMissionStepHandlerFailures(unittest.TestCase):
         mock_handlers.return_value = {"go": mock_go}
         
         # First two succeed, third fails
-        with patch('ros2_mission._capture_output') as mock_capture:
+        with patch('ros2skill.nav.mission._capture_output') as mock_capture:
             mock_capture.side_effect = [
                 {"success": True},
                 {"success": True},

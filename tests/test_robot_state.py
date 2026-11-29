@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from ros2_robot_state import last_setbool_state  # pure function: no ROS needed
+from ros2skill.core.state import last_setbool_state  # pure function: no ROS needed
 
 
 def ev(etype, seq, request=None, response=None, gid=(1, 2)):
@@ -42,7 +42,7 @@ if __name__ == "__main__":
 
 
 try:
-    from ros2_preflight import _drop_keys, robot_state_blockers
+    from ros2skill.core.preflight import _drop_keys, robot_state_blockers
     _PREFLIGHT_ERR = None
 except Exception as exc:  # no ROS 2 environment
     _PREFLIGHT_ERR = exc
@@ -73,13 +73,13 @@ class TestRobotStateBlockers(unittest.TestCase):
 @unittest.skipIf(_PREFLIGHT_ERR, f"ros2_preflight not importable: {_PREFLIGHT_ERR}")
 class TestBattery(unittest.TestCase):
     def test_percent_accepts_fraction_or_percent_scales(self):
-        from ros2_preflight import battery_percent
+        from ros2skill.core.preflight import battery_percent
         self.assertEqual(battery_percent(0.5), 50.0)
         self.assertEqual(battery_percent(62.8), 62.8)
         self.assertIsNone(battery_percent(None))
 
     def test_blockers_and_warnings_use_system_battery_thresholds(self):
-        from ros2_preflight import battery_blockers
+        from ros2skill.core.preflight import battery_blockers
         self.assertIn("critical", battery_blockers(15)[0][0])
         self.assertEqual(battery_blockers(25)[0], [])
         self.assertIn("low", battery_blockers(25)[1][0])

@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 try:
-    from ros2_utils import dict_to_msg, get_msg_type
+    from ros2skill.core.utils import dict_to_msg, get_msg_type
     _ERR = None if get_msg_type("geometry_msgs/msg/Twist") else "geometry_msgs unavailable"
 except Exception as exc:
     _ERR = str(exc)
@@ -38,7 +38,7 @@ class TestStampingPublisher(unittest.TestCase):
     def test_zero_stamp_is_replaced_and_real_stamp_kept(self):
         from types import SimpleNamespace
         from unittest.mock import MagicMock
-        import ros2_topic
+        from ros2skill.ros import topic as ros2_topic
         sent = []
         node = MagicMock()
         node.get_clock.return_value.now.return_value.to_msg.return_value = "NOW"

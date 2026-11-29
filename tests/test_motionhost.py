@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import ros2_motion_core  # noqa: E402
-import ros2_fastmotion  # noqa: E402
-import ros2_motionhost  # noqa: E402
+from ros2skill.motion import core as ros2_motion_core  # noqa: E402
+from ros2skill.fastd import motion as ros2_fastmotion  # noqa: E402
+from ros2skill.fastd import host as ros2_motionhost  # noqa: E402
 
 
 def odom(x=0.0, y=0.0, yaw=0.0):
@@ -81,7 +81,7 @@ class TestConditionTracker(unittest.TestCase):
 
 
 @patch.object(ros2_motionhost, "_types", lambda node, topic, given: given)
-@patch("ros2_safety.validate_publish", lambda topic, data, mtype: (True, "ok", None, {}))
+@patch("ros2skill.core.safety.validate_publish", lambda topic, data, mtype: (True, "ok", None, {}))
 class TestRunMove(unittest.TestCase):
     def setUp(self):
         self.hub = FakeHub()
@@ -129,7 +129,7 @@ class TestRunMove(unittest.TestCase):
         self.assertGreaterEqual(self.hub.zeros, 4)
 
     def test_timeout_reports_not_met_and_still_zeroes(self):
-        with patch("ros2_profile.load_profile_summary", lambda readonly=False: None):
+        with patch("ros2skill.profile.profile.load_profile_summary", lambda readonly=False: None):
             thread, box = self.run_in_thread(dict(MOVE, timeout=0.3))
             thread.join(5)
         self.assertFalse(box["r"]["success"])
@@ -193,7 +193,7 @@ class TestClientContract(unittest.TestCase):
 
 class TestPreflightInDaemon(unittest.TestCase):
     def test_blocks_when_odometry_is_moving_and_reports_state(self):
-        import ros2_preflight
+        from ros2skill.core import preflight as ros2_preflight
         moving = odom()
         moving["twist"]["twist"]["linear"]["x"] = 0.2
         params = {"controller": "base_controller", "odom_topic": "/odom"}
@@ -206,7 +206,7 @@ class TestPreflightInDaemon(unittest.TestCase):
             self.assertTrue(ready["ready_for_motion"])
 
     def test_missing_odometry_is_an_error_with_the_controller(self):
-        import ros2_preflight
+        from ros2skill.core import preflight as ros2_preflight
         out = ros2_preflight.preflight_in_daemon(
             {"controller": "c", "odom_topic": "/odom"}, lambda p: {"controllers": []}, lambda p: {"error": "Timeout"})
         self.assertEqual(out["error"], "Timeout")
@@ -257,7 +257,7 @@ class TestSingleBeamGuard(unittest.TestCase):
         return types.SimpleNamespace(**base)
 
     def test_a_single_beam_condition_is_refused_with_a_hint(self):
-        from ros2_motion_core import prepare_publish_until
+        from ros2skill.motion.core import prepare_publish_until
         for field in ("ranges.0", "ranges.180", "ranges[3]", "ranges.-1", "ranges.+0", "ranges[-2]"):
             err, plan = prepare_publish_until(self.args(field=[field]))
             self.assertIsNone(plan, field)
@@ -265,9 +265,9 @@ class TestSingleBeamGuard(unittest.TestCase):
             self.assertIn("--allow-single-beam", err["hint"])
 
     def test_override_other_fields_and_distance_moves_are_not_affected(self):
-        from ros2_motion_core import prepare_publish_until
-        with patch("ros2_safety.validate_publish", lambda *a, **k: (True, "ok", None, {})), \
-                patch("ros2_safety.heartbeat_touch", lambda *a, **k: None):
+        from ros2skill.motion.core import prepare_publish_until
+        with patch("ros2skill.core.safety.validate_publish", lambda *a, **k: (True, "ok", None, {})), \
+                patch("ros2skill.core.safety.heartbeat_touch", lambda *a, **k: None):
             self.assertIsNone(prepare_publish_until(self.args(allow_single_beam=True))[0])
             self.assertIsNone(prepare_publish_until(self.args(field=["range"]))[0])
             self.assertIsNone(prepare_publish_until(self.args(field=["pose.pose.position"], euclidean=True, delta=0.3,

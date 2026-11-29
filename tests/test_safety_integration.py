@@ -13,8 +13,8 @@ from unittest.mock import Mock, patch, MagicMock, call
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-import ros2_safety
-from ros2_safety import DEFAULT_CONFIG
+from ros2skill.core import safety as ros2_safety
+from ros2skill.core.safety import DEFAULT_CONFIG
 
 
 class TestVelocityLimitEnforcement(unittest.TestCase):

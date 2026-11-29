@@ -12,9 +12,7 @@ from unittest.mock import Mock, patch, MagicMock
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-import ros2_mission
-
-
+from ros2skill.nav import mission as ros2_mission
 class TestMissionState(unittest.TestCase):
     """Test mission state file management."""
 
@@ -127,7 +125,7 @@ class TestMissionExecution(unittest.TestCase):
         shutil.rmtree(self.test_dir, ignore_errors=True)
         ros2_mission._MISSION_DIR = self.old_mission_dir
 
-    @patch('ros2_mission._step_handlers')
+    @patch('ros2skill.nav.mission._step_handlers')
     def test_successful_mission_execution(self, mock_handlers):
         """Test a mission that completes successfully."""
         # Create initial state
@@ -150,7 +148,7 @@ class TestMissionExecution(unittest.TestCase):
         }
         
         # Mock _capture_output to return success results
-        with patch('ros2_mission._capture_output') as mock_capture:
+        with patch('ros2skill.nav.mission._capture_output') as mock_capture:
             mock_capture.side_effect = [
                 {"success": True},
                 {"success": True},
@@ -167,7 +165,7 @@ class TestMissionExecution(unittest.TestCase):
         self.assertEqual(len(final_state.get("history", [])), 2)
         self.assertTrue(all(h["ok"] for h in final_state["history"]))
 
-    @patch('ros2_mission._step_handlers')
+    @patch('ros2skill.nav.mission._step_handlers')
     def test_mission_fails_on_step_error(self, mock_handlers):
         """Test that a mission fails when a step returns an error."""
         state = {
@@ -183,7 +181,7 @@ class TestMissionExecution(unittest.TestCase):
         mock_go = Mock()
         mock_handlers.return_value = {"go": mock_go}
         
-        with patch('ros2_mission._capture_output') as mock_capture:
+        with patch('ros2skill.nav.mission._capture_output') as mock_capture:
             mock_capture.side_effect = [
                 {"success": True},
                 {"error": "Goal aborted"},
@@ -202,7 +200,7 @@ class TestMissionExecution(unittest.TestCase):
         self.assertTrue(final_state["history"][0]["ok"])
         self.assertFalse(final_state["history"][1]["ok"])
 
-    @patch('ros2_mission._step_handlers')
+    @patch('ros2skill.nav.mission._step_handlers')
     def test_mission_with_unknown_step_type(self, mock_handlers):
         """Test that mission fails with unknown step type."""
         state = {
@@ -262,7 +260,7 @@ class TestMissionPauseResume(unittest.TestCase):
     def test_wait_for_resume_vanished_state(self):
         """Test _wait_for_resume handles vanished state file."""
         # Don't create a state file
-        with patch('ros2_mission._mission_fail_safe') as mock_fail_safe:
+        with patch('ros2skill.nav.mission._mission_fail_safe') as mock_fail_safe:
             result = ros2_mission._wait_for_resume("nonexistent")
         
         self.assertIsNone(result)
@@ -289,7 +287,7 @@ class TestMissionPauseResume(unittest.TestCase):
                 # Then return running
                 return {"mission_id": mission_id, "status": "running"}
         
-        with patch('ros2_mission.load_state', side_effect=mock_load):
+        with patch('ros2skill.nav.mission.load_state', side_effect=mock_load):
             result = ros2_mission._wait_for_resume("test_pause_resume")
         
         self.assertIsNotNone(result)
@@ -311,8 +309,8 @@ class TestMissionFailSafe(unittest.TestCase):
         shutil.rmtree(self.test_dir, ignore_errors=True)
         ros2_mission._MISSION_DIR = self.old_mission_dir
 
-    @patch('ros2_nav2.cmd_nav2_cancel')
-    @patch('ros2_mission._capture_output')
+    @patch('ros2skill.nav.nav2.cmd_nav2_cancel')
+    @patch('ros2skill.nav.mission._capture_output')
     def test_fail_safe_cancels_nav2(self, mock_capture, mock_cancel):
         """Test that fail-safe calls nav2 cancel."""
         state = {
@@ -328,8 +326,8 @@ class TestMissionFailSafe(unittest.TestCase):
         # Verify nav2 cancel was attempted
         mock_capture.assert_called_once()
 
-    @patch('ros2_nav2.cmd_nav2_cancel')
-    @patch('ros2_mission._capture_output')
+    @patch('ros2skill.nav.nav2.cmd_nav2_cancel')
+    @patch('ros2skill.nav.mission._capture_output')
     def test_fail_safe_updates_state(self, mock_capture, mock_cancel):
         """Test that fail-safe updates mission state to failed."""
         state = {
@@ -346,8 +344,8 @@ class TestMissionFailSafe(unittest.TestCase):
         self.assertEqual(final_state["status"], "failed")
         self.assertEqual(final_state["failure_reason"], "connection lost")
 
-    @patch('ros2_nav2.cmd_nav2_cancel')
-    @patch('ros2_mission._capture_output')
+    @patch('ros2skill.nav.nav2.cmd_nav2_cancel')
+    @patch('ros2skill.nav.mission._capture_output')
     def test_fail_safe_handles_cancel_exception(self, mock_capture, mock_cancel):
         """Test that fail-safe handles exceptions during nav2 cancel gracefully."""
         state = {
@@ -380,8 +378,8 @@ class TestMissionCancel(unittest.TestCase):
         shutil.rmtree(self.test_dir, ignore_errors=True)
         ros2_mission._MISSION_DIR = self.old_mission_dir
 
-    @patch('ros2_mission._step_handlers')
-    @patch('ros2_mission._mission_fail_safe')
+    @patch('ros2skill.nav.mission._step_handlers')
+    @patch('ros2skill.nav.mission._mission_fail_safe')
     def test_mission_canceled_mid_execution(self, mock_fail_safe, mock_handlers):
         """Test that mission detects cancel status and exits."""
         state = {
@@ -409,8 +407,8 @@ class TestMissionCancel(unittest.TestCase):
                 # Second call: return canceling
                 return {"mission_id": mission_id, "status": "canceling"}
         
-        with patch('ros2_mission._wait_for_resume', side_effect=mock_wait):
-            with patch('ros2_mission._capture_output', return_value={"success": True}):
+        with patch('ros2skill.nav.mission._wait_for_resume', side_effect=mock_wait):
+            with patch('ros2skill.nav.mission._capture_output', return_value={"success": True}):
                 result = ros2_mission.run_mission("test_cancel_mid")
         
         # Should return 2 for canceled
