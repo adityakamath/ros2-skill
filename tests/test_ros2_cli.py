@@ -5211,12 +5211,12 @@ class TestRecentFeatureOutput(unittest.TestCase):
 
 
 class TestFoxglove(unittest.TestCase):
-    """Unit tests for ros2_foxglove: cmd_foxglove_start/stop/status."""
+    """Unit tests for foxglove_cmds: cmd_foxglove_start/stop/status."""
 
     def setUp(self):
         _setup_ros_mocks()
-        from ros2skill.process import foxglove as ros2_foxglove
-        self.mod = ros2_foxglove
+        from ros2skill.process import foxglove as foxglove_cmds
+        self.mod = foxglove_cmds
 
     # ------------------------------------------------------------------ helpers
 
