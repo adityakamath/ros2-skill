@@ -18,7 +18,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ros2skill.profile import profile as ros2_profile  # noqa: E402
+from ros2skill.profile import profile as robot_profile  # noqa: E402
 from ros2skill.profile import context  # noqa: E402
 
 
@@ -27,34 +27,34 @@ class ProfileDir(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name) / "profiles"
-        patcher = patch.object(ros2_profile, "_PROFILES_DIR", self.dir)
+        patcher = patch.object(robot_profile, "_PROFILES_DIR", self.dir)
         patcher.start()
         self.addCleanup(patcher.stop)
-        ros2_profile._RECORD_CACHE.clear()
+        robot_profile._RECORD_CACHE.clear()
 
     def write(self, name="bot", **extra):
         profile = {"robot_name": name, "summary": {"robot_type": "mobile_base",
                                       "obstacle_sensing": {"version": 1, "sources": [], "live_verified": False}},
                    **extra}
-        ros2_profile._save_profile(profile, name=name)
+        robot_profile._save_profile(profile, name=name)
         return profile
 
 
 class TestNoLostUpdates(ProfileDir):
     def test_a_scan_that_writes_without_overrides_keeps_what_a_person_stored(self):
         self.write(annotations=[{"note": "dock left"}], obstacle_overrides={"footprint_radius_m": 0.25})
-        ros2_profile._save_profile({"robot_name": "bot", "summary": {"fresh": True}}, name="bot")   # what a scan writes
-        saved = ros2_profile._load_profile("bot")
+        robot_profile._save_profile({"robot_name": "bot", "summary": {"fresh": True}}, name="bot")   # what a scan writes
+        saved = robot_profile._load_profile("bot")
         self.assertEqual(saved["obstacle_overrides"], {"footprint_radius_m": 0.25})
         self.assertEqual(saved["annotations"], [{"note": "dock left"}])
         self.assertTrue(saved["summary"]["fresh"])
 
     def test_clearing_overrides_on_purpose_is_not_undone(self):
         self.write(obstacle_overrides={"footprint_radius_m": 0.25})
-        profile = ros2_profile._load_profile("bot")
+        profile = robot_profile._load_profile("bot")
         profile["obstacle_overrides"] = {}
-        ros2_profile._save_profile(profile, name="bot")
-        self.assertEqual(ros2_profile._load_profile("bot")["obstacle_overrides"], {})
+        robot_profile._save_profile(profile, name="bot")
+        self.assertEqual(robot_profile._load_profile("bot")["obstacle_overrides"], {})
 
     def test_concurrent_read_modify_write_loses_nothing(self):
         self.write()
@@ -63,23 +63,23 @@ class TestNoLostUpdates(ProfileDir):
             def mutate(profile):
                 profile.setdefault("added", []).append(index)
                 time.sleep(0.002)
-            ros2_profile.update_profile("bot", mutate)
+            robot_profile.update_profile("bot", mutate)
 
         threads = [threading.Thread(target=add, args=(i,)) for i in range(25)]
         [t.start() for t in threads]
         [t.join() for t in threads]
-        self.assertEqual(sorted(ros2_profile._load_profile("bot")["added"]), list(range(25)))
+        self.assertEqual(sorted(robot_profile._load_profile("bot")["added"]), list(range(25)))
 
     def test_update_that_changes_nothing_writes_nothing(self):
         self.write()
         before = (self.dir / "bot_profile.json").stat().st_mtime_ns
-        self.assertIsNotNone(ros2_profile.update_profile("bot", lambda p: False))
+        self.assertIsNotNone(robot_profile.update_profile("bot", lambda p: False))
         self.assertEqual((self.dir / "bot_profile.json").stat().st_mtime_ns, before)
-        self.assertIsNone(ros2_profile.update_profile("nobody", lambda p: None))
+        self.assertIsNone(robot_profile.update_profile("nobody", lambda p: None))
 
     def test_the_lock_is_reentrant(self):
-        with ros2_profile.profile_lock():
-            with ros2_profile.profile_lock():
+        with robot_profile.profile_lock():
+            with robot_profile.profile_lock():
                 self.write()
 
     def test_set_obstacle_and_live_source_merge_do_not_overwrite_each_other(self):
@@ -92,13 +92,13 @@ class TestNoLostUpdates(ProfileDir):
         def merge():
             results.append(context.save_live_sources(graph))
 
-        with patch.object(ros2_profile, "load_profile_record", lambda *a, **k: ros2_profile._load_profile("bot")):
+        with patch.object(robot_profile, "load_profile_record", lambda *a, **k: robot_profile._load_profile("bot")):
             thread = threading.Thread(target=merge)
             thread.start()
             with contextlib.redirect_stdout(io.StringIO()):
                 context.cmd_profile_set_obstacle(args)
             thread.join()
-        saved = ros2_profile._load_profile("bot")
+        saved = robot_profile._load_profile("bot")
         self.assertEqual(saved["obstacle_overrides"]["footprint_radius_m"], 0.22)
         self.assertEqual([s["topic"] for s in saved["summary"]["obstacle_sensing"]["sources"]], ["/scan"])
 
@@ -113,28 +113,28 @@ class TestCommandsEditTheLatestProfile(ProfileDir):
             inside.set()
             time.sleep(0.15)   # the annotate command starts while this is still being written
 
-        changer = threading.Thread(target=lambda: ros2_profile.update_profile("bot", slow_change))
+        changer = threading.Thread(target=lambda: robot_profile.update_profile("bot", slow_change))
         changer.start()
         inside.wait(2)
         with contextlib.redirect_stdout(io.StringIO()):
             try:
-                ros2_profile.cmd_profile_annotate(types.SimpleNamespace(text="dock is left", name="bot"))
+                robot_profile.cmd_profile_annotate(types.SimpleNamespace(text="dock is left", name="bot"))
             except SystemExit:
                 pass
         changer.join()
-        saved = ros2_profile._load_profile("bot")
+        saved = robot_profile._load_profile("bot")
         self.assertEqual(saved["obstacle_overrides"], {"footprint_radius_m": 0.25})
         self.assertEqual([a["note"] for a in saved["annotations"]], ["dock is left"])
 
     def test_a_scan_commit_keeps_what_was_stored_while_it_ran(self):
         self.write(obstacle_overrides={"footprint_radius_m": 0.2}, annotations=[{"note": "old"}])
-        started_with = ros2_profile._load_profile("bot")                   # what a scan reads first
+        started_with = robot_profile._load_profile("bot")                   # what a scan reads first
         self.assertEqual(started_with["obstacle_overrides"]["footprint_radius_m"], 0.2)
-        ros2_profile.update_profile("bot", lambda p: p.update(obstacle_overrides={"footprint_radius_m": 0.3},
+        robot_profile.update_profile("bot", lambda p: p.update(obstacle_overrides={"footprint_radius_m": 0.3},
                                                               annotations=[{"note": "old"}, {"note": "new"}]))
         fresh = {"robot_name": "bot", "summary": {"scanned": True}}      # what the scan finally writes: no user keys
-        ros2_profile._save_profile(fresh, name="bot")
-        saved = ros2_profile._load_profile("bot")
+        robot_profile._save_profile(fresh, name="bot")
+        saved = robot_profile._load_profile("bot")
         self.assertEqual(saved["obstacle_overrides"]["footprint_radius_m"], 0.3)
         self.assertEqual(len(saved["annotations"]), 2)
 
@@ -151,7 +151,7 @@ class TestBackgroundScans(ProfileDir):
     def stale_profile(self, **extra):
         profile = self.write(workspace=str(self.ws), pkg_filter=["bot"], source_stamp=1.0, **extra)
         (self.ws / "src" / "package.xml").write_text("<package/>")   # newer than the stamp
-        ros2_profile._RECORD_CACHE.clear()
+        robot_profile._RECORD_CACHE.clear()
         return profile
 
     def test_changed_sources_serve_the_old_profile_at_once_and_rescan_in_the_background(self):
@@ -178,7 +178,7 @@ class TestBackgroundScans(ProfileDir):
     def test_an_empty_package_filter_is_passed_on_as_empty_not_derived_from_the_name(self):
         self.write(workspace=str(self.ws), pkg_filter=[], source_stamp=1.0)
         (self.ws / "src" / "package.xml").write_text("<package/>")
-        ros2_profile._RECORD_CACHE.clear()
+        robot_profile._RECORD_CACHE.clear()
         calls = []
         with patch.object(context, "_run_scan", lambda command, **fields: calls.append(fields)):
             context.ensure_current(wait=True)
@@ -189,7 +189,7 @@ class TestBackgroundScans(ProfileDir):
     def test_a_missing_profile_starts_a_background_build_and_says_so(self):
         info = {"pid": 4242, "started": time.time() - 5, "command": "scan"}
         started = []
-        with patch.object(ros2_profile, "_discover_workspace", lambda *a: (str(self.ws), "found")), \
+        with patch.object(robot_profile, "_discover_workspace", lambda *a: (str(self.ws), "found")), \
                 patch.object(context, "start_background_scan", lambda command, argv: started.append(command) or info), \
                 patch.object(context, "_run_scan", side_effect=AssertionError("must not wait for a scan")):
             profile, changed, problem = context.ensure_current(wait=False)
@@ -245,11 +245,11 @@ class TestBackgroundScans(ProfileDir):
     def test_a_motion_command_never_scans_for_an_older_profile(self):
         record = self.stale_profile()
         record["summary"].pop("obstacle_sensing")
-        ros2_profile._save_profile(record, name="bot")
-        ros2_profile._RECORD_CACHE.clear()
+        robot_profile._save_profile(record, name="bot")
+        robot_profile._RECORD_CACHE.clear()
         with patch.object(context, "_run_scan", side_effect=AssertionError("scan")), \
                 patch.object(context, "start_background_scan", side_effect=AssertionError("background scan")), \
-                patch.object(ros2_profile, "_run_static_scan", side_effect=AssertionError("workspace read")):
+                patch.object(robot_profile, "_run_static_scan", side_effect=AssertionError("workspace read")):
             profile, changed, _problem = context.ensure_current(check_sources=False, wait=False, quick=True)
         self.assertEqual(changed, "added obstacle sensing")
         self.assertTrue(profile["summary"]["obstacle_sensing"]["incomplete"])

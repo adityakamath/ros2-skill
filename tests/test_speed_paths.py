@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 try:
     from ros2skill.core import utils
     from ros2skill.ros import topic
-    from ros2skill.profile import profile as ros2_profile
+    from ros2skill.profile import profile as robot_profile
     _ERR = None
 except Exception as exc:  # no ROS 2 environment
     _ERR = exc
@@ -41,13 +41,13 @@ class TestSpeedPaths(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "bot_profile.json"
             path.write_text(json.dumps({"robot_name": "bot", "summary": {"x": 1}}))
-            with patch.object(ros2_profile, "_load_profile_record_uncached", wraps=ros2_profile._load_profile_record_uncached) as slow:
-                first = ros2_profile.load_profile_record(profiles_dir=d)
-                second = ros2_profile.load_profile_record(profiles_dir=d)
+            with patch.object(robot_profile, "_load_profile_record_uncached", wraps=robot_profile._load_profile_record_uncached) as slow:
+                first = robot_profile.load_profile_record(profiles_dir=d)
+                second = robot_profile.load_profile_record(profiles_dir=d)
                 self.assertEqual(first, second)
                 self.assertEqual(slow.call_count, 1)
                 path.write_text(json.dumps({"robot_name": "bot", "summary": {"x": 2, "more": True}}))
-                self.assertEqual(ros2_profile.load_profile_record(profiles_dir=d)["summary"]["x"], 2)
+                self.assertEqual(robot_profile.load_profile_record(profiles_dir=d)["summary"]["x"], 2)
                 self.assertEqual(slow.call_count, 2)
 
 
