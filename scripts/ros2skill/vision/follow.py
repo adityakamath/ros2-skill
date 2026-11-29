@@ -433,8 +433,8 @@ def run_local(params):
                 break
         if not image_topic:
             return {"error": "no colour camera topic found: pass --image-topic"}
-        if image_topic.endswith(("/compressed", "compressedDepth")):
-            return {"error": f"{image_topic} is a compressed image; pass the raw topic with --image-topic"}
+        if image_topic.endswith("compressedDepth"):
+            return {"error": f"{image_topic} is a compressed depth image; pass a colour topic with --image-topic"}
         if camera_rotation(image_topic, False)[0]:
             return {"error": f"{image_topic} is rotated by the profile; follow needs an upright image (set --image-topic to an unrotated camera)"}
         info_topic = params["info_topic"] or image_topic.rsplit("/", 1)[0] + "/camera_info"

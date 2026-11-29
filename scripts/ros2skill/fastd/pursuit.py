@@ -20,7 +20,7 @@ _COUNTER = [0]
 class _Eyes:
     """A node with its own executor thread and one ``Camera`` on it, kept for the daemon's life."""
 
-    def __init__(self, image_topic, info_topic, depth_topic):
+    def __init__(self, image_topic, info_topic):
         import rclpy
         from rclpy.node import Node
 
@@ -28,7 +28,7 @@ class _Eyes:
 
         _COUNTER[0] += 1
         self.node = Node(f"skill_fastd_eyes_{_COUNTER[0]}")
-        self.camera = Camera(self.node, image_topic, info_topic, depth_topic)
+        self.camera = Camera(self.node, image_topic, info_topic)
         self.executor = rclpy.executors.SingleThreadedExecutor()
         self.executor.add_node(self.node)
         threading.Thread(target=self.executor.spin, daemon=True).start()
@@ -47,8 +47,8 @@ class _Eyes:
             pass
 
 
-def _eyes(image_topic, info_topic, depth_topic):
-    key = (image_topic, info_topic, depth_topic)
+def _eyes(image_topic, info_topic):
+    key = (image_topic, info_topic)
     with _EYES_LOCK:
         eyes = _EYES.get(key)
         if eyes is not None and eyes.stale():
@@ -58,7 +58,7 @@ def _eyes(image_topic, info_topic, depth_topic):
                 eyes.retire()
                 eyes = None
         if eyes is None:
-            eyes = _EYES[key] = _Eyes(image_topic, info_topic, depth_topic)
+            eyes = _EYES[key] = _Eyes(image_topic, info_topic)
         return eyes
 
 
@@ -74,7 +74,7 @@ def keep_warm():
     depth = next((s for s in sensing.get("sources") or [] if s.get("type") == "depth"), None)
     topics = camera_topics(summary, depth)
     if topics:
-        _eyes(topics["image_topic"], topics["info_topic"], depth["topic"] if depth else None)
+        _eyes(topics["image_topic"], topics["info_topic"])
 
 
 def run_pursuit(node, params, conn=None, tf_buffer=None):
@@ -98,7 +98,8 @@ def run_pursuit(node, params, conn=None, tf_buffer=None):
         try:
             detector = build_detector(detector_args(params))
             hub = host._hub([(topic, vtype)], None, None)
-            eyes = _eyes(params["image_topic"], params["info_topic"], params.get("depth_topic"))
+            eyes = _eyes(params["image_topic"], params["info_topic"])
+            eyes.camera.use_depth(params.get("depth_topic"))   # follow reads depth; track does not, and then it is not even subscribed
         except Exception:
             return {"fallback": True}
         if not eyes.camera.ready(3.0):

@@ -28,23 +28,36 @@ class Camera:
 
     def __init__(self, node, image_topic, info_topic, depth_topic=None, spin=None):
         from rclpy.qos import QoSProfile, ReliabilityPolicy
-        from sensor_msgs.msg import CameraInfo, Image
+        from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 
-        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self._qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         self.node, self.spin, self.cond = node, spin, threading.Condition()
         self.k = None
-        self._image = self._depth = None
+        self._image = self._depth_msg = self._depth_cache = None
         self._seq = self._taken = 0
         self.arrived = 0
         self._depth_at = 0.0
         self.image_topic = image_topic
-        self._subs = [node.create_subscription(CameraInfo, info_topic, self._on_info, qos),
-                      node.create_subscription(Image, image_topic, self._on_image, qos)]
-        if depth_topic:
-            self._subs.append(node.create_subscription(Image, depth_topic, self._on_depth, qos))
+        self._depth_sub = self._depth_topic = None
+        self._subs = [node.create_subscription(CameraInfo, info_topic, self._on_info, self._qos),
+                      node.create_subscription(CompressedImage if image_topic.endswith("/compressed") else Image, image_topic,
+                                               self._on_image, self._qos)]
+        self.use_depth(depth_topic)
+
+    def use_depth(self, topic):
+        """Subscribe to depth only while a run needs it: every depth frame costs the thread that serves the colour ones."""
+        from sensor_msgs.msg import Image
+        if topic == self._depth_topic:
+            return
+        if self._depth_sub is not None:
+            self.node.destroy_subscription(self._depth_sub)
+            self._depth_sub = self._depth_msg = self._depth_cache = None
+        self._depth_topic = topic
+        if topic:
+            self._depth_sub = self.node.create_subscription(Image, topic, self._on_depth, self._qos)
 
     def close(self):
-        for sub in self._subs:
+        for sub in self._subs + ([self._depth_sub] if self._depth_sub is not None else []):
             try:
                 self.node.destroy_subscription(sub)
             except Exception:
@@ -60,10 +73,17 @@ class Camera:
             self.cond.notify_all()
 
     def _on_depth(self, msg):
+        self._depth_msg, self._depth_at = msg, time.time()   # decoded only when a frame is actually used
+
+    def _depth_array(self):
         import numpy as np
-        if msg.encoding in ("16UC1", "mono16"):
+        msg = self._depth_msg
+        if msg is None or msg.encoding not in ("16UC1", "mono16"):
+            return None
+        if self._depth_cache is None or self._depth_cache[0] is not msg:
             depth = np.frombuffer(msg.data, np.uint16).reshape(msg.height, msg.step // 2)[:, :msg.width].astype(np.float32) * 0.001
-            self._depth, self._depth_at = depth, time.time()
+            self._depth_cache = (msg, depth)
+        return self._depth_cache[1]
 
     def _wait(self, seconds):
         if self.spin is not None:
@@ -85,6 +105,15 @@ class Camera:
         """The newest colour frame as a BGR array that this caller has not seen yet, or None on timeout."""
         from ros2skill.ros.topic import image_to_bgr
         end = time.time() + timeout
+        if self.spin is None:   # another thread spins: wait on the condition, checking under its lock so no frame's wake-up is missed
+            with self.cond:
+                while self._seq == self._taken or self._image is None:
+                    remaining = end - time.time()
+                    if remaining <= 0:
+                        return None
+                    self.cond.wait(remaining)
+                self._taken, msg = self._seq, self._image
+            return image_to_bgr(msg, 0)
         while time.time() < end:
             if self._seq != self._taken and self._image is not None:
                 self._taken, msg = self._seq, self._image
@@ -95,8 +124,10 @@ class Camera:
     def depth_at(self, det, shape):
         """Median valid depth (m) in a small window at the target, or None. *shape* is the colour frame's (h, w)."""
         import numpy as np
-        d = self._depth
-        if d is None or time.time() - self._depth_at > 0.5:   # a stalled depth stream must not steer
+        if time.time() - self._depth_at > 0.5:   # a stalled depth stream must not steer
+            return None
+        d = self._depth_array()
+        if d is None:
             return None
         h, w = d.shape
         ch, cw = shape[:2]
@@ -115,15 +146,20 @@ def pursuit_loop(params, camera, detector, follower, send, cancelled):
     tolerance, hold = math.radians(params.get("tolerance", 3.0)), bool(params.get("hold"))
     aligned_since = reached_since = None
     t0, frames, seen, ended, arrived0 = time.time(), 0, 0, "duration", camera.arrived
+    busy = waiting = 0.0
     while time.time() - t0 < params["duration"]:
         if cancelled():
             ended = "interrupted"
             break
+        waited = time.perf_counter()
         img = camera.next_frame(2.0)
         if img is None:
             ended = "camera stopped"
             break
+        working = time.perf_counter()
         det, now = detector.find(img), time.time()
+        busy += time.perf_counter() - working
+        waiting += working - waited
         frames += 1
         if det:
             seen += 1
@@ -147,7 +183,9 @@ def pursuit_loop(params, camera, detector, follower, send, cancelled):
                 ended = "target not found"   # a full turn without it: stop here rather than wander
                 break
     return {"ended_by": ended, "seconds": round(time.time() - t0, 1), "frames": frames, "target_seen_frames": seen,
-            "camera_frames_arrived": camera.arrived - arrived0}
+            "camera_frames_arrived": camera.arrived - arrived0,
+            "detect_ms_avg": round(1000 * busy / frames, 1) if frames else None,
+            "frame_wait_ms_avg": round(1000 * waiting / frames, 1) if frames else None}
 
 
 def build_follower(params, k):

@@ -230,18 +230,42 @@ class _PersistentSubscriber:
         slug = re.sub(r'[^a-zA-Z0-9]', '_', topic.lstrip('/')).strip('_') or 'topic'
         self.node = rclpy_node_cls(f"skill_fastd_sub_{slug}")
         self.msg_type_str = msg_type_str
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.event = threading.Event()
-        self.latest = None
-        self.stamp = 0.0   # monotonic time of `latest`
+        self._raw = None
+        self._converted = (None, None)   # (the raw message, its dict): converted once, and only when somebody asks
+        self.stamp = 0.0   # monotonic time of the latest message
+        self.last_used = time.monotonic()
         self.sub = self.node.create_subscription(msg_class, topic, self._callback, 10)
 
     def _callback(self, msg):
-        from ros2skill.core.utils import msg_to_dict
+        # No conversion here: an image or point cloud converted to a dict 15 times a second, for a topic that was read
+        # once, is what used to load the whole daemon.
         with self.lock:
-            self.latest = msg_to_dict(msg)
+            self._raw = msg
             self.stamp = time.monotonic()
         self.event.set()
+
+    @property
+    def has_message(self):
+        return self._raw is not None
+
+    @property
+    def latest(self):
+        from ros2skill.core.utils import msg_to_dict
+        with self.lock:
+            self.last_used = time.monotonic()
+            if self._raw is None:
+                return None
+            if self._converted[0] is not self._raw:
+                self._converted = (self._raw, msg_to_dict(self._raw))
+            return self._converted[1]
+
+    def close(self):
+        try:
+            self.node.destroy_node()
+        except Exception:
+            pass
 
 
 # Persistent per-topic subscription cache, keyed by topic name — see
@@ -288,9 +312,10 @@ def _handle_subscribe_once(node, params):
     # instant return, no wait at all.
     max_age = params.get("max_age")  # a reading older than this is as good as none (a dead publisher must not look "stationary")
     with subscriber.lock:
-        if subscriber.latest is not None and (max_age is None or time.monotonic() - subscriber.stamp <= float(max_age)):
+        subscriber.last_used = time.monotonic()
+        if subscriber.has_message and (max_age is None or time.monotonic() - subscriber.stamp <= float(max_age)):
             return {"msg": subscriber.latest, "msg_type": subscriber.msg_type_str}
-        if subscriber.latest is not None:
+        if subscriber.has_message:
             subscriber.event.clear()
 
     # First-ever message on this topic hasn't arrived yet — wait for the
@@ -528,6 +553,25 @@ def _idle_watchdog(limit_s):
             return
 
 
+SUBSCRIPTION_IDLE_S = 120.0   # a cached topic nobody has read for this long is unsubscribed
+
+
+def _drop_idle_subscriptions(now=None):
+    """Unsubscribe cached topics that have not been read lately; the next read subscribes again (about 0.3 s)."""
+    now = time.monotonic() if now is None else now
+    dropped = []
+    for topic, subscriber in list(_TOPIC_CACHE.items()):
+        if now - subscriber.last_used > SUBSCRIPTION_IDLE_S:
+            _TOPIC_CACHE.pop(topic, None)
+            try:
+                _BG_EXECUTOR.remove_node(subscriber.node)
+            except Exception:
+                pass
+            subscriber.close()
+            dropped.append(topic)
+    return dropped
+
+
 def _guard_keeper(node, rclpy_lock):
     """Keep the profile's range sensors subscribed, so a guarded move starts without waiting for first data, and add
     range topics that appear later (a sensor started after the others) to the profile."""
@@ -541,6 +585,11 @@ def _guard_keeper(node, rclpy_lock):
             host.keep_guard_warm(_TF_BUFFER)
         except Exception as exc:
             print(f"[ros2-skill fastd] obstacle guard not warmed: {exc}", file=sys.stderr)
+        try:
+            with rclpy_lock:
+                _drop_idle_subscriptions()
+        except Exception as exc:
+            print(f"[ros2-skill fastd] idle subscriptions not dropped: {exc}", file=sys.stderr)
         try:
             from ros2skill.fastd import pursuit
             pursuit.keep_warm()

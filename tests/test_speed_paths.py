@@ -197,3 +197,46 @@ class TestFastPath(unittest.TestCase):
         self.assertIsNone(self.serve("params", "list", {"node": "/n", "timeout": 5.0, "retries": 3}, {"list_parameters": {"count": 1}})[0])
         out, _ = self.serve("nav2", "status", {"timeout": 5.0}, {"nav2_status": {"nav2_available": True, "active_goal": None}})
         self.assertTrue(out["nav2_available"])
+
+
+class TestDaemonSubscriptionCache(unittest.TestCase):
+    """The daemon's per-topic cache must not do work for topics nobody is reading."""
+
+    def make(self):
+        from ros2skill.fastd import daemon
+
+        class Node:
+            def __init__(self, name):
+                self.callback = None
+
+            def create_subscription(self, cls, topic, callback, depth):
+                self.callback = callback
+                return object()
+
+            def destroy_node(self):
+                pass
+
+        return daemon, daemon._PersistentSubscriber(Node, "/cam/image", object, "sensor_msgs/msg/Image")
+
+    def test_messages_are_converted_only_when_read_and_only_once(self):
+        daemon, sub = self.make()
+        converted = []
+        with patch("ros2skill.core.utils.msg_to_dict", lambda m: (converted.append(m), {"n": m})[1]):
+            for n in range(100):                       # a camera: 100 frames, nobody asks
+                sub._callback(n)
+            self.assertEqual(converted, [])
+            self.assertEqual(sub.latest, {"n": 99})
+            self.assertEqual(sub.latest, {"n": 99})    # asked twice: converted once
+            self.assertEqual(converted, [99])
+            sub._callback(100)
+            self.assertEqual(sub.latest, {"n": 100})
+
+    def test_a_topic_nobody_reads_is_unsubscribed_after_a_while(self):
+        daemon, sub = self.make()
+        removed = []
+        daemon._TOPIC_CACHE["/cam/image"] = sub
+        with patch.object(daemon, "_BG_EXECUTOR", SimpleNamespace(remove_node=removed.append)):
+            self.assertEqual(daemon._drop_idle_subscriptions(sub.last_used + 10), [])
+            self.assertEqual(daemon._drop_idle_subscriptions(sub.last_used + daemon.SUBSCRIPTION_IDLE_S + 1), ["/cam/image"])
+        self.assertEqual(len(removed), 1)
+        self.assertNotIn("/cam/image", daemon._TOPIC_CACHE)
