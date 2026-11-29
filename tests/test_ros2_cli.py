@@ -3158,7 +3158,7 @@ class TestConditionMonitorCallback(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# H2 — _get_managed_nodes filtering logic (ros2_lifecycle)
+# H2 — _get_managed_nodes filtering logic (lifecycle_cmds)
 # ---------------------------------------------------------------------------
 
 class TestGetManagedNodes(unittest.TestCase):
@@ -3168,8 +3168,8 @@ class TestGetManagedNodes(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import lifecycle as ros2_lifecycle
-        cls.mod = ros2_lifecycle
+        from ros2skill.ros import lifecycle as lifecycle_cmds
+        cls.mod = lifecycle_cmds
 
     def test_sorted_and_excludes_non_lifecycle(self):
         """Results are sorted; non-lifecycle excluded; empty graph → []; bare /get_state excluded."""
@@ -3272,18 +3272,18 @@ class TestControlCommandPaths(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# H2 — Lifecycle command paths (ros2_lifecycle)
+# H2 — Lifecycle command paths (lifecycle_cmds)
 # ---------------------------------------------------------------------------
 
 class TestLifecycleCommandPaths(unittest.TestCase):
-    """Unit tests for ros2_lifecycle commands with mocked context and node."""
+    """Unit tests for lifecycle_cmds commands with mocked context and node."""
 
     @classmethod
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import lifecycle as ros2_lifecycle
-        cls.mod = ros2_lifecycle
+        from ros2skill.ros import lifecycle as lifecycle_cmds
+        cls.mod = lifecycle_cmds
 
     def _stdout(self):
         return patch("sys.stdout", new_callable=StringIO)
