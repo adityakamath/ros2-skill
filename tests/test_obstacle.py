@@ -818,6 +818,10 @@ class TestPlan(unittest.TestCase):
                 self.assertEqual((step["inputs"]["direction"], step["inputs"]["max_distance_m"],
                                   step["inputs"].get("clearance_m")), (direction, limit, gap))
                 self.assertIn("--until-obstacle", step["commands"][0])
+        said = self.compile("drive forward till you encounter an obstacle and then stop")   # as it is said aloud
+        self.assertEqual(said["warnings"], [])
+        self.assertEqual([s["capability"] for s in said["steps"] if s["capability"] != "set_drive_mode"],
+                         ["move_until_obstacle", "stop"])
 
     def test_velocity_signs(self):
         for goal, key, sign in (("drive back until obstacle", "x", -1), ("go right until obstacle", "y", -1),

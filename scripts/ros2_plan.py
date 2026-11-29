@@ -324,6 +324,12 @@ def _step_picture(m, ctx, warn):
     return _static_step("capture_image", ["look"])
 
 
+def _step_stop(m, ctx, warn):
+    """"... and then stop": every move already ends with a verified stop; this makes the word a step instead of an error."""
+    odom = f" --verify-odom-topic {ctx.odom}" if ctx.odom and not ctx.odom.startswith("<") else ""
+    return _static_step("stop", [f"stop{odom}"])
+
+
 def _step_status(m, ctx, warn):
     return _static_step("snapshot", ["snapshot"])
 
@@ -367,6 +373,7 @@ _PATTERNS = [
     (re.compile(r"^what\s+(?:do\s+you\s+|did\s+i\s+)?(?:remember|know|note)(?:d)?\s+about\s+(.+)$|^recall\s+(.+)$|^what\s+(?:do\s+you\s+)?remember$|^list\s+(?:my\s+)?notes$", re.I), _step_recall),
     (re.compile(rf"^(?:delete|forget|remove)\s+(?:the\s+)?place\s+{_NAME}$", re.I), _step_place_delete),
     (re.compile(r"^(?:take|capture|snap)\s+(?:a\s+|another\s+)?(?:picture|photo|image|shot)$|^look$", re.I), _step_picture),
+    (re.compile(r"^(?:stop|halt|stop\s+(?:there|moving|the\s+robot)|stay\s+(?:there|put)|stand\s+still)$", re.I), _step_stop),
     (re.compile(r"^(?:status|snapshot|health\s+check|check\s+(?:the\s+)?(?:robot|sensors))$", re.I), _step_status),
     (re.compile(r"^look\s+(?:at\s+.+|ahead|forward|in\s+front(?:\s+of\s+you)?)$|^what\s+do\s+you\s+see$|^take\s+a\s+look$", re.I), _step_picture),
     (re.compile(r"^(?:report|check|read|show|get|what(?:'s| is))\s+(?:me\s+)?(?:the\s+)?(?:battery|charge)(?:\s+(?:level|status|voltage|percent(?:age)?))?$|^battery(?:\s+(?:level|status))?$", re.I), _step_battery),
@@ -399,7 +406,8 @@ def compile_plan(goal, summary=None, places=None, artifacts_dir=".artifacts"):
     if not ctx.has_profile:
         warnings.append("no profile loaded: topic names are placeholders and capabilities are unchecked")
     for text in [t.strip() for t in re.split(_SPLIT, goal, flags=re.I) if t.strip()]:
-        text = re.sub(r"^and\s+", "", text, flags=re.I).rstrip(".")
+        text = re.sub(r"^and\s+", "", text, flags=re.I)
+        text = re.sub(r"(?:\s*,)?\s+(?:and|then)\s*$", "", text, flags=re.I).rstrip(" .,")   # "... obstacle and" before "then stop"
         text = re.sub(r"^(?:back\s*up|reverse)\b", "move backward", text, flags=re.I)
         text = re.sub(r"^(move|go|drive)\s+backwards\b", r"\1 backward", text, flags=re.I)
         if _UNDO.match(text):  # "rotate back", "go back", "undo that": the opposite of the previous move/strafe/turn
