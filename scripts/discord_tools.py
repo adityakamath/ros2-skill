@@ -24,7 +24,6 @@ import argparse
 import json
 import os
 import sys
-import requests
 
 DEFAULT_NANOBOT_CONFIG = os.path.expanduser("~/.nanobot/config.json")
 DEFAULT_STANDALONE_CONFIG = os.path.expanduser("~/.config/ros2-skill/discord_tools.json")
@@ -96,6 +95,8 @@ def load_config(config_path):
         sys.exit(1)
 
 def send_image(path, channel_id, config_path, delete_after):
+    import requests   # only needed to send; keeps --help working without it
+
     config = load_config(config_path)
     token = config["channels"]["discord"]["token"]
     

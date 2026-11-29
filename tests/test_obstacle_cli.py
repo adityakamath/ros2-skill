@@ -31,12 +31,21 @@ def _import_topic():
     stubs = {name: MagicMock() for name in ("rclpy", "rclpy.qos", "rclpy.action")}
     stubs["rclpy.node"] = node
     stubs["rclpy"].node = node
+    before, added = set(sys.modules), set()
     try:
         with patch.dict(sys.modules, stubs):
             from ros2skill.ros import topic as topic_cmds
+            added = set(sys.modules) - before
         return topic_cmds, None
     except Exception as exc:
         return None, exc
+    finally:
+        # sys.modules is restored on exit, but a package keeps the submodules imported meanwhile: drop those, so later
+        # imports build fresh modules against the real (or another test's) rclpy
+        for name in added:
+            parent, _, leaf = name.rpartition(".")
+            if parent in sys.modules and hasattr(sys.modules[parent], leaf):
+                delattr(sys.modules[parent], leaf)
 
 
 topic_cmds, IMPORT_ERROR = _import_topic()
