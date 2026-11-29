@@ -446,9 +446,15 @@ def _input_blocker(node):
     return {"error": problems[0], "blocked": True} if problems else None
 
 
+def _motion_blocker(node=None):
+    """Why a direct Nav2 motion must not start: the twist switch is on teleop, or the battery is below the built-in gate."""
+    from ros2skill.core.preflight import motion_battery_blocker
+    return (_input_blocker(node) if node is not None else None) or motion_battery_blocker(node)
+
+
 def navigate_run(node, params, cancelled=None):
     """One ``nav2 go`` on *node* (a command's own, or the fast daemon's kept one). Returns the command's JSON dict."""
-    blocked = _input_blocker(node)
+    blocked = _motion_blocker(node)
     if blocked:
         return blocked
     action_name = params.get("action") or _NAV2_ACTION
@@ -503,7 +509,7 @@ def cmd_nav2_go(args):
 
 def rotate_run(node, params, cancelled=None):
     """One ``nav2 rotate`` on *node*. Returns the command's JSON dict."""
-    blocked = _input_blocker(node)
+    blocked = _motion_blocker(node)
     if blocked:
         return blocked
     timeout, degrees = params["timeout"], params["degrees"]
@@ -688,6 +694,9 @@ def cmd_nav2_go_waypoints(args):
     NavigateThroughPoses is not configured on lekiwi_ros2, so this command
     chains repeated NavigateToPose calls instead.
     """
+    blocked = _motion_blocker()
+    if blocked:
+        return output(blocked)
     waypoints_raw = getattr(args, "waypoints", [])
 
     if not waypoints_raw:
@@ -1433,6 +1442,9 @@ def cmd_nav2_move_timed(args):
       fwd/back → linear.x (±speed m/s)
       left/right → angular.z (±speed rad/s)
     """
+    blocked = _motion_blocker()
+    if blocked:
+        return output(blocked)
     direction = args.direction.lower()
     if direction not in ("fwd", "back", "left", "right"):
         return output({
@@ -1684,6 +1696,9 @@ def _mission_runner_command():
 
 def cmd_nav2_mission_run(args):
     """Start a detached file-backed mission runner."""
+    blocked = _motion_blocker()
+    if blocked:
+        return output(blocked)
     mission_name = getattr(args, "name", None) or "mission"
     mission_id = getattr(args, "mission_id", None) or f"{mission_name}-{int(time.time())}"
 
@@ -1869,6 +1884,9 @@ def cmd_nav2_place_list(args):
 
 def cmd_nav2_place_go(args):
     """Navigate to a stored place."""
+    blocked = _motion_blocker()
+    if blocked:
+        return output(blocked)
     place_name = getattr(args, "name", None)
     if not place_name:
         return output({"error": "Place name is required"})

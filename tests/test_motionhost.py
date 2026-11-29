@@ -359,6 +359,23 @@ class TestNav2GoalRunners(unittest.TestCase):
         self.assertTrue(near["within_tolerance"])
         self.assertFalse(far["within_tolerance"])
 
+    def test_a_goal_is_refused_below_the_battery_gate_and_runs_above_it(self):
+        nav2, _log = self.runners()
+        for pct, blocked in ((14.0, True), (15.0, False), (60.0, False)):
+            with patch("ros2skill.core.preflight._start_battery_read", lambda node, topic, p=pct: (lambda timeout=0.5: p)), \
+                    patch("ros2skill.profile.profile.load_profile_summary", lambda **k: {"hardware_fitted": {"battery_monitor": True}}):
+                out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
+            self.assertEqual(bool(out.get("blocked")), blocked, pct)
+            if blocked:
+                self.assertIn("battery is critical", out["error"])
+                self.assertEqual(out["battery_percent"], 14.0)
+
+    def test_an_unknown_battery_never_blocks_a_goal(self):
+        nav2, _log = self.runners()
+        with patch("ros2skill.core.preflight._start_battery_read", lambda node, topic: (lambda timeout=0.5: None)), \
+                patch("ros2skill.profile.profile.load_profile_summary", lambda **k: {"hardware_fitted": {"battery_monitor": True}}):
+            self.assertTrue(nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})["success"])
+
     def test_a_goal_is_refused_at_once_when_the_twist_switch_is_on_teleop(self):
         nav2, _log = self.runners()
         summary = {"velocity_chain": {"mode_service": "/twist_switch"}}

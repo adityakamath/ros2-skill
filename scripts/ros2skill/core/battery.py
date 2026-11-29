@@ -4,6 +4,8 @@
 No ROS imports: the fast daemon path (``fastd.fastpath``) uses this before ``rclpy`` is loaded.
 """
 
+BATTERY_BLOCK_PCT = 15   # built-in motion gate: below this no motion command runs (preflight and direct nav2 commands alike)
+
 BATTERY_TYPES = {f"sensor_msgs{q}BatteryState" for q in ("/msg/", "/")}
 
 # Numeric code → human-readable name (mirrors BatteryState constants).

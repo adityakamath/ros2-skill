@@ -60,7 +60,7 @@ def robot_state_blockers(estop_engaged, mode_nav2, source, mode_service):
     return problems
 
 
-_BATTERY_CRITICAL_PCT = 20  # same thresholds as `system battery`
+from ros2skill.core.battery import BATTERY_BLOCK_PCT as _BATTERY_CRITICAL_PCT  # noqa: E402  the built-in motion gate
 _BATTERY_WARNING_PCT = 30
 
 
@@ -81,6 +81,33 @@ def battery_blockers(pct):
     if pct < _BATTERY_WARNING_PCT:
         return [], [f"battery is low ({pct:.0f}% < {_BATTERY_WARNING_PCT}%): keep the move short"]
     return [], []
+
+
+def motion_battery_blocker(node=None):
+    """``{"error", "blocked": True}`` when the battery is below the built-in gate, else None (also when it cannot be read).
+
+    For commands that move the base without going through ``preflight motion`` (the direct ``nav2`` ones). Uses *node* when
+    the caller has one, else the fast daemon's warm reading, else a short-lived node.
+    """
+    try:
+        from ros2skill.profile.profile import load_profile_summary
+        if not (load_profile_summary(readonly=True) or {}).get("hardware_fitted", {}).get("battery_monitor"):
+            return None
+        pct = None
+        if node is not None:
+            pct = _start_battery_read(node, "/battery_state")(1.0)
+        else:
+            from ros2skill.core.utils import ROS2CLI, ros2_context, try_fastd
+            warm = try_fastd("snapshot", {"only": ["battery"]}, timeout=5.0)
+            if warm is not None and "error" not in warm:
+                pct = (warm.get("battery") or {}).get("percent")
+            else:
+                with ros2_context():
+                    pct = _start_battery_read(ROS2CLI("skill_battery_gate"), "/battery_state")(1.5)
+        problems, _ = battery_blockers(pct)
+    except Exception:
+        return None   # the gate must never be the reason a command breaks: an unreadable battery is not a blocker here
+    return {"error": problems[0], "blocked": True, "battery_percent": round(pct, 1)} if problems else None
 
 
 def _start_battery_read(node, topic):

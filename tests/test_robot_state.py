@@ -80,7 +80,8 @@ class TestBattery(unittest.TestCase):
 
     def test_blockers_and_warnings_use_system_battery_thresholds(self):
         from ros2skill.core.preflight import battery_blockers
-        self.assertIn("critical", battery_blockers(15)[0][0])
+        self.assertIn("critical", battery_blockers(14)[0][0])
+        self.assertEqual(battery_blockers(15)[0], [])         # the built-in gate is below 15%
         self.assertEqual(battery_blockers(25)[0], [])
         self.assertIn("low", battery_blockers(25)[1][0])
         self.assertEqual(battery_blockers(80), ([], []))
