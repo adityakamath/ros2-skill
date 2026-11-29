@@ -327,6 +327,24 @@ class TestNav2GoalRunners(unittest.TestCase):
         out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
         self.assertEqual((out["success"], out["status"], out["degrees"]), (True, "SUCCEEDED", 90))
 
+    def test_a_goal_is_refused_at_once_when_the_twist_switch_is_on_teleop(self):
+        nav2, _log = self.runners()
+        summary = {"velocity_chain": {"mode_service": "/twist_switch"}}
+        with patch("ros2skill.profile.profile.load_profile_summary", lambda **k: summary), \
+                patch("ros2skill.core.state.read_setbool_states", lambda node, services, timeout=2.0: {"/twist_switch": False}):
+            for out in (nav2.rotate_run(object(), {"degrees": 90, "timeout": 5}),
+                        nav2.navigate_run(object(), {"x": 1.0, "y": 2.0, "yaw": None, "frame": "map", "timeout": 5})):
+                self.assertTrue(out["blocked"])
+                self.assertIn("services call /twist_switch '{\"data\": true}'", out["error"])
+
+    def test_a_goal_runs_when_the_twist_switch_is_on_nav2_or_unknown(self):
+        nav2, _log = self.runners()
+        summary = {"velocity_chain": {"mode_service": "/twist_switch"}}
+        for state in (True, None):
+            with patch("ros2skill.profile.profile.load_profile_summary", lambda **k: summary), \
+                    patch("ros2skill.core.state.read_setbool_states", lambda node, services, timeout=2.0, s=state: {"/twist_switch": s}):
+                self.assertTrue(nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})["success"])
+
     def test_a_rejected_goal_and_a_failed_spin_say_so(self):
         nav2, _ = self.runners(accepted=False)
         self.assertEqual(nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})["status"], "ABORTED")

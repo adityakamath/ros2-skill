@@ -364,8 +364,27 @@ def _yaw_from_quaternion(quat: dict) -> float:
 # Command implementations
 # ---------------------------------------------------------------------------
 
+def _input_blocker(node):
+    """An error dict when the twist switch is on teleop (Nav2's velocity would be ignored), else None."""
+    try:
+        from ros2skill.core.preflight import robot_state_blockers
+        from ros2skill.core.state import read_setbool_states
+        from ros2skill.profile.profile import load_profile_summary
+        service = ((load_profile_summary(readonly=True) or {}).get("velocity_chain") or {}).get("mode_service")
+        if not service:
+            return None
+        mode_nav2 = read_setbool_states(node, [service], 1.0).get(service)
+        problems = robot_state_blockers(False, mode_nav2, "nav2", service)
+    except Exception:
+        return None   # the check is a convenience: never stop a goal because it could not run
+    return {"error": problems[0], "blocked": True} if problems else None
+
+
 def navigate_run(node, params, cancelled=None):
     """One ``nav2 go`` on *node* (a command's own, or the fast daemon's kept one). Returns the command's JSON dict."""
+    blocked = _input_blocker(node)
+    if blocked:
+        return blocked
     action_name = params.get("action") or _NAV2_ACTION
     action_class = get_action_type("nav2_msgs/action/NavigateToPose")
     if not action_class:
@@ -404,6 +423,9 @@ def cmd_nav2_go(args):
 
 def rotate_run(node, params, cancelled=None):
     """One ``nav2 rotate`` on *node*. Returns the command's JSON dict."""
+    blocked = _input_blocker(node)
+    if blocked:
+        return blocked
     timeout, degrees = params["timeout"], params["degrees"]
     action_class = get_action_type("nav2_msgs/action/Spin")
     if not action_class:
