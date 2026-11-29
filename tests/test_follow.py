@@ -204,3 +204,83 @@ class TestFollowRequests(unittest.TestCase):
         with self.assertRaises(ValueError):
             follow.build_detector(ns(template="a.png", detector="x.py:f"))
         self.assertIsNotNone(follow.build_detector(ns(color="red", shape="circle")))
+
+
+@unittest.skipIf(cv2 is None, "needs opencv and numpy")
+class TestPursuitLoop(unittest.TestCase):
+    """The loop that both the daemon and the command's own process run, with a fake camera and detector."""
+
+    class Camera:
+        def __init__(self, frames, shape=(360, 640, 3)):
+            self.frames, self.shape, self.arrived = list(frames), shape, 0
+
+        def next_frame(self, timeout=2.0):
+            if not self.frames:
+                return None
+            import time
+            time.sleep(0.02)   # a camera delivers at its own pace; "aligned for half a second" is wall time
+            self.arrived += 1
+            self.frames.pop(0)
+            return np.zeros(self.shape, np.uint8)
+
+        def depth_at(self, det, shape):
+            return None
+
+    class Detector:
+        def __init__(self, detections):
+            self.detections = list(detections)
+
+        def find(self, img):
+            return self.detections.pop(0) if self.detections else None
+
+    def go(self, frames, detections, track=True, **extra):
+        from ros2skill.vision import pursuit
+        params = dict(track=track, duration=30.0, tolerance=3.0, hold=False, max_vel=0.15, max_ang=0.6, distance=0.5,
+                      holonomic=True, no_search=True, search_speed=0.4)
+        params.update(extra)
+        follower = pursuit.build_follower(params, [500.0, 0, 320.0, 0, 500.0, 180.0, 0, 0, 1])
+        sent = []
+        run = pursuit.pursuit_loop(params, self.Camera(frames), self.Detector(detections), follower,
+                                   lambda *c: sent.append(c), lambda: False)
+        return run, follower, sent, params
+
+    def test_tracking_ends_once_the_target_has_been_centred_for_half_a_second(self):
+        centred = follow.Detection(321, 200, 245, 40)
+        run, follower, sent, params = self.go([1] * 40, [centred] * 40)
+        self.assertEqual(run["ended_by"], "aligned")
+        self.assertEqual(run["target_seen_frames"], run["frames"])
+        self.assertTrue(all(vx == 0.0 and vy == 0.0 for vx, vy, _wz in sent))             # track never drives
+
+    def test_hold_keeps_tracking_until_the_camera_ends(self):
+        centred = follow.Detection(321, 200, 245, 40)
+        run, *_ = self.go([1] * 10, [centred] * 10, hold=True)
+        self.assertEqual(run["ended_by"], "camera stopped")
+
+    def test_a_target_never_seen_with_search_off_just_stays_put(self):
+        run, follower, sent, _ = self.go([1] * 6, [], no_search=True)
+        self.assertEqual(run["target_seen_frames"], 0)
+        self.assertTrue(all(c == (0.0, 0.0, 0.0) for c in sent))
+
+    def test_cancel_ends_the_run_at_once(self):
+        from ros2skill.vision import pursuit
+        params = dict(track=True, duration=30.0, tolerance=3.0, hold=False, max_vel=0.15, max_ang=0.6, distance=0.5,
+                      holonomic=False, no_search=True, search_speed=0.4)
+        follower = pursuit.build_follower(params, [500.0, 0, 320.0, 0, 500.0, 180.0, 0, 0, 1])
+        run = pursuit.pursuit_loop(params, self.Camera([1] * 10), self.Detector([]), follower, lambda *c: None, lambda: True)
+        self.assertEqual(run["ended_by"], "interrupted")
+
+    def test_the_final_result_says_where_it_ended(self):
+        from ros2skill.vision import pursuit
+        centred = follow.Detection(321, 200, 245, 40)
+        run, follower, _sent, params = self.go([1] * 40, [centred] * 40)
+        result = pursuit.final_result(params, run, follower, {"published_count": 3}, {"source": "test"})
+        self.assertTrue(result["success"] and result["aligned"] and result["mode"] == "track")
+        self.assertLess(abs(result["final_bearing_deg"]), 3.0)
+        self.assertEqual(result["source"], "test")
+
+    def test_camera_topics_come_from_the_profile_without_looking_at_the_graph(self):
+        depth = {"type": "depth", "topic": "/gemini2/depth/image_raw"}
+        self.assertEqual(follow.camera_topics({}, depth),
+                         {"image_topic": "/gemini2/color/image_raw", "info_topic": "/gemini2/color/camera_info"})
+        self.assertEqual(follow.camera_topics({"hardware_fitted": {"gemini2": True}}, None)["image_topic"], "/gemini2/color/image_raw")
+        self.assertIsNone(follow.camera_topics({}, None))

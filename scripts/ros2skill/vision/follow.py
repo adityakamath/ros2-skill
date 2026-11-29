@@ -6,15 +6,8 @@ controller is the same for all of them and sends forward, sideways and turning v
 Detection is read-only; every velocity goes through ``publish-stream`` (limits, obstacle stop, motion lock, e-stop).
 """
 
-import json
 import math
-import os
-import subprocess
-import sys
-import time
 from collections import namedtuple
-
-from ros2skill.paths import CLI_PATH
 
 # u, v: pixel centre; bottom: lowest pixel row of the target; width: its width in pixels
 Detection = namedtuple("Detection", "u v bottom width")
@@ -333,8 +326,59 @@ def is_holonomic(drive_type):
     return any(k in str(drive_type or "").lower() for k in ("holonomic", "omni", "mecanum"))
 
 
+def camera_topics(summary, depth_source):
+    """Colour image and camera_info topics from what the profile knows, else None (the caller then looks at the graph).
+
+    A depth source named ``<prefix>/depth/...`` (the usual driver layout) and a fitted ``gemini2`` both give the colour
+    topics next to it, so no graph discovery (about 1 s) is needed.
+    """
+    prefix = None
+    topic = (depth_source or {}).get("topic") or ""
+    if "/depth" in topic:
+        prefix = topic.split("/depth", 1)[0]
+    elif (summary.get("hardware_fitted") or {}).get("gemini2"):
+        prefix = "/gemini2"
+    if prefix is None:
+        return None
+    return {"image_topic": f"{prefix}/color/image_raw", "info_topic": f"{prefix}/color/camera_info"}
+
+
+def prepare_params(args, track):
+    """Validate the request and gather everything a run needs, as plain data. Returns ``(error, params)``."""
+    try:
+        build_detector(args)
+    except (ValueError, ImportError, AttributeError, OSError) as exc:
+        return {"error": str(exc)}, None
+    summary, binding, depth_source = _profile_facts()
+    topic = args.topic or summary.get("cmd_vel_topic")
+    max_vel = args.max_vel or binding.get("linear_x")
+    max_ang = args.max_ang or binding.get("angular_z")
+    if not topic or not max_vel or not max_ang:
+        return {"error": "no velocity topic or speed limits in the profile: pass --topic, --max-vel and --max-ang"}, None
+    drive = getattr(args, "drive", "auto")
+    params = {k: getattr(args, k, None) for k in ("color", "hsv", "shape", "marker", "marker_id", "template", "detector",
+                                                  "size", "camera_height", "image_topic", "info_topic")}
+    params.update(
+        track=track, topic=topic, max_vel=min(float(max_vel), getattr(args, "speed", 0.15)), max_ang=float(max_ang),
+        holonomic=drive == "holonomic" or (drive == "auto" and is_holonomic(summary.get("drive_type"))),
+        distance=getattr(args, "distance", 0.5), duration=float(args.duration), no_search=bool(args.no_search),
+        search_speed=args.search_speed, tolerance=getattr(args, "tolerance", 3.0), hold=getattr(args, "hold", False),
+        depth_topic=None if track or getattr(args, "no_depth", False) else (getattr(args, "depth_topic", None) or (depth_source or {}).get("topic")))
+    if not params["image_topic"]:
+        params.update(camera_topics(summary, depth_source) or {})
+    params["info_topic"] = params["info_topic"] or (params["image_topic"] or "").rsplit("/", 1)[0] + "/camera_info" \
+        if params["image_topic"] else None
+    if not track:   # driving is guarded; turning on the spot is not (RULES-MOTION Rule 25)
+        from ros2skill.motion.core import prepare_guard
+        err, guard = prepare_guard(args, {"linear": {"x": params["max_vel"], "y": 0.0, "z": 0.0}, "angular": {"z": 0.0}}, topic, "")
+        if err:
+            return err, None
+        params["guard"] = guard
+    return None, params
+
+
 def cmd_follow(args):
-    """Follow: track the target and drive to ``--distance`` from it, until --duration, Ctrl-C or the stream ends."""
+    """Follow: track the target and drive to ``--distance`` from it, until --duration, Ctrl-C or it is stopped."""
     return _pursue(args, track=False)
 
 
@@ -348,157 +392,73 @@ def cmd_track(args):
 
 def _pursue(args, track):
     from ros2skill.core.utils import output
+    err, params = prepare_params(args, track)
+    if err:
+        return output(err)
+    from ros2skill.fastd.motion import try_pursuit
+    served = try_pursuit(params)   # the daemon has the camera, sensors and publisher warm
+    if served is not None:
+        return output(served)
     try:
-        detector = build_detector(args)
-    except (ValueError, ImportError, AttributeError, OSError) as exc:
-        return output({"error": str(exc)})
-    summary, binding, depth_source = _profile_facts()
-    topic = args.topic or summary.get("cmd_vel_topic")
-    max_vel = args.max_vel or binding.get("linear_x")
-    max_ang = args.max_ang or binding.get("angular_z")
-    if not topic or not max_vel or not max_ang:
-        return output({"error": "no velocity topic or speed limits in the profile: pass --topic, --max-vel and --max-ang"})
-    drive = getattr(args, "drive", "auto")
-    holonomic = drive == "holonomic" or (drive == "auto" and is_holonomic(summary.get("drive_type")))
-    max_vel = min(float(max_vel), getattr(args, "speed", 0.15))
+        return output(run_local(params))
+    except KeyboardInterrupt:
+        return output({"success": False, "cancelled": True, "error": "interrupted: velocity zeroed"})
 
-    import numpy as np
+
+def run_local(params):
+    """The same run in this process (the daemon is not up): slower to start, identical in behaviour."""
     import rclpy
-    from rclpy.qos import QoSProfile, ReliabilityPolicy
-    from sensor_msgs.msg import CameraInfo, Image
 
-    from ros2skill.ros.topic import camera_rotation, image_to_bgr
     from ros2skill.core.snapshot import _pick_camera
-    from ros2skill.core.utils import ROS2CLI, ros2_context
+    from ros2skill.core.utils import ROS2CLI, dict_to_msg, get_msg_type, resolve_topic_type, ros2_context
+    from ros2skill.core.safety import validate_publish
+    from ros2skill.motion import obstacle
+    from ros2skill.motion.stream import VelocityStream
+    from ros2skill.ros.topic import TopicPublisher, _zero_burst, camera_rotation
+    from ros2skill.vision.pursuit import Camera, build_follower, detector_args, final_result, pursuit_loop
 
-    state = {"img": None, "info": None, "depth": None, "stamp": 0.0}
-    with ros2_context():
+    guard = obstacle.CommandGuard(params.get("guard"))
+    with ros2_context(), guard:
         node = ROS2CLI("follow")
-        image_topic = args.image_topic
+        image_topic = params["image_topic"]
         for _ in range(60 if not image_topic else 0):   # a new node sees the graph only after discovery
             rclpy.spin_once(node, timeout_sec=0.05)
             image_topic = _pick_camera(node)
             if image_topic:
                 break
         if not image_topic:
-            return output({"error": "no colour camera topic found: pass --image-topic"})
-        if camera_rotation(image_topic, False)[0]:
-            return output({"error": f"{image_topic} is rotated by the profile; follow needs an upright image (set --image-topic to an unrotated camera)"})
+            return {"error": "no colour camera topic found: pass --image-topic"}
         if image_topic.endswith(("/compressed", "compressedDepth")):
-            return output({"error": f"{image_topic} is a compressed image; pass the raw topic with --image-topic"})
-        info_topic = args.info_topic or image_topic.rsplit("/", 1)[0] + "/camera_info"
-        depth_topic = None if track else (getattr(args, "depth_topic", None) or (depth_source or {}).get("topic"))
-        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+            return {"error": f"{image_topic} is a compressed image; pass the raw topic with --image-topic"}
+        if camera_rotation(image_topic, False)[0]:
+            return {"error": f"{image_topic} is rotated by the profile; follow needs an upright image (set --image-topic to an unrotated camera)"}
+        info_topic = params["info_topic"] or image_topic.rsplit("/", 1)[0] + "/camera_info"
+        camera = Camera(node, image_topic, info_topic, params["depth_topic"], spin=lambda s: rclpy.spin_once(node, timeout_sec=s))
+        if not camera.ready():
+            return {"error": f"no camera data on {image_topic} / {info_topic}"}
+        follower = build_follower(params, camera.k)
+        detector = build_detector(detector_args(params))
+        msg_type = resolve_topic_type(node, params["topic"], None)
+        if not msg_type or not obstacle.is_twist_type(msg_type):
+            return {"error": f"needs a Twist or TwistStamped velocity topic, got {msg_type}"}
+        msg_class, publisher = get_msg_type(msg_type), TopicPublisher(params["topic"], msg_type)
+        stamped = msg_type.endswith("TwistStamped")
 
-        def on_image(msg):
-            state["img"], state["stamp"] = image_to_bgr(msg, 0), time.time()
+        def payload(vx, vy, wz):
+            twist = {"linear": {"x": vx, "y": vy, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": wz}}
+            return {"header": {"stamp": {"sec": 0}, "frame_id": ""}, "twist": twist} if stamped else twist
 
-        def on_depth(msg):
-            state["depth_at"] = time.time()
-            if msg.encoding in ("16UC1", "mono16"):
-                state["depth"] = np.frombuffer(msg.data, np.uint16).reshape(msg.height, msg.step // 2)[:, :msg.width].astype(np.float32) * 0.001
-
-        node.create_subscription(CameraInfo, info_topic, lambda m: state.__setitem__("info", list(m.k)), qos)
-        node.create_subscription(Image, image_topic, on_image, qos)
-        if depth_topic and not getattr(args, "no_depth", False):
-            node.create_subscription(Image, depth_topic, on_depth, qos)
-
-        def spin(seconds):
-            end = time.time() + seconds
-            while time.time() < end:
-                rclpy.spin_once(node, timeout_sec=0.02)
-
-        spin(0.3)
-        deadline = time.time() + 5
-        while (state["info"] is None or state["img"] is None) and time.time() < deadline:
-            spin(0.1)
-        if state["info"] is None or state["img"] is None:
-            return output({"error": f"no camera data on {image_topic} / {info_topic}"})
-        k = state["info"]
-        follower = Follower(k[0], k[4], k[2], k[5], target_m=None if track else args.distance, holonomic=holonomic and not track,
-                            camera_height_m=getattr(args, "camera_height", None), object_width_m=getattr(args, "size", None), max_vx=max_vel * 0.8,
-                            max_vy=max_vel * 0.8, max_wz=max_ang, search=not args.no_search, search_speed=args.search_speed)
-
-        def depth_at(det):
-            d = state["depth"]
-            if d is None or time.time() - state.get("depth_at", 0.0) > 0.5:   # a stalled depth stream must not steer
-                return None
-            h, w = d.shape
-            ch, cw = state["img"].shape[:2]
-            u, v = int(round(det.u * w / cw)), int(round(det.v * h / ch))   # depth may have another resolution than colour
-            window = d[max(0, v - 4):min(h, v + 5), max(0, u - 4):min(w, u + 5)]
-            window = window[(window > 0.3) & (window < 8)]
-            return float(np.median(window)) if window.size >= 5 else None
-
-        cmd = [sys.executable, str(CLI_PATH), "topics", "publish-stream", topic,
-               "--max-vel", str(max_vel), "--max-ang", str(max_ang), "--rate", "20", "--idle-timeout", "0.4",
-               "--duration", str(args.duration + 10)]
-        if getattr(args, "no_obstacle_stop", False):
-            cmd.append("--no-obstacle-stop")
-        stream = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
-                                  env=dict(os.environ, ROS2_SKILL_LOCK_PARENT=str(os.getpid())))   # a plan's lock covers this child
-        tolerance, hold = math.radians(getattr(args, "tolerance", 3.0)), getattr(args, "hold", False)
-        aligned_since = None
-        t0, frames, seen, ended = time.time(), 0, 0, "duration"
+        stream = VelocityStream(
+            publish=lambda data: publisher.pub.publish(dict_to_msg(msg_class, data)),
+            zero=lambda last: _zero_burst(publisher, msg_class, last), payload=payload, max_vel=params["max_vel"],
+            max_ang=params["max_ang"], guard=guard, validate=lambda data: validate_publish(params["topic"], data, msg_type)).start()
         try:
-            while time.time() - t0 < args.duration:
-                if stream.poll() is not None:
-                    ended = "stream ended"
-                    break
-                state["stamp"] = 0
-                end = time.time() + 2
-                while state["stamp"] == 0 and time.time() < end:
-                    rclpy.spin_once(node, timeout_sec=0.02)
-                if state["stamp"] == 0:
-                    ended = "camera stopped"
-                    break
-                det, now = detector.find(state["img"]), time.time()
-                frames += 1
-                if det:
-                    seen += 1
-                    vx, vy, wz = follower.update(det, now, depth_at(det))
-                    if track:
-                        aligned_since = (aligned_since or now) if abs(follower.bearing) <= tolerance else None
-                        if aligned_since and not hold and now - aligned_since >= 0.5:
-                            ended = "aligned"   # centred within the tolerance for half a second: tracking is done
-                            break
-                else:
-                    aligned_since = None
-                    vx, vy, wz = follower.lost(now)
-                    if follower.exhausted and abs(wz) < 0.01:
-                        ended = "target not found"   # a full turn without it: stop here rather than wander
-                        break
-                try:
-                    stream.stdin.write(json.dumps({"vx": round(vx, 4), "vy": round(vy, 4), "wz": round(wz, 4)}) + "\n")
-                    stream.stdin.flush()
-                except BrokenPipeError:
-                    ended = "stream ended"
-                    break
-        except KeyboardInterrupt:
-            ended = "interrupted"
+            try:
+                run = pursuit_loop(params, camera, detector, follower, stream.set, lambda: False)
+            except KeyboardInterrupt:
+                run = {"ended_by": "interrupted", "seconds": None, "frames": None, "target_seen_frames": None}
         finally:
-            out, err = stream.communicate(timeout=10)   # closes stdin: the stream zeroes and ends
-    try:
-        stream_result = json.loads(out) if out.strip() else {}
-    except ValueError:
-        stream_result = {"raw": out[:200]}
-    failed = "error" in stream_result or stream_result.get("success") is False
-    result = {"success": ended in ("duration", "interrupted", "aligned") and not failed, "mode": "track" if track else "follow",
-              "ended_by": ended,
-              "seconds": round(time.time() - t0, 1), "frames": frames, "target_seen_frames": seen,
-              "final_bearing_deg": None if follower.bearing is None else round(math.degrees(follower.bearing), 1),
-              "final_distance_m": None if follower.distance is None else round(follower.distance, 2), "stream": stream_result}
-    for key in ("error", "stopped_by", "obstacle"):   # what a caller needs to explain a failure, without digging into `stream`
-        if key in stream_result:
-            result[key] = stream_result[key]
-    if err.strip():
-        result["stream_events"] = err.strip()[-400:]
-    if track and follower.bearing is not None:
-        result["aligned"] = abs(follower.bearing) <= tolerance
-        result["tolerance_deg"] = getattr(args, "tolerance", 3.0)
-    if ended == "target not found":
-        result["warning"] = "turned a full circle without finding the target; stopped"
-    elif not seen:
-        result["warning"] = "the target was never seen"
-    return output(result)
-
+            stream.finish()
+            camera.close()
+        result = final_result(params, run, follower, stream.stats())
+        return guard.annotate(result, met=True) if guard.host is not None else result

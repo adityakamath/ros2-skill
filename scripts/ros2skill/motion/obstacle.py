@@ -896,7 +896,12 @@ class CommandGuard:
 
     def __init__(self, cfg):
         self.cfg, self.host, self.paused = cfg, None, False
+        self.borrowed = False   # the host belongs to someone else (the daemon keeps its own warm): never close it
         self.active = bool(cfg and cfg.get("active"))
+
+    def borrow(self, host):
+        """Use a kept ``GuardHost`` instead of creating one (its sensors are already subscribed and warm)."""
+        self.host, self.borrowed = host, True
 
     def arm(self, msg_data, stop_event=None, cfg=_OWN, on_wait=None):
         """Watch the motion in *msg_data*. Returns None when it may start, else why not.
@@ -944,6 +949,9 @@ class CommandGuard:
     def close(self):
         host, self.host = self.host, None
         if host is None:
+            return
+        if self.borrowed:
+            host.guard.disarm()
             return
         confirm_sources(self.cfg, host.node)
         host.close()

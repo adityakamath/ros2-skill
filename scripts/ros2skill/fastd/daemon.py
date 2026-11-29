@@ -473,7 +473,7 @@ _HANDLERS = {
 
 
 # "guarded_move" is its own op so that a daemon started by older code rejects it instead of moving without the guard.
-_MOTION_OPS = frozenset({"move", "guarded_move", "stop", "cancel_motion", "preflight_motion"})
+_MOTION_OPS = frozenset({"move", "guarded_move", "pursuit", "stop", "cancel_motion", "preflight_motion"})
 
 
 _LAST_REQUEST = [time.monotonic()]
@@ -510,6 +510,11 @@ def _guard_keeper(node, rclpy_lock):
             host.keep_guard_warm(_TF_BUFFER)
         except Exception as exc:
             print(f"[ros2-skill fastd] obstacle guard not warmed: {exc}", file=sys.stderr)
+        try:
+            from ros2skill.fastd import pursuit
+            pursuit.keep_warm()
+        except Exception as exc:
+            print(f"[ros2-skill fastd] camera not warmed: {exc}", file=sys.stderr)
         time.sleep(30)
 
 
@@ -547,6 +552,9 @@ def _serve_one(node, conn, rclpy_lock):
                     response = {"error": "guarded_move without a guard"}
                 elif op in ("move", "guarded_move"):
                     response = host.run_move(node, params, conn, tf_buffer=_TF_BUFFER)
+                elif op == "pursuit":
+                    from ros2skill.fastd import pursuit
+                    response = pursuit.run_pursuit(node, params, conn, tf_buffer=_TF_BUFFER)
                 elif op == "stop":
                     response = host.run_stop(node, params)
                 elif op == "preflight_motion":
@@ -592,6 +600,7 @@ def main(argv=None):
                         help="Exit after this many seconds without a request (default: $ROS2_SKILL_FASTD_IDLE_S, else never)")
     args = parser.parse_args(argv)
 
+    sys.setswitchinterval(0.0005)   # many threads share this process: a camera callback must not wait 5 ms for the GIL each time
     import rclpy
     from rclpy.node import Node
     from tf2_ros import Buffer, TransformListener

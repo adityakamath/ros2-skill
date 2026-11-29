@@ -235,3 +235,79 @@ class TestInProcessPublish(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVelocityStream(unittest.TestCase):
+    """The publishing loop shared by publish-stream, follow/track and the daemon (no ROS needed)."""
+
+    class FakeGuard:
+        def __init__(self, trips=None):
+            self.active, self.trips, self.armed, self.polls, self.paused, self.current = True, list(trips or []), [], 0, 0, None
+
+        def arm(self, data, event):
+            self.armed.append(data)
+            self.current = self.trips.pop(0) if self.trips else None
+            return self.current
+
+        def poll(self):
+            self.polls += 1
+            return self.current   # a real guard keeps reporting its trip until the next look says clear
+
+        def pause(self):
+            self.paused += 1
+
+    def stream(self, guard=None, **kw):
+        from ros2skill.motion.stream import VelocityStream
+        self.sent, self.events, self.zeroed = [], [], []
+        stamped = lambda vx, vy, wz: {"linear": {"x": vx, "y": vy, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": wz}}
+        return VelocityStream(publish=self.sent.append, zero=self.zeroed.append, payload=stamped, max_vel=0.15, max_ang=0.6,
+                              guard=guard, on_event=lambda **f: self.events.append(f), **kw)
+
+    @staticmethod
+    def speed(data):
+        return (data["linear"]["x"], data["linear"]["y"], data["angular"]["z"])
+
+    def test_the_latest_command_is_clamped_and_published_every_tick_then_goes_stale_to_zero(self):
+        s = self.stream(idle_timeout=0.4)
+        s.set(0.5, 0.0, -2.0)
+        now = s.last_command_at
+        self.assertEqual(self.speed(s.tick(now)), (0.15, 0.0, -0.6))
+        self.assertEqual(self.speed(s.tick(now + 0.2)), (0.15, 0.0, -0.6))
+        self.assertEqual(self.speed(s.tick(now + 1.0)), (0.0, 0.0, 0.0))          # nobody wrote for 1 s
+        s.finish()
+        self.assertEqual(self.speed(self.zeroed[0]), (0.0, 0.0, 0.0))             # the stop goes out at the end
+
+    def test_a_blocked_way_cuts_driving_but_not_turning_and_clears_when_free(self):
+        guard = self.FakeGuard(trips=[{"stopped_by": "obstacle", "obstacle": {"distance_m": 0.1}}])
+        s = self.stream(guard)
+        s.set(0.1, 0.0, 0.3)
+        t = s.last_command_at
+        self.assertEqual(self.speed(s.tick(t)), (0.0, 0.0, 0.3))
+        self.assertEqual(self.events[0]["event"], "blocked")
+        s.last_command_at = t + 0.7                                                  # the controller is still writing
+        self.assertEqual(self.speed(s.tick(t + 0.7)), (0.1, 0.0, 0.3))               # looked again after the cooldown: clear
+        self.assertEqual(self.events[-1]["event"], "clear")
+
+    def test_a_blocked_stream_does_not_look_again_on_every_tick(self):
+        guard = self.FakeGuard(trips=[{"stopped_by": "no_sensor", "obstacle": None}] * 5)
+        s = self.stream(guard)
+        s.set(0.1, 0.0, 0.0)
+        t = s.last_command_at
+        for i in range(6):
+            s.tick(t + i * 0.05)
+        self.assertEqual(len(guard.armed), 1)                                       # one arm in the first 0.3 s, polls after that
+        self.assertGreaterEqual(guard.polls, 4)
+
+    def test_a_slow_ramp_does_not_drag_the_armed_command_along_and_a_reversal_withdraws_the_old_one(self):
+        guard = self.FakeGuard()
+        s = self.stream(guard)
+        t = 100.0
+        for i, vx in enumerate((0.10, 0.08, 0.06, 0.04, 0.02)):
+            s.set(vx, 0.0, 0.0)
+            s.tick(t + i * 0.05)
+        self.assertEqual(len(guard.armed), 3)                                       # a fresh look each time the ramp moved 0.03
+        self.sent.clear()
+        s.set(-0.05, 0.0, 0.0)
+        s.tick(t + 1.0)
+        self.assertEqual(self.speed(self.sent[0]), (0.0, 0.0, 0.0))                 # withdrawn while arming for the reverse
+        self.assertEqual(self.speed(self.sent[1]), (-0.05, 0.0, 0.0))

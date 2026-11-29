@@ -87,6 +87,23 @@ def try_publish_until(args, plan):
     return resp
 
 
+def try_pursuit(params):
+    """Run ``track`` / ``follow`` in the daemon. Returns its result dict, or None to run it in this process."""
+    status, resp = _request("pursuit", params, float(params["duration"]) + 30)
+    if status == "unavailable":
+        return None
+    if status == "lost" or resp is None:
+        stop_robot()
+        return {"success": False, "error": "lost the fast daemon during the run; velocity was zeroed, nothing was retried",
+                "cancelled": True}
+    if resp.get("fallback"):   # declined before moving (unknown topic or camera): run it here
+        return None
+    if str(resp.get("error", "")).startswith("Unknown fastd op"):   # a daemon from older code
+        restart_stale_daemon()
+        return None
+    return resp
+
+
 def restart_stale_daemon():
     """Replace a daemon that predates this code. The current command runs in its own process meanwhile."""
     import subprocess
@@ -139,8 +156,13 @@ def try_serve(command, sub, args):
         err, plan = prepare_publish_until(args)
         return err if err else try_publish_until(args, plan)
     if (command, sub) == ("stop", None):
-        return None if getattr(args, "topic", None) else stop_robot(
-            getattr(args, "verify_odom_topic", None), getattr(args, "verify_timeout", 5.0), getattr(args, "velocity_threshold", 0.01))
+        if getattr(args, "topic", None):
+            return None
+        from ros2skill.motion.core import interrupt_owner   # `stop` also ends a motion command that is still running
+        owner = interrupt_owner(wait=1.0)
+        served = stop_robot(getattr(args, "verify_odom_topic", None), getattr(args, "verify_timeout", 5.0),
+                            getattr(args, "velocity_threshold", 0.01))
+        return dict(served, interrupted=owner.get("command")) if served is not None and owner else served
     if (command, sub) == ("preflight", "motion"):
         params = {"controller": args.controller, "odom_topic": args.odom_topic, "source": getattr(args, "source", "teleop"),
                   "controller_manager": args.controller_manager, "timeout": args.timeout,

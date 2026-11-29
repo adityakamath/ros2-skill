@@ -721,7 +721,7 @@ LOCK_PATH = ARTIFACTS_DIR / "motion.lock"
 
 # (command, subcommand) pairs that drive the robot and must not overlap.
 MOTION_COMMANDS = frozenset({
-    ("topics", "publish-until"), ("topics", "publish-sequence"), ("topics", "publish-stream"),
+    ("topics", "publish-until"), ("topics", "publish-sequence"), ("topics", "publish-stream"), ("follow", None), ("track", None),
     ("nav2", "go"), ("nav2", "go-waypoints"), ("nav2", "rotate"), ("nav2", "move-timed"),
 })
 
@@ -764,20 +764,9 @@ def current_owner():
     return info if isinstance(pid, int) and pid != os.getpid() and _alive(pid) else None
 
 
-def _parent_holds_lock(owner):
-    """True when *owner* is the process that started this one and said so (``follow`` starts ``publish-stream``)."""
-    try:
-        return owner.get("pid") == int(os.environ.get("ROS2_SKILL_LOCK_PARENT", "0"))
-    except ValueError:
-        return False
-
-
 @contextmanager
 def motion_lock(command):
     owner = current_owner()
-    if owner and _parent_holds_lock(owner):   # the parent's lock covers this command; estop interrupts the parent
-        yield
-        return
     if owner:
         raise MotionBusy(owner)
     LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -792,10 +781,11 @@ def motion_lock(command):
             pass
 
 
-def interrupt_owner():
-    """Used by estop: SIGINT the running motion command (its finally block zeroes velocity) and clear the lock.
+def interrupt_owner(wait=0.0):
+    """Used by stop and estop: SIGINT the running motion command (its finally block zeroes velocity), clear the lock.
 
-    Returns the interrupted owner's info, or None.
+    With *wait* the call returns once the command has exited (or after *wait* seconds), so that its last command cannot
+    land after the caller's own zero velocity. Returns the interrupted owner's info, or None.
     """
     owner = current_owner()
     if owner:
@@ -803,6 +793,9 @@ def interrupt_owner():
             os.kill(owner["pid"], signal.SIGINT)
         except OSError:
             pass
+        end = time.time() + wait
+        while time.time() < end and _alive(owner["pid"]):
+            time.sleep(0.02)
     try:
         LOCK_PATH.unlink()
     except OSError:

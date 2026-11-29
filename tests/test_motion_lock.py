@@ -45,16 +45,6 @@ class TestMotionLock(unittest.TestCase):
                 self.fail("must not run")
         self.assertEqual(ctx.exception.owner["pid"], proc.pid)
 
-    def test_a_child_of_the_owner_may_run_under_the_parents_lock(self):
-        proc = self._foreign_owner()
-        with patch.dict(os.environ, {"ROS2_SKILL_LOCK_PARENT": str(proc.pid)}):
-            with ml.motion_lock("topics publish-stream"):
-                self.assertEqual(json.loads(ml.LOCK_PATH.read_text())["pid"], proc.pid)   # the parent's lock is left as it was
-        self.assertEqual(json.loads(ml.LOCK_PATH.read_text())["pid"], proc.pid)
-        with patch.dict(os.environ, {"ROS2_SKILL_LOCK_PARENT": "1"}), self.assertRaises(ml.MotionBusy):
-            with ml.motion_lock("topics publish-stream"):
-                pass                                                                         # anybody else is still refused
-
     def test_dead_owner_lock_is_ignored(self):
         ml.LOCK_PATH.write_text(json.dumps({"pid": 2 ** 22 + 12345, "command": "x"}))
         with ml.motion_lock("nav2 go"):
@@ -148,3 +138,18 @@ class TestEstopRelease(unittest.TestCase):
         out = self.run_release(stationary=False)
         self.assertFalse(out["released"])
         self.assertEqual([c[0] for c in self.calls], ["stop"])                        # the service was never called
+
+
+class TestStopEndsTheRunningCommand(unittest.TestCase):
+    def test_interrupt_owner_waits_for_the_command_to_exit(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(ml, "LOCK_PATH", Path(tmp.name) / "motion.lock"):
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "ros2_cli"],
+                                    preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+            self.addCleanup(lambda: (proc.kill(), proc.wait()))
+            ml.LOCK_PATH.write_text(json.dumps({"pid": proc.pid, "command": "follow --color purple"}))
+            owner = ml.interrupt_owner(wait=3.0)
+            self.assertEqual(owner["command"], "follow --color purple")
+            self.assertIsNotNone(proc.wait(timeout=3))
+            self.assertFalse(ml.LOCK_PATH.exists())
