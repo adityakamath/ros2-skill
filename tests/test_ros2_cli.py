@@ -6312,8 +6312,8 @@ class TestInterfaceShowDepth(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import interface as ros2_interface
-        cls.mod = ros2_interface
+        from ros2skill.ros import interface as interface_cmds
+        cls.mod = interface_cmds
 
     def _expand(self, fields, depth, visited=None):
         return self.mod._expand_fields(fields, depth, visited or set())
