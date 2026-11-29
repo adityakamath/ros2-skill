@@ -364,6 +364,72 @@ def _yaw_from_quaternion(quat: dict) -> float:
 # Command implementations
 # ---------------------------------------------------------------------------
 
+ROTATE_TOLERANCE_DEG = 5.0   # a rotation must end this close to the commanded angle, by odometry
+GO_TOLERANCE_M = 0.15        # a goal must end this close to the requested position
+_SETTLE_S = 0.6              # let the base stop before the end reading
+
+
+def _odom_pose(node, timeout=1.5):
+    """``(x, y, yaw_deg)`` from the profile's odometry topic, or None when there is no profile topic or no message."""
+    try:
+        from nav_msgs.msg import Odometry
+        from rclpy.qos import qos_profile_sensor_data
+
+        from ros2skill.motion.core import odom_topic_of
+        from ros2skill.profile.profile import load_profile_summary
+        topic = odom_topic_of(load_profile_summary(readonly=True))
+        if not topic:
+            return None
+        got = []
+        sub = node.create_subscription(Odometry, topic, got.append, qos_profile_sensor_data)
+        try:
+            end = time.time() + timeout
+            while not got and time.time() < end:
+                rclpy.spin_once(node, timeout_sec=0.05)
+        finally:
+            node.destroy_subscription(sub)
+        if not got:
+            return None
+        p, q = got[-1].pose.pose.position, got[-1].pose.pose.orientation
+        return p.x, p.y, math.degrees(math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
+    except Exception:
+        return None
+
+
+def _settled_odom(node):
+    end = time.time() + _SETTLE_S
+    while time.time() < end:
+        rclpy.spin_once(node, timeout_sec=0.05)
+    return _odom_pose(node)
+
+
+def _wrap_deg(a):
+    return (a + 180.0) % 360.0 - 180.0
+
+
+def verify_rotation(start, end, target_deg, tolerance_deg):
+    """The odometry check for a fixed rotation: how far it turned against the target. None when odometry was unavailable."""
+    if not start or not end:
+        return None
+    turned = _wrap_deg(end[2] - start[2])   # wrapped: odometry cannot tell a turn past half a circle from its remainder
+    error = _wrap_deg(turned - target_deg)
+    return {"start_yaw_deg": round(start[2], 1), "end_yaw_deg": round(end[2], 1), "turned_deg": round(turned, 1),
+            "target_deg": target_deg, "error_deg": round(error, 1), "tolerance_deg": tolerance_deg,
+            "within_tolerance": abs(error) <= tolerance_deg}
+
+
+def verify_position(start, end, goal_xy, tolerance_m):
+    """The check for a goal: the end position against the requested one (both in the same frame)."""
+    if not end:
+        return None
+    error = math.hypot(end[0] - goal_xy[0], end[1] - goal_xy[1])
+    out = {"end_xy": [round(end[0], 3), round(end[1], 3)], "goal_xy": list(goal_xy), "error_m": round(error, 3),
+           "tolerance_m": tolerance_m, "within_tolerance": error <= tolerance_m}
+    if start:
+        out["start_xy"] = [round(start[0], 3), round(start[1], 3)]
+    return out
+
+
 def _input_blocker(node):
     """An error dict when the twist switch is on teleop (Nav2's velocity would be ignored), else None."""
     try:
@@ -392,8 +458,9 @@ def navigate_run(node, params, cancelled=None):
                          "is nav2_msgs installed and sourced?"}
     goal_dict = _build_nav2_goal(params["x"], params["y"], params.get("yaw"), params["frame"])
     collect_feedback = bool(params.get("feedback"))
+    start_odom = _odom_pose(node)
     success, status, result_dict, feedback_msgs = _send_navigate_to_pose(
-        node, action_class, action_name, goal_dict, params["timeout"], collect_feedback, cancelled=cancelled)
+        node, action_class, action_name, goal_dict, params["timeout"], True, cancelled=cancelled)
     out = {"action": action_name, "success": success, "status": status, "status_name": _status_name(status),
            "goal": {"x": params["x"], "y": params["y"], "frame": params["frame"]}}
     if params.get("yaw") is not None:
@@ -402,6 +469,19 @@ def navigate_run(node, params, cancelled=None):
         out["error"] = f"Navigation {_status_name(status).lower()} (status {status})"
     if result_dict:
         out["result"] = result_dict
+    if success and params["frame"] == "map":   # Nav2's own pose in the goal frame; odometry is in another frame
+        poses = [m["current_pose"]["pose"]["position"] for m in feedback_msgs if m.get("current_pose")]
+        end_odom = _settled_odom(node)
+        check = verify_position(None, (poses[-1]["x"], poses[-1]["y"]) if poses else None, (params["x"], params["y"]),
+                                params.get("tolerance") or GO_TOLERANCE_M)
+        if check is None:
+            out["odometry"] = {"verified": False, "reason": "no pose feedback from Nav2"}
+        else:
+            if start_odom and end_odom:
+                check["odom_moved_m"] = round(math.hypot(end_odom[0] - start_odom[0], end_odom[1] - start_odom[1]), 3)
+            out["odometry"] = check
+            if not check["within_tolerance"]:
+                out["warning"] = (f"ended {check['error_m']} m from the goal, outside the {check['tolerance_m']} m tolerance")
     if collect_feedback:
         out["feedback_msgs"] = feedback_msgs
     return out
@@ -409,7 +489,7 @@ def navigate_run(node, params, cancelled=None):
 
 def go_params(args):
     return {"action": getattr(args, "action", _NAV2_ACTION), "x": args.x, "y": args.y, "yaw": args.yaw, "frame": args.frame,
-            "timeout": args.timeout, "feedback": getattr(args, "feedback", False)}
+            "timeout": args.timeout, "feedback": getattr(args, "feedback", False), "tolerance": getattr(args, "tolerance", None)}
 
 
 def cmd_nav2_go(args):
@@ -427,6 +507,7 @@ def rotate_run(node, params, cancelled=None):
     if blocked:
         return blocked
     timeout, degrees = params["timeout"], params["degrees"]
+    start_odom = _odom_pose(node)   # read first: the end reading is judged against this one
     action_class = get_action_type("nav2_msgs/action/Spin")
     if not action_class:
         return {"error": "Cannot load nav2_msgs/action/Spin — is nav2_msgs installed and sourced?"}
@@ -458,6 +539,15 @@ def rotate_run(node, params, cancelled=None):
     status = int(result_future.result().status)
     success = (status == 4)  # GoalStatus.SUCCEEDED
     out = {"success": success, "status": _status_name(status), "degrees": degrees, "target_yaw_rad": round(target_yaw, 6)}
+    if success:
+        check = verify_rotation(start_odom, _settled_odom(node), degrees, params.get("tolerance") or ROTATE_TOLERANCE_DEG)
+        if check is None:
+            out["odometry"] = {"verified": False, "reason": "no odometry reading before or after the turn"}
+        else:
+            out["odometry"] = check
+            if not check["within_tolerance"]:
+                out["warning"] = (f"turned {check['turned_deg']}° for a {degrees}° request: {abs(check['error_deg'])}° off, "
+                                  f"outside the ±{check['tolerance_deg']}° tolerance")
     if not success:
         out["error"] = f"Spin {_status_name(status).lower()} (status {status})"
     return out
@@ -469,7 +559,7 @@ def cmd_nav2_rotate(args):
     Unlike publish-until with angular velocity, Nav2 handles the spin as a
     full action: it monitors for obstacles and aborts if the path is blocked.
     """
-    params = {"degrees": args.degrees, "timeout": args.timeout}
+    params = {"degrees": args.degrees, "timeout": args.timeout, "tolerance": getattr(args, "tolerance", None)}
     try:
         with ros2_context():
             output(rotate_run(ROS2CLI(), params))

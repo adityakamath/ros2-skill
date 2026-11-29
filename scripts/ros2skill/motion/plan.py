@@ -589,7 +589,7 @@ def _gist(out):
     keep = ("success", "condition_met", "euclidean_distance", "duration", "velocity_clamped", "status", "message",
             "path", "verified_stationary", "final_position", "linear_speed", "error", "blocked_by", "translation",
             "limited_downstream", "slow", "places", "saved", "deleted", "place",
-            "stopped_by", "obstacle", "obstacle_stop", "hint", "ended_by", "warning", "target_seen_frames", "stream_events", "mode", "aligned", "tolerance_deg",
+            "stopped_by", "obstacle", "obstacle_stop", "hint", "ended_by", "warning", "target_seen_frames", "stream_events", "mode", "aligned", "tolerance_deg", "odometry",
             "final_bearing_deg", "final_distance_m")
     gist = {k: out[k] for k in keep if k in out}
     reply = out.get("result")

@@ -1798,6 +1798,8 @@ def build_parser():
                    help=f"Seconds to wait for navigation to complete (default: {_NAV2_TIMEOUT_DEFAULT})")
     p.add_argument("--feedback", action="store_true",
                    help="Collect and return Nav2 feedback messages in the output")
+    p.add_argument("--tolerance", type=float, default=None, metavar="M",
+                   help="The goal must end within this many metres of the requested position (default 0.15); the result's `odometry` check reports it")
     p.add_argument("--action", default=_NAV2_ACTION_DEFAULT,
                    help="Cancel only this action server (default: all Nav2 action servers)")
 
@@ -1842,6 +1844,8 @@ def build_parser():
                    help="Angle to rotate in degrees (positive = counter-clockwise)")
     p.add_argument("--timeout", type=float, default=30.0,
                    help="Seconds to wait for the spin to complete (default: 30)")
+    p.add_argument("--tolerance", type=float, default=None, metavar="DEG",
+                   help="The turn must end within this many degrees of the requested angle by odometry (default 5); the result's `odometry` check reports it")
 
     # move-timed
     p = nav2sub.add_parser("move-timed",

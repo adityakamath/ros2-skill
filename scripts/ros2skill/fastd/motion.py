@@ -107,10 +107,11 @@ def try_pursuit(params):
 def try_nav2_goal(command, args):
     """Run ``nav2 rotate`` / ``nav2 go`` in the daemon. Returns its result dict, or None to run it in this process."""
     if command == "rotate":
-        params = {"kind": "rotate", "degrees": args.degrees, "timeout": args.timeout}
+        params = {"kind": "rotate", "degrees": args.degrees, "timeout": args.timeout, "tolerance": getattr(args, "tolerance", None)}
     else:
         params = {"kind": "go", "action": getattr(args, "action", None) or "/navigate_to_pose", "x": args.x, "y": args.y,
-                  "yaw": args.yaw, "frame": args.frame, "timeout": args.timeout, "feedback": getattr(args, "feedback", False)}
+                  "yaw": args.yaw, "frame": args.frame, "timeout": args.timeout, "feedback": getattr(args, "feedback", False),
+                  "tolerance": getattr(args, "tolerance", None)}
     status, resp = _request("nav2_goal", params, float(args.timeout) + 15)
     if status == "unavailable":
         return None

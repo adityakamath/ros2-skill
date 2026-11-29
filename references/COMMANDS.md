@@ -2937,7 +2937,7 @@ options:
 
 ```
 usage: ros2_cli.py nav2 go [-h] [--yaw DEG] [--frame FRAME] [--timeout TIMEOUT] [--feedback]
-                           [--action ACTION]
+                           [--tolerance M] [--action ACTION]
                            x y
 
 positional arguments:
@@ -2950,6 +2950,8 @@ options:
   --frame FRAME      Coordinate frame for the goal pose (default: map)
   --timeout TIMEOUT  Seconds to wait for navigation to complete (default: 120.0)
   --feedback         Collect and return Nav2 feedback messages in the output
+  --tolerance M      The goal must end within this many metres of the requested position (default
+                     0.15); the result's `odometry` check reports it
   --action ACTION    Cancel only this action server (default: all Nav2 action servers)
 ```
 
@@ -2997,7 +2999,7 @@ options:
 ### CLI nav2 rotate
 
 ```
-usage: ros2_cli.py nav2 rotate [-h] [--timeout TIMEOUT] degrees
+usage: ros2_cli.py nav2 rotate [-h] [--timeout TIMEOUT] [--tolerance DEG] degrees
 
 positional arguments:
   degrees            Angle to rotate in degrees (positive = counter-clockwise)
@@ -3005,6 +3007,8 @@ positional arguments:
 options:
   -h, --help         show this help message and exit
   --timeout TIMEOUT  Seconds to wait for the spin to complete (default: 30)
+  --tolerance DEG    The turn must end within this many degrees of the requested angle by odometry
+                     (default 5); the result's `odometry` check reports it
 ```
 
 ### CLI nav2 move-timed

@@ -327,6 +327,38 @@ class TestNav2GoalRunners(unittest.TestCase):
         out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
         self.assertEqual((out["success"], out["status"], out["degrees"]), (True, "SUCCEEDED", 90))
 
+    def test_a_rotation_is_checked_against_odometry_read_before_and_after(self):
+        nav2, _log = self.runners(status=4)
+        readings = iter([(0.0, 0.0, 10.0), (0.0, 0.0, 100.5)])
+        with patch.object(nav2, "_odom_pose", lambda node, timeout=1.5: next(readings)), patch.object(nav2, "_settled_odom", lambda node: next(readings)):
+            out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
+        self.assertEqual((out["odometry"]["turned_deg"], out["odometry"]["error_deg"], out["odometry"]["within_tolerance"]), (90.5, 0.5, True))
+        self.assertNotIn("warning", out)
+
+    def test_a_rotation_that_ends_off_target_carries_a_warning_and_the_numbers(self):
+        nav2, _log = self.runners(status=4)
+        readings = iter([(0.0, 0.0, 0.0), (0.0, 0.0, 113.0)])
+        with patch.object(nav2, "_odom_pose", lambda node, timeout=1.5: next(readings)), patch.object(nav2, "_settled_odom", lambda node: next(readings)):
+            out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
+        self.assertFalse(out["odometry"]["within_tolerance"])
+        self.assertEqual(out["odometry"]["error_deg"], 23.0)
+        self.assertIn("23.0° off", out["warning"])
+        self.assertTrue(out["success"])   # Nav2 finished the goal; the check is reported, it does not undo it
+
+    def test_a_rotation_without_odometry_says_it_could_not_verify(self):
+        nav2, _log = self.runners(status=4)
+        with patch.object(nav2, "_odom_pose", lambda node, timeout=1.5: None), patch.object(nav2, "_settled_odom", lambda node: None):
+            out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
+        self.assertFalse(out["odometry"]["verified"])
+
+    def test_the_position_and_wrapped_angle_checks(self):
+        from ros2skill.nav import nav2
+        self.assertEqual(nav2.verify_rotation((0, 0, 170.0), (0, 0, -170.0), 20, 5)["error_deg"], 0.0)   # across the +-180 wrap
+        near = nav2.verify_position((0, 0, 0), (1.05, 0.0, 0), (1.0, 0.0), 0.15)
+        far = nav2.verify_position((0, 0, 0), (1.3, 0.0, 0), (1.0, 0.0), 0.15)
+        self.assertTrue(near["within_tolerance"])
+        self.assertFalse(far["within_tolerance"])
+
     def test_a_goal_is_refused_at_once_when_the_twist_switch_is_on_teleop(self):
         nav2, _log = self.runners()
         summary = {"velocity_chain": {"mode_service": "/twist_switch"}}
@@ -378,7 +410,7 @@ class TestNav2GoalClient(unittest.TestCase):
 
         with patch.object(motion, "_request", request):
             self.assertEqual(motion.try_nav2_goal("rotate", args)["status"], "SUCCEEDED")
-        self.assertEqual((seen["op"], seen["params"]), ("nav2_goal", {"kind": "rotate", "degrees": 90.0, "timeout": 30.0}))
+        self.assertEqual((seen["op"], seen["params"]), ("nav2_goal", {"kind": "rotate", "degrees": 90.0, "timeout": 30.0, "tolerance": None}))
         with patch.object(motion, "_request", lambda *a: ("unavailable", None)):
             self.assertIsNone(motion.try_nav2_goal("rotate", args))
         with patch.object(motion, "_request", lambda *a: ("ok", {"fallback": True})):

@@ -169,7 +169,7 @@ Pan-tilt, arm and gripper position commands: `preflight joint-command`, publish 
 CLI nav2 status                                  # check for an active goal first; `nav2 cancel` if one is running
 CLI nav2 go X Y [--yaw DEG] [--timeout 120] [--feedback]
 CLI nav2 go-waypoints 1.0,0.0 2.0,1.5 [--no-stop-on-failure]
-CLI nav2 rotate DEG                              # obstacle-aware; use publish-until only when Nav2 is down
+CLI nav2 rotate DEG [--tolerance DEG]            # obstacle-aware, checked against odometry; use publish-until only when Nav2 is down
 CLI nav2 move-timed --duration 2 --speed 0.3 [--direction fwd|back|left|right]
 CLI nav2 costmap-clear [--layer local|global|both];  CLI nav2 initial-pose X Y --yaw DEG
 CLI nav2 cancel                                  # cancels goals and sends a zero-velocity burst
@@ -177,7 +177,7 @@ CLI nav2 place save|list|go|delete <name>;  CLI nav2 map list|save|load|delete; 
 CLI nav2 mission run --steps '<json>'|--file F;  CLI nav2 mission status|pause|resume|cancel <id>
 ```
 
-`nav2 go` returns `success`, `status` (4 = SUCCEEDED) and `goal`. Missions, places, the safety policy (`safety show|set-velocity|set-geofence|validate|heartbeat`) and collision-aware testing are in [GUIDES.md](references/GUIDES.md).
+`nav2 go` returns `success`, `status` (4 = SUCCEEDED) and `goal`. `nav2 go` and `nav2 rotate` also check the result: they read odometry before the move and again once the base has settled, and report an `odometry` block (turned vs requested degrees, or end position vs goal, with the tolerance: `--tolerance`, default 5° or 0.15 m) and a `warning` when it is outside. Report that warning to the user; Nav2 saying SUCCEEDED does not mean the target was met. Missions, places, the safety policy (`safety show|set-velocity|set-geofence|validate|heartbeat`) and collision-aware testing are in [GUIDES.md](references/GUIDES.md).
 
 ## Files the skill writes
 
