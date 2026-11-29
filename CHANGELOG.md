@@ -88,7 +88,7 @@ All notable changes to ros2-skill will be documented in this file.
 
 ---
 
-## [1.0.8] - 2026-05-20 (updated 2026-07-08)
+## [0.0.1] - 2026-05-20 (updated 2026-07-08)
 
 Nav2 navigation, Foxglove Bridge management, robot power lifecycle commands, map lifecycle, and several quality-of-life improvements. **Note:** foxglove, system, and nav2 map/mode/localize commands are implemented and unit-tested but not validated on real hardware.
 
