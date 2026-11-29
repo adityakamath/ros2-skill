@@ -1110,10 +1110,10 @@ class TestBagParsing(unittest.TestCase):
 
 
 class TestBagMetadataLogic(unittest.TestCase):
-    """Pure-Python logic tests for ros2_bag helpers.
+    """Pure-Python logic tests for bag_cmds helpers.
 
     No rclpy calls are made by the functions under test, but utils
-    (imported by ros2_bag) calls sys.exit(1) when rclpy is absent, so the
+    (imported by bag_cmds) calls sys.exit(1) when rclpy is absent, so the
     rclpy guard is still required to import the module safely.
     """
 
@@ -1121,8 +1121,8 @@ class TestBagMetadataLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import bag as ros2_bag
-        cls.ros2_bag = ros2_bag
+        from ros2skill.ros import bag as bag_cmds
+        cls.ros2_bag = bag_cmds
 
     def test_bag_metadata_logic(self):
         """_ns_to_sec conversions; _parse_metadata from dir, yaml path, and empty dir."""
@@ -1448,7 +1448,7 @@ class TestBagInfoCommand(unittest.TestCase):
     exercised without a live ROS 2 graph.
 
     Note: the functions under test make no rclpy calls, but utils
-    (imported by ros2_bag) calls sys.exit(1) when rclpy is absent, so
+    (imported by bag_cmds) calls sys.exit(1) when rclpy is absent, so
     the rclpy guard is required to import the module safely.
     """
 
@@ -1456,8 +1456,8 @@ class TestBagInfoCommand(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import bag as ros2_bag
-        cls.ros2_bag = ros2_bag
+        from ros2skill.ros import bag as bag_cmds
+        cls.ros2_bag = bag_cmds
 
     # ------------------------------------------------------------------
     # Helpers
@@ -1639,9 +1639,9 @@ class TestErrorOutputStructure(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import bag as ros2_bag
+        from ros2skill.ros import bag as bag_cmds
         from ros2skill.ros import component as component_cmds
-        cls.ros2_bag = ros2_bag
+        cls.ros2_bag = bag_cmds
         cls.ros2_component = component_cmds
 
     def _capture_once(self, module_name, func, args):
@@ -2381,8 +2381,8 @@ class TestBagInfoEdgeCases(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.ros import bag as ros2_bag
-        cls.ros2_bag = ros2_bag
+        from ros2skill.ros import bag as bag_cmds
+        cls.ros2_bag = bag_cmds
 
     def _skip_if_no_yaml(self):
         try:
