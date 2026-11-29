@@ -566,7 +566,7 @@ _HANDLERS = {
 
 
 # "guarded_move" is its own op so that a daemon started by older code rejects it instead of moving without the guard.
-_MOTION_OPS = frozenset({"topic_hz", "move", "guarded_move", "pursuit", "stop", "cancel_motion", "preflight_motion"})
+_MOTION_OPS = frozenset({"topic_hz", "move", "guarded_move", "pursuit", "nav2_goal", "stop", "cancel_motion", "preflight_motion"})
 
 
 _LAST_REQUEST = [time.monotonic()]
@@ -671,6 +671,9 @@ def _serve_one(node, conn, rclpy_lock):
                     response = {"error": "guarded_move without a guard"}
                 elif op in ("move", "guarded_move"):
                     response = host.run_move(node, params, conn, tf_buffer=_TF_BUFFER)
+                elif op == "nav2_goal":
+                    from ros2skill.fastd import nav2_goal
+                    response = nav2_goal.run_nav2_goal(node, params, conn, tf_buffer=_TF_BUFFER)
                 elif op == "pursuit":
                     from ros2skill.fastd import pursuit
                     response = pursuit.run_pursuit(node, params, conn, tf_buffer=_TF_BUFFER)

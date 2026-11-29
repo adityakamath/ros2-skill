@@ -181,13 +181,17 @@ def uninterruptible():
             signal.signal(sig, handler)
 
 
-def spin_until(node, future, end, on_cancel=None, step=0.1):
+def spin_until(node, future, end, on_cancel=None, step=0.1, cancelled=None):
     """Spin *node* until *future* is done or time *end*; True if done.
 
     On Ctrl-C / SIGTERM / estop's SIGINT, *on_cancel* runs (cancel the goal, zero the base) and the interrupt is re-raised.
+    *cancelled* (a callable) is the same thing for a caller with no signal to catch, such as the fast daemon: when it
+    returns True the loop takes the interrupt path.
     """
     try:
         while time.time() < end and not future.done():
+            if cancelled is not None and cancelled():
+                raise KeyboardInterrupt
             rclpy.spin_once(node, timeout_sec=step)
     except KeyboardInterrupt:
         if on_cancel is not None:

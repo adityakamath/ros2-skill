@@ -168,7 +168,8 @@ def pursuit_loop(params, camera, detector, follower, send, cancelled):
             send(*command)
             if params.get("trace") and now >= next_trace:
                 next_trace = now + 0.25
-                trace.append([round(now - t0, 2), round(math.degrees(follower.bearing), 1), round(command[2], 2), int(det.width), None])
+                trace.append([round(now - t0, 2), round(math.degrees(follower.bearing), 1), round(command[2], 2), int(det.width), None,
+                              round(command[0], 3), round(command[1], 3), None if follower.distance is None else round(follower.distance, 2)])
             if track:
                 aligned_since = (aligned_since or now) if abs(follower.bearing) <= tolerance else None
                 if aligned_since and not hold and now - aligned_since >= 0.5:

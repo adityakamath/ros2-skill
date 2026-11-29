@@ -110,16 +110,24 @@ def _build_nav2_goal(x: float, y: float, yaw_deg=None, frame: str = "map") -> di
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+def _action_client(node, action_class, name):
+    """The node's client for *name*, created once: a kept node (the fast daemon's) keeps it matched to the server."""
+    from rclpy.action import ActionClient  # noqa: PLC0415
+
+    clients = node.__dict__.setdefault("_skill_action_clients", {})
+    if (name, action_class) not in clients:
+        clients[(name, action_class)] = ActionClient(node, action_class, name)
+    return clients[(name, action_class)]
+
+
 def _send_navigate_to_pose(node, action_class, action_name, goal_dict,
-                            timeout, collect_feedback=False):
+                            timeout, collect_feedback=False, cancelled=None):
     """Send one NavigateToPose goal and block until result or timeout.
 
     Returns (success: bool, status: int, result_dict: dict, feedback_msgs: list).
     Raises on action-client / spin errors.
     """
-    from rclpy.action import ActionClient  # noqa: PLC0415
-
-    client = ActionClient(node, action_class, action_name)
+    client = _action_client(node, action_class, action_name)
     if not client.wait_for_server(timeout_sec=timeout):
         raise RuntimeError(
             f"navigate_to_pose action server not available "
@@ -147,7 +155,7 @@ def _send_navigate_to_pose(node, action_class, action_name, goal_dict,
         else:
             _publish_zero_burst(node)
 
-    spin_until(node, future, time.time() + timeout, on_cancel=_late_goal)
+    spin_until(node, future, time.time() + timeout, on_cancel=_late_goal, cancelled=cancelled)
 
     if not future.done():
         future.cancel()
@@ -159,7 +167,8 @@ def _send_navigate_to_pose(node, action_class, action_name, goal_dict,
 
     result_future = goal_handle.get_result_async()
 
-    spin_until(node, result_future, time.time() + timeout, on_cancel=lambda: _cancel_goal_and_halt(node, goal_handle))
+    spin_until(node, result_future, time.time() + timeout, on_cancel=lambda: _cancel_goal_and_halt(node, goal_handle),
+               cancelled=cancelled)
 
     if not result_future.done():
         result_future.cancel()
@@ -214,6 +223,8 @@ def _publish_zero_burst(node):
             for pub, msg in pubs:
                 pub.publish(msg)
             rclpy.spin_once(node, timeout_sec=0.02)
+        for pub, _msg in pubs:   # a kept node (the fast daemon's) must not collect a publisher per cancel
+            node.destroy_publisher(pub)
     except Exception:
         pass
 
@@ -353,52 +364,81 @@ def _yaw_from_quaternion(quat: dict) -> float:
 # Command implementations
 # ---------------------------------------------------------------------------
 
-def cmd_nav2_go(args):
-    """Send a NavigateToPose goal and wait for completion."""
-    action_name = getattr(args, "action", _NAV2_ACTION)
-
+def navigate_run(node, params, cancelled=None):
+    """One ``nav2 go`` on *node* (a command's own, or the fast daemon's kept one). Returns the command's JSON dict."""
+    action_name = params.get("action") or _NAV2_ACTION
     action_class = get_action_type("nav2_msgs/action/NavigateToPose")
     if not action_class:
-        return output({
-            "error": f"Cannot load nav2_msgs/action/NavigateToPose "
-                     f"(needed for {action_name}) — "
-                     "is nav2_msgs installed and sourced?",
-        })
+        return {"error": f"Cannot load nav2_msgs/action/NavigateToPose (needed for {action_name}) — "
+                         "is nav2_msgs installed and sourced?"}
+    goal_dict = _build_nav2_goal(params["x"], params["y"], params.get("yaw"), params["frame"])
+    collect_feedback = bool(params.get("feedback"))
+    success, status, result_dict, feedback_msgs = _send_navigate_to_pose(
+        node, action_class, action_name, goal_dict, params["timeout"], collect_feedback, cancelled=cancelled)
+    out = {"action": action_name, "success": success, "status": status, "status_name": _status_name(status),
+           "goal": {"x": params["x"], "y": params["y"], "frame": params["frame"]}}
+    if params.get("yaw") is not None:
+        out["goal"]["yaw_deg"] = params["yaw"]
+    if not success:
+        out["error"] = f"Navigation {_status_name(status).lower()} (status {status})"
+    if result_dict:
+        out["result"] = result_dict
+    if collect_feedback:
+        out["feedback_msgs"] = feedback_msgs
+    return out
 
-    goal_dict = _build_nav2_goal(args.x, args.y, args.yaw, args.frame)
-    collect_feedback = getattr(args, "feedback", False)
 
+def go_params(args):
+    return {"action": getattr(args, "action", _NAV2_ACTION), "x": args.x, "y": args.y, "yaw": args.yaw, "frame": args.frame,
+            "timeout": args.timeout, "feedback": getattr(args, "feedback", False)}
+
+
+def cmd_nav2_go(args):
+    """Send a NavigateToPose goal and wait for completion."""
     try:
         with ros2_context():
-            node = ROS2CLI()
-            success, status, result_dict, feedback_msgs = _send_navigate_to_pose(
-                node, action_class, action_name, goal_dict,
-                args.timeout, collect_feedback,
-            )
-
-        out = {
-            "action": action_name,
-            "success": success,
-            "status": status,
-            "status_name": _status_name(status),
-            "goal": {"x": args.x, "y": args.y, "frame": args.frame},
-        }
-        if args.yaw is not None:
-            out["goal"]["yaw_deg"] = args.yaw
-        if not success:
-            out["error"] = (
-                f"Navigation {_status_name(status).lower()} "
-                f"(status {status})"
-            )
-        if result_dict:
-            out["result"] = result_dict
-        if collect_feedback:
-            out["feedback_msgs"] = feedback_msgs
-
-        output(out)
-
+            output(navigate_run(ROS2CLI(), go_params(args)))
     except Exception as e:
         output({"error": str(e)})
+
+
+def rotate_run(node, params, cancelled=None):
+    """One ``nav2 rotate`` on *node*. Returns the command's JSON dict."""
+    timeout, degrees = params["timeout"], params["degrees"]
+    action_class = get_action_type("nav2_msgs/action/Spin")
+    if not action_class:
+        return {"error": "Cannot load nav2_msgs/action/Spin — is nav2_msgs installed and sourced?"}
+    target_yaw = math.radians(degrees)
+    client = _action_client(node, action_class, "/spin")
+    if not client.wait_for_server(timeout_sec=timeout):
+        return {"error": f"Spin action server not available (waited {timeout}s) — is Nav2 running?"}
+
+    future = client.send_goal_async(dict_to_msg(action_class.Goal, {"target_yaw": target_yaw}))
+    spin_until(node, future, time.time() + timeout, on_cancel=lambda: _publish_zero_burst(node), cancelled=cancelled)
+    if not future.done():
+        future.cancel()
+        return {"error": f"Timeout waiting for goal acceptance ({timeout}s)"}
+
+    goal_handle = future.result()
+    if not goal_handle.accepted:
+        return {"success": False, "status": "ABORTED", "error": "Spin goal rejected by Nav2"}
+
+    result_future = goal_handle.get_result_async()
+    spin_until(node, result_future, time.time() + timeout, on_cancel=lambda: _cancel_goal_and_halt(node, goal_handle),
+               cancelled=cancelled)
+    if not result_future.done():
+        result_future.cancel()
+        with uninterruptible():  # a timeout is a cancel path too: never leave the spin running
+            _cancel_goal_and_halt(node, goal_handle)
+        return {"error": f"Spin timeout after {timeout}s — the goal was cancelled and velocity zeroed.",
+                "hint": "A spin completes on the EKF yaw: wheels off the ground or a stuck IMU never reach the target."}
+
+    status = int(result_future.result().status)
+    success = (status == 4)  # GoalStatus.SUCCEEDED
+    out = {"success": success, "status": _status_name(status), "degrees": degrees, "target_yaw_rad": round(target_yaw, 6)}
+    if not success:
+        out["error"] = f"Spin {_status_name(status).lower()} (status {status})"
+    return out
 
 
 def cmd_nav2_rotate(args):
@@ -407,68 +447,10 @@ def cmd_nav2_rotate(args):
     Unlike publish-until with angular velocity, Nav2 handles the spin as a
     full action: it monitors for obstacles and aborts if the path is blocked.
     """
-    _SPIN_ACTION = "/spin"
-
-    action_class = get_action_type("nav2_msgs/action/Spin")
-    if not action_class:
-        return output({
-            "error": "Cannot load nav2_msgs/action/Spin — is nav2_msgs installed and sourced?",
-        })
-
-    target_yaw = math.radians(args.degrees)
-    goal_dict = {"target_yaw": target_yaw}
-
+    params = {"degrees": args.degrees, "timeout": args.timeout}
     try:
         with ros2_context():
-            from rclpy.action import ActionClient  # noqa: PLC0415
-
-            node = ROS2CLI()
-            client = ActionClient(node, action_class, _SPIN_ACTION)
-            if not client.wait_for_server(timeout_sec=args.timeout):
-                return output({
-                    "error": f"Spin action server not available (waited {args.timeout}s) — is Nav2 running?",
-                })
-
-            goal_msg = dict_to_msg(action_class.Goal, goal_dict)
-            future = client.send_goal_async(goal_msg)
-
-            spin_until(node, future, time.time() + args.timeout, on_cancel=lambda: _publish_zero_burst(node))
-
-            if not future.done():
-                future.cancel()
-                return output({"error": f"Timeout waiting for goal acceptance ({args.timeout}s)"})
-
-            goal_handle = future.result()
-            if not goal_handle.accepted:
-                return output({"success": False, "status": "ABORTED",
-                               "error": "Spin goal rejected by Nav2"})
-
-            result_future = goal_handle.get_result_async()
-            spin_until(node, result_future, time.time() + args.timeout,
-                       on_cancel=lambda: _cancel_goal_and_halt(node, goal_handle))
-
-            if not result_future.done():
-                result_future.cancel()
-                with uninterruptible():  # a timeout is a cancel path too: never leave the spin running
-                    _cancel_goal_and_halt(node, goal_handle)
-                return output({
-                    "error": f"Spin timeout after {args.timeout}s — the goal was cancelled and velocity zeroed.",
-                    "hint": "A spin completes on the EKF yaw: wheels off the ground or a stuck IMU never reach the target.",
-                })
-
-            wrapped = result_future.result()
-            status = int(wrapped.status)
-            success = (status == 4)  # GoalStatus.SUCCEEDED
-            out = {
-                "success": success,
-                "status": _status_name(status),
-                "degrees": args.degrees,
-                "target_yaw_rad": round(target_yaw, 6),
-            }
-            if not success:
-                out["error"] = f"Spin {_status_name(status).lower()} (status {status})"
-            output(out)
-
+            output(rotate_run(ROS2CLI(), params))
     except Exception as e:
         output({"error": str(e)})
 

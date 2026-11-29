@@ -272,3 +272,96 @@ class TestSingleBeamGuard(unittest.TestCase):
             self.assertIsNone(prepare_publish_until(self.args(field=["range"]))[0])
             self.assertIsNone(prepare_publish_until(self.args(field=["pose.pose.position"], euclidean=True, delta=0.3,
                                                               below=None))[0])
+
+
+class TestNav2GoalRunners(unittest.TestCase):
+    """rotate_run / navigate_run: the code the daemon and the command's own process both run."""
+
+    class Future:
+        def __init__(self, value=None, done=True):
+            self._value, self._done = value, done
+
+        def done(self):
+            return self._done
+
+        def result(self):
+            return self._value
+
+        def cancel(self):
+            self._done = True
+
+    def runners(self, status=4, accepted=True, result_done=True):
+        from ros2skill.nav import nav2
+        cases = self
+        log = []
+
+        class Handle:
+            def __init__(self):
+                self.accepted = accepted
+
+            def get_result_async(self):
+                return cases.Future(types.SimpleNamespace(status=status, result=None), done=result_done)
+
+            def cancel_goal_async(self):
+                log.append("cancel goal")
+                return cases.Future()
+
+        class Client:
+            def wait_for_server(self, timeout_sec):
+                return True
+
+            def send_goal_async(self, goal, feedback_callback=None):
+                return cases.Future(Handle())
+
+        goal_class = types.SimpleNamespace(Goal=object)
+        patches = [patch.object(nav2, "get_action_type", lambda _t: goal_class), patch.object(nav2, "dict_to_msg", lambda c, d: d),
+                   patch.object(nav2, "_action_client", lambda *a: Client()), patch.object(nav2.rclpy, "spin_once", lambda *a, **k: None),
+                   patch.object(nav2, "_publish_zero_burst", lambda node: log.append("zero burst"))]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        return nav2, log
+
+    def test_a_spin_that_succeeds_reports_the_command_shape(self):
+        nav2, _log = self.runners(status=4)
+        out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
+        self.assertEqual((out["success"], out["status"], out["degrees"]), (True, "SUCCEEDED", 90))
+
+    def test_a_rejected_goal_and_a_failed_spin_say_so(self):
+        nav2, _ = self.runners(accepted=False)
+        self.assertEqual(nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})["status"], "ABORTED")
+        nav2, _ = self.runners(status=6)
+        out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
+        self.assertFalse(out["success"])
+        self.assertIn("aborted", out["error"])
+
+    def test_a_cancel_from_the_caller_cancels_the_goal_and_zeroes_the_base(self):
+        nav2, log = self.runners(result_done=False)
+        with self.assertRaises(KeyboardInterrupt):
+            nav2.rotate_run(object(), {"degrees": 90, "timeout": 5}, cancelled=lambda: True)
+        self.assertIn("zero burst", log)                   # cancelled while the goal was being accepted or run: the base is zeroed
+
+    def test_a_navigate_goal_reports_the_goal_and_result(self):
+        nav2, _ = self.runners(status=4)
+        with patch.object(nav2, "_build_nav2_goal", lambda x, y, yaw, frame: {"x": x}):
+            out = nav2.navigate_run(object(), {"x": 1.0, "y": 2.0, "yaw": 90, "frame": "map", "timeout": 5, "feedback": False})
+        self.assertEqual((out["success"], out["status_name"], out["goal"]), (True, "SUCCEEDED", {"x": 1.0, "y": 2.0, "frame": "map", "yaw_deg": 90}))
+
+
+class TestNav2GoalClient(unittest.TestCase):
+    def test_the_daemon_is_asked_with_the_goal_and_a_missing_daemon_means_run_it_here(self):
+        from ros2skill.fastd import motion
+        args = types.SimpleNamespace(degrees=90.0, timeout=30.0)
+        seen = {}
+
+        def request(op, params, timeout):
+            seen.update(op=op, params=params, timeout=timeout)
+            return "ok", {"success": True, "status": "SUCCEEDED"}
+
+        with patch.object(motion, "_request", request):
+            self.assertEqual(motion.try_nav2_goal("rotate", args)["status"], "SUCCEEDED")
+        self.assertEqual((seen["op"], seen["params"]), ("nav2_goal", {"kind": "rotate", "degrees": 90.0, "timeout": 30.0}))
+        with patch.object(motion, "_request", lambda *a: ("unavailable", None)):
+            self.assertIsNone(motion.try_nav2_goal("rotate", args))
+        with patch.object(motion, "_request", lambda *a: ("ok", {"fallback": True})):
+            self.assertIsNone(motion.try_nav2_goal("rotate", args))

@@ -104,6 +104,32 @@ def try_pursuit(params):
     return resp
 
 
+def try_nav2_goal(command, args):
+    """Run ``nav2 rotate`` / ``nav2 go`` in the daemon. Returns its result dict, or None to run it in this process."""
+    if command == "rotate":
+        params = {"kind": "rotate", "degrees": args.degrees, "timeout": args.timeout}
+    else:
+        params = {"kind": "go", "action": getattr(args, "action", None) or "/navigate_to_pose", "x": args.x, "y": args.y,
+                  "yaw": args.yaw, "frame": args.frame, "timeout": args.timeout, "feedback": getattr(args, "feedback", False)}
+    status, resp = _request("nav2_goal", params, float(args.timeout) + 15)
+    if status == "unavailable":
+        return None
+    if status == "lost" or resp is None:   # the daemon died with a goal possibly running: stop the base and cancel the goal
+        stop_robot()
+        import subprocess
+        import sys
+        subprocess.run([sys.executable, str(CLI_PATH), "nav2", "cancel"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20)
+        return {"success": False, "cancelled": True,
+                "error": "lost the fast daemon during a Nav2 goal; the goal was cancelled and velocity zeroed, nothing was retried"}
+    if resp.get("fallback"):
+        return None
+    if str(resp.get("error", "")).startswith("Unknown fastd op"):
+        restart_stale_daemon()
+        return None
+    return resp
+
+
 def restart_stale_daemon():
     """Replace a daemon that predates this code. The current command runs in its own process meanwhile."""
     import subprocess
@@ -155,6 +181,8 @@ def try_serve(command, sub, args):
         from ros2skill.motion.core import prepare_publish_until
         err, plan = prepare_publish_until(args)
         return err if err else try_publish_until(args, plan)
+    if (command, sub) in (("nav2", "rotate"), ("nav2", "go")):
+        return try_nav2_goal(sub, args)
     if (command, sub) == ("stop", None):
         if getattr(args, "topic", None):
             return None
