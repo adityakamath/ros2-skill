@@ -103,3 +103,19 @@ class TestHardConstraintReferences(unittest.TestCase):
                 self.assertIn(int(number), items, f"{doc.name} cites hard constraint {number}, which SKILL.md does not have")
                 if doc.name != "SKILL.md" and int(number) == 1:
                     self.assertIn("The user owns the processes", items[1])
+
+
+class TestEntryPointsHaveHelp(unittest.TestCase):
+    """Every module the skill launches as ``python3 -m`` or by path answers --help without doing its job."""
+
+    def test_help_exits_cleanly_and_starts_nothing(self):
+        import subprocess
+        import sys
+        scripts = ROOT / "scripts"
+        env = dict(__import__("os").environ, PYTHONPATH=str(scripts))
+        for argv in (["-m", "ros2skill.fastd.daemon"], ["-m", "ros2skill.nav.mission"], ["-m", "ros2skill.process.watchdog"],
+                     ["-m", "ros2skill.profile.capabilities"], [str(scripts / "gen_commands_doc.py")],
+                     [str(scripts / "discord_tools.py")], [str(scripts / "ros2_cli.py")]):
+            out = subprocess.run([sys.executable, *argv, "--help"], capture_output=True, text=True, timeout=20, env=env)
+            self.assertEqual(out.returncode, 0, (argv, out.stderr[-300:]))
+            self.assertIn("usage", out.stdout.lower(), argv)

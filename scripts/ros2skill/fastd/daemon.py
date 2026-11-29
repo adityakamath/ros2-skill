@@ -580,8 +580,17 @@ def _serve_one(node, conn, rclpy_lock):
             pass
 
 
-def main():
+def main(argv=None):
     global _TF_BUFFER, _BG_EXECUTOR
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="python3 -m ros2skill.fastd.daemon",
+        description="The skill's fast daemon: a persistent rclpy node served over a Unix socket. Normally started by "
+                    "`ros2_cli.py daemon-fast start`; run directly only to debug it.")
+    parser.add_argument("--idle-seconds", type=int, default=None,
+                        help="Exit after this many seconds without a request (default: $ROS2_SKILL_FASTD_IDLE_S, else never)")
+    args = parser.parse_args(argv)
 
     import rclpy
     from rclpy.node import Node
@@ -629,7 +638,7 @@ def main():
     rclpy_lock = threading.Lock()
 
     threading.Thread(target=_guard_keeper, args=(node, rclpy_lock), daemon=True).start()
-    idle_s = int(os.environ.get("ROS2_SKILL_FASTD_IDLE_S", "0") or 0)
+    idle_s = args.idle_seconds if args.idle_seconds is not None else int(os.environ.get("ROS2_SKILL_FASTD_IDLE_S", "0") or 0)
     if idle_s > 0:
         threading.Thread(target=_idle_watchdog, args=(idle_s,), daemon=True).start()
     try:

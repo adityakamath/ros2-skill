@@ -40,12 +40,24 @@ def render():
     return HEADER + "\n".join(lines)
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Regenerate references/COMMANDS.md from the CLI's argparse tree")
+    parser.add_argument("--check", action="store_true", help="Write nothing; exit 1 if the file is out of date")
+    parser.add_argument("--output", default=OUT, help="File to write (default: references/COMMANDS.md)")
+    args = parser.parse_args(argv)
     text = render()
-    with open(OUT, "w", encoding="utf-8") as f:
+    if args.check:
+        try:
+            current = open(args.output, encoding="utf-8").read()
+        except OSError:
+            current = None
+        print("up to date" if current == text else f"{args.output} is out of date: run gen_commands_doc.py")
+        return 0 if current == text else 1
+    with open(args.output, "w", encoding="utf-8") as f:
         f.write(text)
-    print(f"wrote {OUT}")
+    print(f"wrote {args.output}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

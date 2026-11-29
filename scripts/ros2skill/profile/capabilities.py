@@ -416,16 +416,32 @@ def add_capabilities_to_profile(profile: Dict) -> Dict:
     return profile
 
 
-if __name__ == "__main__":
-    sample_profile = {
-        "has_nav2": True,
-        "drive_type": "holonomic_omni",
-        "cmd_vel_topic": "/cmd_vel_teleop",
-        "velocity_topics": [{"topic": "/cmd_vel_teleop", "type": "geometry_msgs/msg/TwistStamped"}],
-        "odom_frame_ids": {"odom_topic": "/odometry/filtered"},
-        "safety_limits": {"binding": {"linear_x": 0.2, "linear_y": 0.17, "angular_z": 0.68}},
-        "nav2_config": {"max_planning_distance": 50.0},
-    }
+def main(argv=None):
+    import argparse
+    import json
 
-    caps = infer_capabilities(sample_profile)
-    print(generate_capability_summary(caps))
+    parser = argparse.ArgumentParser(
+        prog="python3 -m ros2skill.profile.capabilities",
+        description="Print the capabilities inferred from a robot profile (a built-in sample when none is given)")
+    parser.add_argument("--profile", help="Profile JSON file (the whole profile or just its summary)")
+    args = parser.parse_args(argv)
+    if args.profile:
+        with open(args.profile, encoding="utf-8") as f:
+            data = json.load(f)
+        summary = data.get("summary", data)
+    else:
+        summary = {
+            "has_nav2": True,
+            "drive_type": "holonomic_omni",
+            "cmd_vel_topic": "/cmd_vel_teleop",
+            "velocity_topics": [{"topic": "/cmd_vel_teleop", "type": "geometry_msgs/msg/TwistStamped"}],
+            "odom_frame_ids": {"odom_topic": "/odometry/filtered"},
+            "safety_limits": {"binding": {"linear_x": 0.2, "linear_y": 0.17, "angular_z": 0.68}},
+            "nav2_config": {"max_planning_distance": 50.0},
+        }
+    print(generate_capability_summary(infer_capabilities(summary)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
