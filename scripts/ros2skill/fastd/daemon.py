@@ -485,8 +485,8 @@ def _idle_watchdog(limit_s):
     while True:
         time.sleep(30)
         try:
-            from ros2skill.fastd import host as ros2_motionhost
-            busy = ros2_motionhost._MOVE_LOCK.locked()
+            from ros2skill.fastd import host
+            busy = host._MOVE_LOCK.locked()
         except Exception:
             busy = False
         if busy:
@@ -502,12 +502,12 @@ def _guard_keeper(node, rclpy_lock):
     range topics that appear later (a sensor started after the others) to the profile."""
     while True:
         try:
-            from ros2skill.fastd import host as ros2_motionhost
+            from ros2skill.fastd import host
             from ros2skill.profile.context import save_live_sources
             with rclpy_lock:
                 topics = _handle_published_topics(node, {}).get("topics")
             save_live_sources(topics)
-            ros2_motionhost.keep_guard_warm(_TF_BUFFER)
+            host.keep_guard_warm(_TF_BUFFER)
         except Exception as exc:
             print(f"[ros2-skill fastd] obstacle guard not warmed: {exc}", file=sys.stderr)
         time.sleep(30)
@@ -540,15 +540,15 @@ def _serve_one(node, conn, rclpy_lock):
         params = request.get("params", {}) or {}
         handler = _HANDLERS.get(op)
         if op in _MOTION_OPS:  # long-running or time-critical: never queued behind rclpy_lock
-            from ros2skill.fastd import host as ros2_motionhost
+            from ros2skill.fastd import host
             conn.settimeout(None)
             try:
                 if op == "guarded_move" and not params.get("guard"):
                     response = {"error": "guarded_move without a guard"}
                 elif op in ("move", "guarded_move"):
-                    response = ros2_motionhost.run_move(node, params, conn, tf_buffer=_TF_BUFFER)
+                    response = host.run_move(node, params, conn, tf_buffer=_TF_BUFFER)
                 elif op == "stop":
-                    response = ros2_motionhost.run_stop(node, params)
+                    response = host.run_stop(node, params)
                 elif op == "preflight_motion":
                     from ros2skill.core import preflight as ros2_preflight
                     def _locked(fn):
@@ -559,7 +559,7 @@ def _serve_one(node, conn, rclpy_lock):
                     response = ros2_preflight.preflight_in_daemon(params, _locked(_handle_list_controllers),
                                                                   _locked(_handle_subscribe_once))
                 else:
-                    response = ros2_motionhost.cancel_motion()
+                    response = host.cancel_motion()
             except Exception as e:
                 response = {"error": str(e), "type": type(e).__name__}
         elif handler is None:

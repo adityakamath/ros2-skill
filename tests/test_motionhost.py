@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from ros2skill.motion import core as ros2_motion_core  # noqa: E402
 from ros2skill.fastd import motion as ros2_fastmotion  # noqa: E402
-from ros2skill.fastd import host as ros2_motionhost  # noqa: E402
+from ros2skill.fastd import host  # noqa: E402
 
 
 def odom(x=0.0, y=0.0, yaw=0.0):
@@ -80,19 +80,19 @@ class TestConditionTracker(unittest.TestCase):
         self.assertIn("not found", t.field_error)
 
 
-@patch.object(ros2_motionhost, "_types", lambda node, topic, given: given)
+@patch.object(host, "_types", lambda node, topic, given: given)
 @patch("ros2skill.core.safety.validate_publish", lambda topic, data, mtype: (True, "ok", None, {}))
 class TestRunMove(unittest.TestCase):
     def setUp(self):
         self.hub = FakeHub()
-        patcher = patch.object(ros2_motionhost, "_hub", lambda *a, **k: self.hub)
+        patcher = patch.object(host, "_hub", lambda *a, **k: self.hub)
         patcher.start()
         self.addCleanup(patcher.stop)
-        ros2_motionhost._CANCEL.clear()
+        host._CANCEL.clear()
 
     def run_in_thread(self, params, conn=None):
         box = {}
-        thread = threading.Thread(target=lambda: box.update(r=ros2_motionhost.run_move(None, params, conn)))
+        thread = threading.Thread(target=lambda: box.update(r=host.run_move(None, params, conn)))
         thread.start()
         return thread, box
 
@@ -111,7 +111,7 @@ class TestRunMove(unittest.TestCase):
     def test_cancel_stops_publishing_and_zeroes(self):
         thread, box = self.run_in_thread(dict(MOVE, timeout=30.0))
         time.sleep(0.2)
-        self.assertTrue(ros2_motionhost.cancel_motion()["cancelled"])
+        self.assertTrue(host.cancel_motion()["cancelled"])
         thread.join(3)
         self.assertFalse(thread.is_alive())
         self.assertTrue(box["r"]["cancelled"])
@@ -148,14 +148,14 @@ class TestRunMove(unittest.TestCase):
         self.assertLess(min(speeds), 0.1)
 
     def test_cancel_with_nothing_running_is_harmless(self):
-        self.assertFalse(ros2_motionhost.cancel_motion()["cancelled"])
+        self.assertFalse(host.cancel_motion()["cancelled"])
 
     def test_only_one_move_at_a_time(self):
         thread, _box = self.run_in_thread(dict(MOVE, timeout=30.0))
         time.sleep(0.2)
-        second = ros2_motionhost.run_move(None, dict(MOVE), None)
+        second = host.run_move(None, dict(MOVE), None)
         self.assertTrue(second["blocked"])
-        ros2_motionhost.cancel_motion()
+        host.cancel_motion()
         thread.join(3)
 
 
@@ -235,14 +235,14 @@ class TestHubHealth(unittest.TestCase):
         return types.SimpleNamespace(pubs={"/cmd_vel": self.Pub(listeners)}, sub=self.Sub(feeders))
 
     def test_healthy_hub_is_kept(self):
-        self.assertFalse(ros2_motionhost._hub_stale(self.hub(1, 1)))
+        self.assertFalse(host._hub_stale(self.hub(1, 1)))
 
     def test_lost_listener_or_feeder_marks_the_hub_stale(self):
-        self.assertTrue(ros2_motionhost._hub_stale(self.hub(0, 1)))   # nothing subscribes to the command topic any more
-        self.assertTrue(ros2_motionhost._hub_stale(self.hub(1, 0)))   # odometry publisher gone
+        self.assertTrue(host._hub_stale(self.hub(0, 1)))   # nothing subscribes to the command topic any more
+        self.assertTrue(host._hub_stale(self.hub(1, 0)))   # odometry publisher gone
 
     def test_a_broken_hub_counts_as_stale(self):
-        self.assertTrue(ros2_motionhost._hub_stale(types.SimpleNamespace(pubs=object(), sub=None)))
+        self.assertTrue(host._hub_stale(types.SimpleNamespace(pubs=object(), sub=None)))
 
 
 class TestSingleBeamGuard(unittest.TestCase):
