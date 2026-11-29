@@ -38,11 +38,11 @@ class TestStampingPublisher(unittest.TestCase):
     def test_zero_stamp_is_replaced_and_real_stamp_kept(self):
         from types import SimpleNamespace
         from unittest.mock import MagicMock
-        from ros2skill.ros import topic as ros2_topic
+        from ros2skill.ros import topic
         sent = []
         node = MagicMock()
         node.get_clock.return_value.now.return_value.to_msg.return_value = "NOW"
-        pub = ros2_topic._StampingPublisher(SimpleNamespace(publish=sent.append), node)
+        pub = topic._StampingPublisher(SimpleNamespace(publish=sent.append), node)
         zero = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=0, nanosec=0)))
         real = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=5, nanosec=1)))
         plain = SimpleNamespace(linear=1)

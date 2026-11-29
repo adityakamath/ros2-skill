@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 try:
     from ros2skill.core import utils as ros2_utils
-    from ros2skill.ros import topic as ros2_topic
+    from ros2skill.ros import topic
     from ros2skill.profile import profile as ros2_profile
     _ERR = None
 except Exception as exc:  # no ROS 2 environment
@@ -32,7 +32,7 @@ class TestSpeedPaths(unittest.TestCase):
 
     def test_decel_params_without_a_node_use_defaults_instantly(self):
         with patch("ros2skill.motion.core.load_braking", return_value=None):  # a stored measurement would replace the default
-            zone, factor, meta = ros2_topic.compute_decel_params({"linear": {"x": 0.2}}, 1.0, False, False, node=None)
+            zone, factor, meta = topic.compute_decel_params({"linear": {"x": 0.2}}, 1.0, False, False, node=None)
         self.assertEqual(meta["params_source"], "defaults")
         self.assertAlmostEqual(zone, 0.05)
         self.assertAlmostEqual(factor, 0.5)
