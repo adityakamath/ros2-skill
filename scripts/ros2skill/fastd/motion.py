@@ -82,8 +82,8 @@ def try_publish_until(args, plan):
         restart_stale_daemon()
         return None
     if guard and not guard.get("active"):
-        from ros2skill.motion import obstacle as ros2_obstacle
-        ros2_obstacle.annotate(resp, guard)
+        from ros2skill.motion import obstacle
+        obstacle.annotate(resp, guard)
     return resp
 
 
