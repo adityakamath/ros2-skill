@@ -185,3 +185,15 @@ class TestFastPath(unittest.TestCase):
         out, _ = self.serve("actions", "list", {}, topics)
         self.assertEqual(out["actions"], ["/nav"])
         self.assertIsNone(out["has_active_goals"]["/nav"])
+
+    def test_tf_frames_parameter_names_and_nav2_status_come_from_the_daemon(self):
+        out, _ = self.serve("tf", "list", {}, {"tf_frames": {"frames": ["odom", "base_link"], "count": 2}})
+        self.assertEqual(out["count"], 2)
+        self.assertIsNone(self.serve("tf", "list", {}, {"tf_frames": {"frames": [], "count": 0}})[0])   # nothing heard yet: look yourself
+        out, calls = self.serve("params", "list", {"node": "controller_server:x", "timeout": 5.0, "retries": 1},
+                                {"list_parameters": {"node": "/controller_server", "parameters": [], "count": 0}})
+        self.assertEqual(calls[0][1]["node_name"], "/controller_server")
+        self.assertEqual(out["count"], 0)
+        self.assertIsNone(self.serve("params", "list", {"node": "/n", "timeout": 5.0, "retries": 3}, {"list_parameters": {"count": 1}})[0])
+        out, _ = self.serve("nav2", "status", {"timeout": 5.0}, {"nav2_status": {"nav2_available": True, "active_goal": None}})
+        self.assertTrue(out["nav2_available"])

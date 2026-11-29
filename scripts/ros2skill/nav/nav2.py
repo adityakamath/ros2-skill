@@ -520,7 +520,7 @@ def cmd_nav2_cancel(args):
         output({"error": str(e)})
 
 
-def _goal_in_progress(node, timeout):
+def _goal_in_progress(node, timeout, spin):
     """True when the navigate_to_pose status topic (latched) lists a goal that is accepted, executing or cancelling."""
     from action_msgs.msg import GoalStatusArray
     from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -530,95 +530,60 @@ def _goal_in_progress(node, timeout):
     sub = node.create_subscription(GoalStatusArray, _NAV2_ACTION + "/_action/status", seen.append, qos)
     end = time.time() + min(timeout, 0.5)
     while time.time() < end and not seen:
-        rclpy.spin_once(node, timeout_sec=0.05)
+        spin(0.05)
     node.destroy_subscription(sub)
     return any(s.status in (1, 2, 3) for msg in seen for s in msg.status_list)
 
 
+def nav2_status_data(node, timeout, spin):
+    """Navigation status from *node*; *spin(seconds)* waits (``rclpy.spin_once`` here, a plain sleep in the daemon)."""
+    topic_types = node.get_topic_names_and_types()
+    nav2_active = any(name == _NAV2_ACTION + "/_action/feedback" for name, _ in topic_types)
+    result = {"nav2_available": nav2_active, "action_server": _NAV2_ACTION, "active_goal": None, "collision_monitor": None}
+
+    if nav2_active and _goal_in_progress(node, timeout, spin):
+        # A goal is running: grab one feedback message (short timeout).
+        fb_class = get_msg_type("nav2_msgs/action/NavigateToPose_FeedbackMessage")
+        if fb_class:
+            received = []
+            sub = node.create_subscription(fb_class, _NAV2_ACTION + "/_action/feedback", received.append, 10)
+            end = time.time() + min(timeout, 2.0)
+            while time.time() < end and not received:
+                spin(0.1)
+            node.destroy_subscription(sub)
+            if received:
+                result["active_goal"] = msg_to_dict(received[0].feedback)
+
+    # Collision monitor state: it only publishes on a state *change* (e.g. NORMAL -> APPROACH), so "no message in this
+    # short window" is the common case and looks the same as "not running" unless the graph says a publisher exists.
+    cm_class = get_msg_type("nav2_msgs/msg/CollisionMonitorState")
+    if cm_class:
+        cm_topic = "/collision_monitor_state"
+        result["collision_monitor_publisher_present"] = any(name == cm_topic for name, _ in topic_types)
+        cm_received = []
+        cm_sub = node.create_subscription(cm_class, cm_topic, cm_received.append, 10)
+        end = time.time() + min(timeout, 0.3)   # state changes only: a longer wait finds nothing
+        while time.time() < end and not cm_received:
+            spin(0.1)
+        node.destroy_subscription(cm_sub)
+        if cm_received:
+            result["collision_monitor"] = msg_to_dict(cm_received[0])
+        elif result["collision_monitor_publisher_present"]:
+            result["collision_monitor_note"] = (
+                "collision_monitor is running but published no state-change message "
+                "in this window — normal if nothing nearby has changed recently, not "
+                "an error. Use 'lifecycle get /collision_monitor' to confirm it's active."
+            )
+    return result
+
+
 def cmd_nav2_status(args):
     """Report current navigation status: active goal feedback + collision monitor."""
-    timeout = args.timeout
-
     try:
         with ros2_context():
             node = ROS2CLI()
-
-            # Detect whether navigate_to_pose action server is present.
-            topic_types = node.get_topic_names_and_types()
-            nav2_active = any(
-                name == _NAV2_ACTION + "/_action/feedback"
-                for name, _ in topic_types
-            )
-
-            result = {
-                "nav2_available": nav2_active,
-                "action_server": _NAV2_ACTION,
-                "active_goal": None,
-                "collision_monitor": None,
-            }
-
-            if nav2_active and _goal_in_progress(node, timeout):
-                # A goal is running: grab one feedback message (short timeout).
-                fb_timeout = min(timeout, 2.0)
-                fb_class = get_msg_type(
-                    "nav2_msgs/action/NavigateToPose_FeedbackMessage"
-                )
-                if fb_class:
-                    received = []
-                    done_event = threading.Event()
-
-                    sub = node.create_subscription(
-                        fb_class,
-                        _NAV2_ACTION + "/_action/feedback",
-                        lambda msg: (received.append(msg), done_event.set()),
-                        10,
-                    )
-                    end = time.time() + fb_timeout
-                    while time.time() < end and not done_event.is_set():
-                        rclpy.spin_once(node, timeout_sec=0.1)
-
-                    if received:
-                        result["active_goal"] = msg_to_dict(received[0].feedback)
-
-            # Attempt to get one collision monitor state message (best-effort).
-            # CollisionMonitor only publishes on a state *change* (e.g.
-            # NORMAL -> APPROACH), not periodically — so "no message within
-            # this short window" is the expected, common case whenever
-            # nothing nearby has changed recently, and looks identical to
-            # "collision_monitor isn't running at all" unless distinguished.
-            # A cheap graph check (is there a publisher on this topic at all?)
-            # tells them apart without waiting.
-            cm_class = get_msg_type("nav2_msgs/msg/CollisionMonitorState")
-            if cm_class:
-                cm_topic = "/collision_monitor_state"
-                result["collision_monitor_publisher_present"] = any(
-                    name == cm_topic for name, _ in topic_types
-                )
-
-                cm_received = []
-                cm_done = threading.Event()
-
-                cm_sub = node.create_subscription(
-                    cm_class,
-                    cm_topic,
-                    lambda msg: (cm_received.append(msg), cm_done.set()),
-                    10,
-                )
-                end = time.time() + min(timeout, 0.3)   # state changes only: a longer wait finds nothing
-                while time.time() < end and not cm_done.is_set():
-                    rclpy.spin_once(node, timeout_sec=0.1)
-
-                if cm_received:
-                    result["collision_monitor"] = msg_to_dict(cm_received[0])
-                elif result["collision_monitor_publisher_present"]:
-                    result["collision_monitor_note"] = (
-                        "collision_monitor is running but published no state-change message "
-                        "in this window — normal if nothing nearby has changed recently, not "
-                        "an error. Use 'lifecycle get /collision_monitor' to confirm it's active."
-                    )
-
+            result = nav2_status_data(node, args.timeout, lambda seconds: rclpy.spin_once(node, timeout_sec=seconds))
         output(result)
-
     except Exception as e:
         output({"error": str(e)})
 

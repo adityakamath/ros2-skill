@@ -431,6 +431,34 @@ def _handle_node_details(node, params):
 _SNAPSHOT_STATE = {}
 
 
+def _handle_tf_frames(node, params):
+    if _TF_BUFFER is None:
+        return {"error": "TF buffer not initialized"}
+    import yaml
+    raw = _TF_BUFFER.all_frames_as_yaml()
+    frames = list((yaml.safe_load(raw) or {}).keys()) if raw else []
+    return {"frames": frames, "count": len(frames)}
+
+
+def _handle_list_parameters(node, params):
+    from rcl_interfaces.srv import ListParameters
+    from ros2skill.core.utils import call_ros_service
+
+    node_name = params["node_name"]
+    result, err = call_ros_service(node, ListParameters, f"{node_name}/list_parameters", ListParameters.Request(),
+                                   float(params.get("timeout", 5.0)))
+    if err:
+        return err
+    names = result.result.names if result.result else []
+    formatted = [f"{node_name}:{n}" for n in names]
+    return {"node": node_name, "parameters": formatted, "count": len(formatted)}
+
+
+def _handle_nav2_status(node, params):
+    from ros2skill.nav.nav2 import nav2_status_data
+    return nav2_status_data(node, float(params.get("timeout", 5.0)), time.sleep)
+
+
 def _handle_snapshot(node, params):
     from ros2skill.core.snapshot import daemon_snapshot
     return daemon_snapshot(node, params, _SNAPSHOT_STATE)
@@ -467,6 +495,9 @@ _HANDLERS = {
     "call_service": _handle_call_service,
     "get_parameters": _handle_get_parameters,
     "tf_lookup": _handle_tf_lookup,
+    "tf_frames": _handle_tf_frames,
+    "list_parameters": _handle_list_parameters,
+    "nav2_status": _handle_nav2_status,
     "list_nodes": _handle_list_nodes,
     "node_details": _handle_node_details,
 }

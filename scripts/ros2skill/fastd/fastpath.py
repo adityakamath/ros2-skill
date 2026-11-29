@@ -103,6 +103,24 @@ def _actions_list(args):
             "has_active_goals": {a: (None if a in status_topics else False) for a in actions}}
 
 
+def _tf_list(args):
+    resp = _ok(try_fastd("tf_frames", {}))
+    return resp if resp and resp["frames"] else None
+
+
+def _params_list(args):
+    name = args.node.split(":", 1)[0]
+    resp = try_fastd("list_parameters", {"node_name": name if name.startswith("/") else "/" + name, "timeout": args.timeout},
+                     timeout=args.timeout + 2.0)
+    if resp is None or getattr(args, "retries", 1) != 1:
+        return None
+    return resp   # an error reply (no such node ...) is the answer too, in the same shape the handler gives
+
+
+def _nav2_status(args):
+    return _ok(try_fastd("nav2_status", {"timeout": args.timeout}, timeout=args.timeout + 4.0))
+
+
 def _lifecycle_nodes(args):
     resp = _ok(try_fastd("list_services", {}))
     if resp is None:
@@ -113,6 +131,9 @@ def _lifecycle_nodes(args):
 
 
 _TABLE = {
+    ("tf", "list"): _tf_list,
+    ("params", "list"): _params_list,
+    ("nav2", "status"): _nav2_status,
     ("lifecycle", "nodes"): _lifecycle_nodes,
     ("topics", "list"): _topics_list,
     ("topics", "type"): _topics_type,
