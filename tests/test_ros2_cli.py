@@ -2251,7 +2251,7 @@ class TestResolveField(unittest.TestCase):
 
 
 class TestFuzzyMatch(unittest.TestCase):
-    """Tests for ros2_launch._fuzzy_match — the ambiguity resolver used when
+    """Tests for launch_cmds._fuzzy_match — the ambiguity resolver used when
     launch arguments do not exactly match what the launch file declares.
 
     Covers the 'ambiguity handling' gap: the skill must never invent arg names.
@@ -2262,7 +2262,7 @@ class TestFuzzyMatch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # fuzzy_match lives in utils (public name, no underscore).
-        # ros2_launch re-exports it, but the canonical import is from utils.
+        # launch_cmds re-exports it, but the canonical import is from utils.
         from ros2skill.core.utils import fuzzy_match
         cls._fuzzy_match = staticmethod(fuzzy_match)
 
@@ -2288,7 +2288,7 @@ class TestFuzzyMatch(unittest.TestCase):
 
 
 class TestValidateLaunchArgs(unittest.TestCase):
-    """Tests for ros2_launch._validate_launch_args — the argument validation
+    """Tests for launch_cmds._validate_launch_args — the argument validation
     layer that warns about unrecognised launch args but always passes them through.
 
     The function is warn-only: it never drops or renames arguments.  The ROS 2
@@ -2970,20 +2970,20 @@ class TestParamPresetIO(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# H2 — Tmux path tests (ros2_launch / ros2_run no-tmux and empty session list)
+# H2 — Tmux path tests (launch_cmds / ros2_run no-tmux and empty session list)
 # ---------------------------------------------------------------------------
 
 class TestLaunchTmuxPath(unittest.TestCase):
     """Unit tests for the tmux-absent error path and empty session list
-    in ros2_launch and ros2_run commands."""
+    in launch_cmds and ros2_run commands."""
 
     @classmethod
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2skill.process import launch as ros2_launch
+        from ros2skill.process import launch as launch_cmds
         from ros2skill.process import run as ros2_run
-        cls.launch = ros2_launch
+        cls.launch = launch_cmds
         # Stored as ros2_run_mod (not cls.run) to avoid shadowing
         # unittest.TestCase.run(), which the test runner calls on every test.
         cls.ros2_run_mod = ros2_run
