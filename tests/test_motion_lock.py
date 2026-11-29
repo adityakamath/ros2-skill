@@ -26,7 +26,9 @@ class TestMotionLock(unittest.TestCase):
 
     def _foreign_owner(self):
         """A live process whose cmdline looks like a skill command (the lock checks for 'ros2_cli')."""
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "ros2_cli"])
+        # SIGINT back to its default in the child, even when this test run itself was started with SIGINT ignored
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "ros2_cli"],
+                                preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         self.addCleanup(lambda: (proc.kill(), proc.wait()))
         ml.LOCK_PATH.write_text(json.dumps({"pid": proc.pid, "command": "topics publish-until"}))
         return proc
@@ -64,6 +66,21 @@ class TestMotionLock(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(proc.returncode, -signal.SIGINT.value if proc.returncode < 0 else proc.returncode)
         self.assertIsNotNone(proc.returncode)
+
+    def test_a_process_whose_arguments_are_not_visible_yet_is_still_the_owner(self):
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])   # no 'ros2_cli' in its arguments
+        self.addCleanup(lambda: (proc.kill(), proc.wait()))
+        real = Path
+
+        class Empty(type(real("/"))):
+            def read_bytes(self):
+                return b"" if str(self).endswith("/cmdline") else super().read_bytes()
+
+        with patch.object(ml, "Path", Empty):
+            self.assertTrue(ml._alive(proc.pid))                  # empty command line, running: treated as alive
+        proc.kill()
+        proc.wait()
+        self.assertFalse(ml._alive(proc.pid))                    # gone: not alive
 
     def test_which_commands_count_as_motion(self):
         self.assertTrue(ml.is_motion("topics", "publish-until"))

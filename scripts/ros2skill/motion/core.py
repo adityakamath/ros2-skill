@@ -745,8 +745,12 @@ def _alive(pid):
     except OSError:
         return False
     try:  # guard against pid reuse: the owner must still be a ros2 skill process
-        return b"ros2_cli" in Path(f"/proc/{pid}/cmdline").read_bytes()
-    except OSError:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+        if cmdline:
+            return b"ros2_cli" in cmdline
+        # empty: a process that has only just started (its arguments are not visible yet), or a zombie
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+    except (OSError, IndexError):
         return True
 
 
