@@ -1373,7 +1373,7 @@ def build_parser():
     daemonfastsub = daemonfast.add_subparsers(dest="subcommand")
     dfs = daemonfastsub.add_parser("start",  help="Start the fast daemon in a tmux session (it also starts itself on the first command that benefits)")
     dfs.add_argument("--idle-minutes", dest="idle_minutes", type=float, default=0.0,
-                     help="Exit after this long without a request (default 0: run until `daemon-fast stop`; auto-started daemons use 30)")
+                     help="Exit after this long without a request (default 0: run until `daemon-fast stop`; auto-started daemons use 120)")
     daemonfastsub.add_parser("stop",   help="Stop the fast daemon")
     daemonfastsub.add_parser("status", help="Check whether the fast daemon is running and reachable")
 

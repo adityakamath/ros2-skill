@@ -147,4 +147,4 @@ Load this file when you need to look up a specific profile field name, understan
 
 ## Velocity Limits
 
-`summary.safety_limits.binding.linear_x` → `--max-vel` ceiling; `.angular_z` → `--max-ang` ceiling (Rule 28). `binding.linear_y` is set for holonomic robots. `sources` lists every config file that contributed a limit. Use `summary.launch_files` to see available launch files; load any one's full detail with `profile show --section <filename>`. A missing `default` key in `launch_args` means the argument is required with no declared default.
+`summary.safety_limits.binding.linear_x` → `--max-vel` ceiling; `.angular_z` → `--max-ang` ceiling (RULES-MOTION.md Rule 3). `binding.linear_y` is set for holonomic robots. `sources` lists every config file that contributed a limit. Use `summary.launch_files` to see available launch files; load any one's full detail with `profile show --section <filename>`. A missing `default` key in `launch_args` means the argument is required with no declared default.

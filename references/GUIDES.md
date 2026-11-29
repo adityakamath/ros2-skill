@@ -14,7 +14,7 @@ Load when the task needs one of these topics. Rules are in the `RULES-*.md` file
 |---|---|
 | `navigate_to_pose`, `follow_waypoints` | Nav2 |
 | `move_distance`, `rotate_to_heading`, `arc_movement` | cmd_vel + odometry |
-| `strafe`, `diagonal_move`, `crab_walk` | `drive_type=holonomic_*` with `linear_y` |
+| `strafe`, `diagonal_move`, `crab_walk` | a holonomic or mecanum `drive_type` with `linear_y` |
 
 Capabilities refresh only on `profile rescan` (Rule 0.7).
 
@@ -37,7 +37,7 @@ Trace the chain with `topics details <topic>` (publishers/subscribers) and `node
 
 ## Drive types
 
-`summary.drive_type` is `differential`, `holonomic_omni`, `holonomic_mecanum` or `ackermann`. Differential: `linear.x` and `angular.z` only. Holonomic adds `linear.y` (strafe), diagonal (x+y) and crab-walk (x+y+z).
+`summary.drive_type` is `differential`, `holonomic_omni`, `mecanum`, `ackermann`, `bicycle` or `tricycle`. Differential: `linear.x` and `angular.z` only. Holonomic adds `linear.y` (strafe), diagonal (x+y) and crab-walk (x+y+z).
 
 ## Camera rotation
 
@@ -102,5 +102,5 @@ Places persist in `.artifacts/places/` (a frame, if saved, is `<name>.jpg` besid
 - **State without polling.** Servers that enable service introspection replay their last call, so `services state` reads the current e-stop, mode and patrol state. `null` means the toggle was never called since the server started (the defaults are e-stop off, teleop mode).
 - **E-stop semantics.** `/emergency_stop` (SetBool) disables motor torque: wheels coast. `/emergency_stop_toggle` is the joystick's Trigger and flips state, so the skill never calls it.
 - **Look around.** A fixed camera means turning the base: `plan "look around N views"` captures a frame, reads the pose with `tf lookup`, and rotates 360/N between views. Claude reads the saved images directly.
-- **On blocks.** With the wheels off the ground, Nav2 Spin/NavigateToPose never complete (the EKF yaw does not change); the command times out, cancels its goal and zeroes velocity (it used to leave the wheels spinning). Use `publish-until` for stand tests. In `sim:=true` a spin completes normally.
+- **On blocks.** With the wheels off the ground, Nav2 Spin/NavigateToPose never complete (the EKF yaw does not change); the command times out, cancels its goal and zeroes velocity. Use `publish-until` for stand tests. In `sim:=true` a spin completes normally.
 - **Smoke tests.** With the stack running (`sim:=true` or the real robot, started by you): `pytest tests/test_sim_smoke.py --sim`. Add `ROS2_SIM_MOTION=1` to also drive a 0.1 m closed-loop move.

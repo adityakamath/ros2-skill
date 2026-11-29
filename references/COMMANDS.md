@@ -2343,7 +2343,7 @@ options:
   -h, --help            show this help message and exit
   --idle-minutes IDLE_MINUTES
                         Exit after this long without a request (default 0: run until `daemon-fast
-                        stop`; auto-started daemons use 30)
+                        stop`; auto-started daemons use 120)
 ```
 
 ### CLI daemon-fast stop
