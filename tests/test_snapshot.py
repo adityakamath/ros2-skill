@@ -227,9 +227,9 @@ class TestNotes(unittest.TestCase):
         self.assertEqual(self.mod.remember("fresh")["id"], 1)
 
     def test_notes_and_places_live_outside_the_profiles_dir(self):
-        from ros2skill.nav import nav2 as ros2_nav2
+        from ros2skill.nav import nav2
         self.assertEqual(self.original.parent.name, ".artifacts")
-        self.assertEqual(ros2_nav2._PLACE_DIR.parent.name, ".artifacts")  # a profile switch cannot touch either
+        self.assertEqual(nav2._PLACE_DIR.parent.name, ".artifacts")  # a profile switch cannot touch either
 
     def test_plan_verbs(self):
         from ros2skill.motion.plan import compile_plan
