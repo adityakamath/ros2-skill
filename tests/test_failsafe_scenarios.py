@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch, MagicMock, call
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 from ros2skill.nav import mission as ros2_mission
-from ros2skill.core import safety as ros2_safety
+from ros2skill.core import safety
 from ros2skill.process import watchdog as ros2_watchdog
 class TestWatchdogFailSafeHardened(unittest.TestCase):
     """Test the explicit stale-session and disconnect fail-safe path."""
@@ -28,7 +28,7 @@ class TestWatchdogFailSafeHardened(unittest.TestCase):
 
             with patch("ros2skill.core.safety.subprocess.run") as mock_run:
                 mock_run.return_value = Mock(returncode=0, stdout="stopped", stderr="")
-                result = ros2_safety.trigger_fail_safe(
+                result = safety.trigger_fail_safe(
                     reason="heartbeat stale",
                     base_dir=str(base),
                     on_timeout="estop",
@@ -43,7 +43,7 @@ class TestWatchdogFailSafeHardened(unittest.TestCase):
     def test_get_heartbeat_status_marks_missing_sentinel_as_stale(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            status = ros2_safety.get_heartbeat_status(base_dir=str(base), timeout_s=5)
+            status = safety.get_heartbeat_status(base_dir=str(base), timeout_s=5)
             self.assertFalse(status["sentinel_exists"])
             self.assertTrue(status["stale"])
             self.assertEqual(status["reason"], "missing sentinel")
