@@ -143,8 +143,9 @@ usage: ros2_cli.py track [-h] [--color COLOR] [--hsv HSV]
                          [--marker-id MARKER_ID] [--template TEMPLATE] [--detector FILE.py:FUNC]
                          [--duration DURATION] [--topic TOPIC] [--max-vel MAX_VEL]
                          [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC] [--info-topic INFO_TOPIC]
-                         [--trace] [--no-search] [--search-speed SEARCH_SPEED]
-                         [--no-obstacle-stop] [--tolerance TOLERANCE] [--hold]
+                         [--trace] [--no-search] [--search-turns SEARCH_TURNS]
+                         [--search-speed SEARCH_SPEED] [--no-obstacle-stop]
+                         [--tolerance TOLERANCE] [--hold]
 
 options:
   -h, --help            show this help message and exit
@@ -159,7 +160,10 @@ options:
   --trace               Include what the controller saw and commanded every quarter second
                         (bearing, turn rate, target width) in the result
   --no-search           Do not turn to look for the target when it is not in view (default: turn
-                        towards where it was last seen, up to one full turn)
+                        towards where it was last seen, until it is found)
+  --search-turns SEARCH_TURNS
+                        Give up searching after this many full turns (default: keep turning until
+                        the target is found or --duration ends)
   --search-speed SEARCH_SPEED
                         Turning speed while searching, rad/s (default 0.4)
   --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
@@ -195,11 +199,11 @@ usage: ros2_cli.py follow [-h] [--color COLOR] [--hsv HSV]
                           [--duration DURATION] [--topic TOPIC] [--max-vel MAX_VEL]
                           [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC]
                           [--info-topic INFO_TOPIC] [--trace] [--no-search]
-                          [--search-speed SEARCH_SPEED] [--no-obstacle-stop] [--distance DISTANCE]
-                          [--until-reached] [--reverse] [--size SIZE]
-                          [--camera-height CAMERA_HEIGHT] [--speed SPEED]
-                          [--drive {auto,holonomic,differential}] [--depth-topic DEPTH_TOPIC]
-                          [--no-depth]
+                          [--search-turns SEARCH_TURNS] [--search-speed SEARCH_SPEED]
+                          [--no-obstacle-stop] [--distance DISTANCE] [--until-reached] [--reverse]
+                          [--no-reverse] [--size SIZE] [--camera-height CAMERA_HEIGHT]
+                          [--speed SPEED] [--drive {auto,holonomic,differential}]
+                          [--depth-topic DEPTH_TOPIC] [--no-depth]
 
 options:
   -h, --help            show this help message and exit
@@ -214,15 +218,19 @@ options:
   --trace               Include what the controller saw and commanded every quarter second
                         (bearing, turn rate, target width) in the result
   --no-search           Do not turn to look for the target when it is not in view (default: turn
-                        towards where it was last seen, up to one full turn)
+                        towards where it was last seen, until it is found)
+  --search-turns SEARCH_TURNS
+                        Give up searching after this many full turns (default: keep turning until
+                        the target is found or --duration ends)
   --search-speed SEARCH_SPEED
                         Turning speed while searching, rad/s (default 0.4)
   --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
   --distance DISTANCE   Safe distance to keep from the target, metres (default 0.5)
   --until-reached       Approach: end (success) once the target is at --distance and centred for a
                         second, instead of keeping the distance until --duration
-  --reverse             Also back away when closer than --distance (guarded like any driving;
-                        default: only ever drive towards it)
+  --reverse             Back away when closer than --distance (guarded like any driving; the
+                        default)
+  --no-reverse          Never back away: only drive towards the target
   --size SIZE           Real width of the target in metres: distance from its apparent size when
                         depth is unusable
   --camera-height CAMERA_HEIGHT

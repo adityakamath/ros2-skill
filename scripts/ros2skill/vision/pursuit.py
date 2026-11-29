@@ -11,6 +11,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+DEPTH_MIN_M = 0.1   # the depth camera reads a block at 0.27 m: only 0 (no reading) is discarded, not the close range
 REACHED_TOLERANCE_M = 0.06   # `follow --until-reached` is done at the distance within this
 DETECTOR_KEYS = ("color", "hsv", "shape", "marker", "marker_id", "template", "detector")
 
@@ -133,7 +134,7 @@ class Camera:
         ch, cw = shape[:2]
         u, v = int(round(det.u * w / cw)), int(round(det.v * h / ch))   # depth may have another resolution than colour
         window = d[max(0, v - 4):min(h, v + 5), max(0, u - 4):min(w, u + 5)]
-        window = window[(window > 0.3) & (window < 8)]
+        window = window[(window > DEPTH_MIN_M) & (window < 8)]
         return float(np.median(window)) if window.size >= 5 else None
 
 
@@ -206,7 +207,7 @@ def build_follower(params, k):
                     holonomic=bool(params["holonomic"]) and not track, camera_height_m=params.get("camera_height"),
                     object_width_m=params.get("size"), max_vx=max_vel * 0.8, max_vy=max_vel * 0.8,
                     max_wz=float(params["max_ang"]), search=not params.get("no_search"),
-                    search_speed=params.get("search_speed", 0.4), allow_reverse=bool(params.get("reverse")))
+                    search_speed=params.get("search_speed", 0.4), search_turns=params.get("search_turns"), allow_reverse=bool(params.get("reverse", True)))
 
 
 def final_result(params, run, follower, stream_stats, extra=None):

@@ -117,13 +117,49 @@ class TestFollower(unittest.TestCase):
         self.assertLess(vy, 0.0)                 # ROS: +y is left, so strafing right is negative
         self.assertLess(wz, 0.0)                 # ROS: clockwise (towards the right) is negative
 
-    def test_it_stops_at_the_distance_and_never_reverses(self):
+    def test_it_stops_at_the_distance_and_backs_away_when_too_close(self):
         f = self.follower(object_width_m=0.1)
         for i in range(30):
             out = f.update(follow.Detection(320, 200, 300, 100), i * 0.05)   # 500*0.1/100 = 0.5 m
         self.assertAlmostEqual(out[0], 0.0, places=2)
-        out = f.update(follow.Detection(320, 200, 300, 400), 2.0)            # far too close
+        for i in range(30):
+            out = f.update(follow.Detection(320, 200, 300, 400), 2.0 + i * 0.05)   # far too close: 0.125 m
+        self.assertLess(out[0], 0.0)
+
+    def test_it_never_reverses_when_backing_away_is_switched_off(self):
+        f = self.follower(object_width_m=0.1, allow_reverse=False)
+        for i in range(30):
+            out = f.update(follow.Detection(320, 200, 300, 400), i * 0.05)
         self.assertEqual(out[0], 0.0)
+
+    def test_an_old_distance_does_not_drive_the_base_forward(self):
+        f = follow.Follower(500.0, 500.0, 320.0, 180.0, target_m=0.5)   # no size and no camera height: depth is the only source
+        for i in range(30):
+            f.update(follow.Detection(320, 200, 300, 60), i * 0.05, depth_m=2.0)   # far: drives forward
+        self.assertGreater(f.vx, 0.0)
+        for i in range(60):
+            out = f.update(follow.Detection(320, 150, 200, 60), 2.0 + i * 0.05, depth_m=None)   # no depth, no way to tell
+        self.assertEqual(out[0], 0.0)
+
+    def test_driving_stops_at_once_when_the_target_is_lost(self):
+        f = self.follower()
+        for i in range(30):
+            f.update(follow.Detection(320, 200, 300, 60), i * 0.05, depth_m=2.0)
+        before = f.vx
+        out = f.lost(1.6)    # the first lost frame
+        self.assertLess(out[0], before)
+
+    def test_depth_close_to_the_camera_is_used(self):
+        import time
+        import numpy as np
+        from ros2skill.vision import pursuit
+        cam = object.__new__(pursuit.Camera)
+        cam._depth_at = time.time()
+        det = follow.Detection(320, 200, 300, 100)
+        cam._depth_array = lambda: np.full((360, 640), 0.27, np.float32)
+        self.assertAlmostEqual(cam.depth_at(det, (360, 640, 3)), 0.27, places=3)     # a block 27 cm away is measured
+        cam._depth_array = lambda: np.zeros((360, 640), np.float32)
+        self.assertIsNone(cam.depth_at(det, (360, 640, 3)))                           # 0 means no reading
 
     def test_a_base_that_cannot_strafe_only_turns(self):
         f = self.follower(holonomic=False)
@@ -179,8 +215,23 @@ class TestFollower(unittest.TestCase):
         f.update(follow.Detection(320, 200, 245, 60), 20.0)
         self.assertEqual((f.search_turned, f.exhausted), (0.0, False))
 
-    def test_a_full_turn_without_it_gives_up_and_stops(self):
+    def test_it_keeps_searching_until_the_target_is_found(self):
         f = self.follower()
+        out = self.lose(f, 120.0)                     # many turns
+        self.assertFalse(f.exhausted)
+        self.assertGreater(abs(out[2]), 0.3)
+        self.assertGreater(f.search_turned, 3 * 2 * 3.14159)
+
+    def test_a_distance_from_before_the_search_does_not_blend_into_the_new_one(self):
+        f = self.follower()
+        for i in range(30):
+            f.update(follow.Detection(320, 200, 300, 60), i * 0.05, depth_m=2.0)
+        self.lose(f, 10.0, start=5.0)
+        f.update(follow.Detection(320, 200, 300, 60), 20.0, depth_m=0.4)
+        self.assertAlmostEqual(f.distance, 0.4, places=3)
+
+    def test_a_search_limit_gives_up_and_stops_after_that_many_turns(self):
+        f = self.follower(search_turns=1)
         out = self.lose(f, 40.0)
         self.assertTrue(f.exhausted)
         self.assertAlmostEqual(out[2], 0.0, places=1)

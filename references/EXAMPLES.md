@@ -104,7 +104,7 @@ CLI track --color purple                                    # find it (turns to 
 CLI track --marker aruco --marker-id 7 --tolerance 2 --hold   # keep it within 2 degrees of centre until --duration
 CLI follow --color purple --distance 0.25 --duration 60      # track it AND drive to 0.25 m, then keep that distance
 CLI follow --color purple --distance 0.3 --until-reached      # approach: drive to 0.3 m, then finish (success: ended_by reached)
-CLI follow --color purple --distance 0.6 --reverse            # keep 0.6 m: also back away when closer
+CLI follow --color purple --distance 0.6 --no-reverse         # keep 0.6 m, but never back away (the default also backs away when closer)
 CLI follow --shape circle --color red                         # a red ball (shape inside the colour)
 CLI follow --marker aruco:4x4_50 --marker-id 7 --size 0.10    # a fiducial; --size lets it judge distance from the marker's width
 CLI follow --template cup.png                                 # a reference image
@@ -114,7 +114,7 @@ CLI plan "find the purple box and track it until I tell you to stop" --run   # t
 CLI plan "find the purple box and follow it at 0.3 m until I tell you to stop" --run    # same, from a plain goal
 ```
 
-`follow` blends forward, strafe and turn into one smooth command (damped, slew-limited), drives it through `publish-stream` (limits, obstacle stop, `estop`), turns on the spot towards where the target left the view to find it again (one full turn at most, then stops with `ended_by: "target not found"`), and ends after `--duration`, and reports `target_seen_frames`, `final_bearing_deg` and `final_distance_m`. Distance comes from depth, else `--size`, else the floor line under the target (`--camera-height`). For any other control law, feed `publish-stream` yourself (RULES-MOTION Rule 26).
+`follow` blends forward, strafe and turn into one smooth command (damped, slew-limited), drives it through `publish-stream` (limits, obstacle stop, `estop`), turns on the spot towards where the target left the view to find it again (until it is found, or `--search-turns N` full turns at most, then stops with `ended_by: "target not found"`), and ends after `--duration`, and reports `target_seen_frames`, `final_bearing_deg` and `final_distance_m`. Distance comes from depth, else `--size`, else the floor line under the target (`--camera-height`). For any other control law, feed `publish-stream` yourself (RULES-MOTION Rule 26).
 
 ---
 

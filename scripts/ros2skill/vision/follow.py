@@ -238,24 +238,27 @@ class Follower:
     KW, KY, KD, KX = 0.7, 0.55, 0.12, 0.8   # rotate, strafe, damping, forward gains
 
     REVERSE_DEADBAND_M = 0.08   # closer than this much inside the target distance: back away
+    DISTANCE_STALE_S = 0.5   # no fresh distance for this long: do not drive forward on an old one
     SEARCH_AFTER_S = 1.0   # lost this long: turn on the spot to find it again
-    SEARCH_TURN_RAD = 2 * math.pi + 0.35   # a full turn and a little more, then give up
+    SEARCH_TURN_RAD = 2 * math.pi + 0.35   # one full turn and a little more: the unit of `search_turns`
 
     def __init__(self, fx, fy, cx, cy, target_m=None, holonomic=True, camera_height_m=None, object_width_m=None,
-                 max_vx=0.12, max_vy=0.12, max_wz=0.6, search=True, search_speed=0.4, allow_reverse=False):
+                 max_vx=0.12, max_vy=0.12, max_wz=0.6, search=True, search_speed=0.4, allow_reverse=True, search_turns=None):
         self.fx, self.fy, self.cx, self.cy = fx, fy, cx, cy
         self.target_m, self.holonomic = target_m, holonomic
         self.camera_height_m, self.object_width_m = camera_height_m, object_width_m
         self.max_vx, self.max_vy, self.max_wz = max_vx, max_vy, max_wz
         self.vx = self.vy = self.wz = 0.0
         self.search, self.search_speed = search, min(search_speed, max_wz)
-        self.allow_reverse = allow_reverse   # back away when closer than the target distance (never otherwise)
+        self.allow_reverse = allow_reverse   # back away when closer than the target distance
+        self.max_search_rad = None if search_turns is None else search_turns * self.SEARCH_TURN_RAD   # None: search until found
         self.search_turned = 0.0      # radians turned while searching since the target was last seen
         self.search_direction = 1.0   # + = counter-clockwise (left); towards where the target was last seen
         self.exhausted = False        # a full turn without finding it
         self._lost_at, self._last_lost_call = None, None
         self.bearing = None      # smoothed horizontal angle to the target, rad, + = right
         self.distance = None     # smoothed distance, m
+        self._distance_at = None   # when a distance was last measured
         self._prev = None
         self.last_seen = None
 
@@ -280,12 +283,15 @@ class Follower:
         self._prev = (self.bearing, now)
         dist = self.estimate_distance(det, depth_m)
         if dist is not None:
-            self.distance = dist if self.distance is None else 0.7 * self.distance + 0.3 * dist
+            fresh = self._distance_at is not None and now - self._distance_at <= self.DISTANCE_STALE_S
+            self.distance = dist if self.distance is None or not fresh else 0.7 * self.distance + 0.3 * dist   # after a search, start from the new reading
+            self._distance_at = now
         d = self.distance or 0.5
         wz = _clip(-(self.KW * self.bearing + self.KD * rate), -self.max_wz, self.max_wz)
         vy = _clip(-self.KY * d * math.tan(self.bearing), -self.max_vy, self.max_vy) if self.holonomic else 0.0
         vx = 0.0
-        if self.target_m is not None and self.distance:
+        known = self._distance_at is not None and now - self._distance_at <= self.DISTANCE_STALE_S
+        if self.target_m is not None and self.distance and known:   # an old distance must not drive the base
             error = d - self.target_m
             low = -0.5 * self.max_vx if self.allow_reverse and error < -self.REVERSE_DEADBAND_M else 0.0   # reverse at half speed
             vx = _clip(self.KX * error, low, self.max_vx) * max(0.35, 1 - abs(math.degrees(self.bearing)) / 35)
@@ -298,7 +304,7 @@ class Follower:
         """Velocity after a frame without the target.
 
         Gone for half a second: ease to a stop. Gone for ``SEARCH_AFTER_S``: turn on the spot towards where it was last
-        seen (left when it was never seen), up to one full turn, then stop and set ``exhausted``.
+        seen (left when it was never seen), until it is found again or, if ``search_turns`` is set, that many full turns, then stop and set ``exhausted``.
         """
         if self._lost_at is None:
             self._lost_at = self.last_seen if self.last_seen is not None else now
@@ -309,12 +315,14 @@ class Follower:
             self.vx, self.vy = _slew(self.vx, 0, 0.02), _slew(self.vy, 0, 0.02)
             self.wz = _slew(self.wz, self.search_direction * self.search_speed, 0.05)
             self.search_turned += abs(self.wz) * dt
-            if self.search_turned >= self.SEARCH_TURN_RAD:
+            if self.max_search_rad is not None and self.search_turned >= self.max_search_rad:
                 self.exhausted = True
             self._prev = None
         elif self.last_seen is None or gone_for > 0.5 or self.exhausted:
             self.vx, self.vy, self.wz = _slew(self.vx, 0, 0.02), _slew(self.vy, 0, 0.02), _slew(self.wz, 0, 0.1)
             self._prev = None
+        else:   # just lost: stop driving at once, keep turning towards where it went
+            self.vx, self.vy = _slew(self.vx, 0, 0.02), _slew(self.vy, 0, 0.02)
         return self.vx, self.vy, self.wz
 
 
@@ -370,8 +378,8 @@ def prepare_params(args, track):
         track=track, topic=topic, max_vel=min(float(max_vel), getattr(args, "speed", 0.15)), max_ang=float(max_ang),
         holonomic=drive == "holonomic" or (drive == "auto" and is_holonomic(summary.get("drive_type"))),
         distance=getattr(args, "distance", 0.5), until_reached=getattr(args, "until_reached", False),
-        reverse=getattr(args, "reverse", False), duration=float(args.duration), no_search=bool(args.no_search),
-        search_speed=args.search_speed, tolerance=getattr(args, "tolerance", 3.0), hold=getattr(args, "hold", False),
+        reverse=not getattr(args, "no_reverse", False), duration=float(args.duration), no_search=bool(args.no_search),
+        search_speed=args.search_speed, search_turns=getattr(args, "search_turns", None), tolerance=getattr(args, "tolerance", 3.0), hold=getattr(args, "hold", False),
         trace=getattr(args, "trace", False),
         depth_topic=None if track or getattr(args, "no_depth", False) else (getattr(args, "depth_topic", None) or (depth_source or {}).get("topic")))
     if not params["image_topic"]:

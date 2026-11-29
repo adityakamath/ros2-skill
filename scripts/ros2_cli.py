@@ -359,7 +359,9 @@ def build_parser():
         p.add_argument("--trace", action="store_true", default=False,
                        help="Include what the controller saw and commanded every quarter second (bearing, turn rate, target width) in the result")
         p.add_argument("--no-search", dest="no_search", action="store_true", default=False,
-                       help="Do not turn to look for the target when it is not in view (default: turn towards where it was last seen, up to one full turn)")
+                       help="Do not turn to look for the target when it is not in view (default: turn towards where it was last seen, until it is found)")
+        p.add_argument("--search-turns", dest="search_turns", type=float, default=None,
+                       help="Give up searching after this many full turns (default: keep turning until the target is found or --duration ends)")
         p.add_argument("--search-speed", dest="search_speed", type=float, default=0.4, help="Turning speed while searching, rad/s (default 0.4)")
         p.add_argument("--no-obstacle-stop", dest="no_obstacle_stop", action="store_true", default=False, help="Drive without obstacle detection. Only when the user asks for that")
 
@@ -375,8 +377,10 @@ def build_parser():
     p.add_argument("--distance", type=float, default=0.5, help="Safe distance to keep from the target, metres (default 0.5)")
     p.add_argument("--until-reached", dest="until_reached", action="store_true", default=False,
                    help="Approach: end (success) once the target is at --distance and centred for a second, instead of keeping the distance until --duration")
-    p.add_argument("--reverse", action="store_true", default=False,
-                   help="Also back away when closer than --distance (guarded like any driving; default: only ever drive towards it)")
+    p.add_argument("--reverse", action="store_true", default=True,
+                   help="Back away when closer than --distance (guarded like any driving; the default)")
+    p.add_argument("--no-reverse", dest="no_reverse", action="store_true", default=False,
+                   help="Never back away: only drive towards the target")
     p.add_argument("--size", type=float, default=None, help="Real width of the target in metres: distance from its apparent size when depth is unusable")
     p.add_argument("--camera-height", dest="camera_height", type=float, default=None, help="Camera height above the floor, metres: distance from the floor line under the target")
     p.add_argument("--speed", type=float, default=0.15, help="Linear speed cap, m/s (default 0.15; the profile limit still applies)")
