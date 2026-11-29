@@ -27,7 +27,7 @@ Every task is **resolve → act → verify**:
 
 ## Fast path
 
-The fast daemon starts itself in the background the first time a command that benefits runs (that command runs normally; the next ones are fast) and exits after 30 idle minutes. `CLI daemon-fast start` starts it without the idle exit, `daemon-fast stop` stops it, `ROS2_SKILL_NO_AUTOSTART=1` keeps it from starting itself. It keeps the sensors subscribed and the velocity publisher warm, so `snapshot`, `look` and the pre-motion check answer in about 0.3 s instead of 1.5-2 s, and a closed-loop move (`plan --run`, `topics publish-until`, `stop`) starts in about 0.2 s instead of 1.2 s (`ROS2_SKILL_NO_FASTD=1` turns this off).
+The fast daemon starts itself in the background the first time a command that benefits runs (that command runs normally; the next ones are fast) and exits after 120 idle minutes. `CLI daemon-fast start` starts it without the idle exit, `daemon-fast stop` stops it, `ROS2_SKILL_NO_AUTOSTART=1` keeps it from starting itself. It keeps the sensors subscribed and the velocity publisher warm, so `snapshot`, `look` and the pre-motion check answer in about 0.3 s instead of 1.5-2 s, and a closed-loop move (`plan --run`, `topics publish-until`, `stop`) starts in about 0.2 s instead of 1.2 s (`ROS2_SKILL_NO_FASTD=1` turns this off).
 
 ```bash
 CLI daemon-fast start
@@ -41,6 +41,8 @@ CLI snapshot --only battery,state      # a subset
 ```
 
 **Pictures and "what do you see"**: `CLI look` saves the colour frame and prints its `path`; read that file to see it. `CLI look --diff 1` takes a second frame a second later and reports `changed` (compared in code, no need to view both).
+
+**Act first.** Run the one command for the request straight away: no rule files, no `doctor`, no helper scripts for goals the skill covers. Read the rules only after a `blocked`, `ok: false` or warning result.
 
 **Plain goals** ("drive forward 1 m at top speed", "turn left 90 degrees", "go to the dock", "back up 30 cm", "save this spot as dock and list my places", "take a picture"): one call, without reading the rules or the profile first:
 
@@ -78,7 +80,7 @@ Before the first action that the fast path does not cover, read these from `refe
 
 ## Hard constraints
 
-1. **Processes are the user's.** Never run `launch new|restart|kill|foxglove`, `run new|restart|kill`, `component standalone|kill`, `foxglove start|stop` or `nodes kill`. Give the user the exact command and continue when they say it is done. Reading (`launch list`, `run list`, `foxglove status`) is fine, as is `component load|unload` in a running container.
+1. **The user owns the processes.** Start `launch new` / `run new` only when the user asks, or when `launch list` shows the stack is down and the task needs it; then leave it running across prompts. Never `launch kill|restart`, `run kill|restart`, `nodes kill`, `component standalone|kill` or `foxglove start|stop` unless the user asks, or the stack has failed (`launch list` not `running`, nodes missing) and a restart is the fix. Never kill it to tidy up after a task. Reading (`launch list`, `run list`, `foxglove status`) is fine, as is `component load|unload` in a running container.
 2. **Motion** uses closed loop (`publish-until`) when odometry is usable. Always pass `--max-vel` / `--max-ang` from the profile's safety limits. Run `preflight motion` first, and `stop --verify-odom-topic <ODOM>` after every `publish-until` / `publish-sequence` (`estop` instead after a timeout or error). Details are in RULES-MOTION.md.
 3. **Never invent a command or flag.** Check `--help`.
 4. **Fix failures yourself** (introspect, correct, retry) before reporting. Report outcomes in one line.

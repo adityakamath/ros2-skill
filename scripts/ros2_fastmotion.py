@@ -144,7 +144,7 @@ def try_serve(command, sub, args):
 
 
 _AUTOSTART = {("profile", "context"), ("snapshot", None), ("look", None), ("preflight", "motion"), ("stop", None), ("topics", "publish-until")}
-_AUTOSTART_IDLE_MINUTES = 30
+_AUTOSTART_IDLE_MINUTES = 120
 _STARTING_WINDOW_S = 20
 
 
@@ -166,7 +166,7 @@ def maybe_autostart(command, sub, args):
     """Start the fast daemon in the background the first time a command that benefits from it runs.
 
     This command does not wait: it takes the normal per-call path and the next one finds the daemon up. The
-    daemon started here exits after 30 idle minutes. Not started: for other commands, with
+    daemon started here exits after 120 idle minutes. Not started: for other commands, with
     ROS2_SKILL_NO_FASTD / ROS2_SKILL_NO_AUTOSTART set, while one was started in the last 20 s, or if one is up.
     """
     import subprocess
