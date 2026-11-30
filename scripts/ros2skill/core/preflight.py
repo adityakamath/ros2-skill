@@ -61,6 +61,7 @@ def robot_state_blockers(estop_engaged, mode_nav2, source, mode_service):
 
 
 from ros2skill.core.battery import BATTERY_BLOCK_PCT as _BATTERY_CRITICAL_PCT  # noqa: E402  the built-in motion gate
+from ros2skill.core.battery import BATTERY_BLOCK_VOLTS as _BATTERY_CRITICAL_VOLTS  # noqa: E402
 _BATTERY_WARNING_PCT = 30
 
 
@@ -72,15 +73,22 @@ def battery_percent(raw):
     return raw if raw > 1.0 else raw * 100.0
 
 
-def battery_blockers(pct):
-    """(blockers, warnings) for a battery level in percent (None = unknown)."""
+def battery_blockers(pct, volts=None, amps=None):
+    """(blockers, warnings) for a battery level in percent and, when known, the measured voltage (None = unknown).
+
+    *amps* is the signed current (negative = discharging); a pack that is charging is not held to the voltage floor.
+    """
+    blockers = []
+    if volts is not None and volts < _BATTERY_CRITICAL_VOLTS and not (amps is not None and amps > 0.05):
+        blockers.append(f"battery voltage is {volts:.2f} V (< {_BATTERY_CRITICAL_VOLTS} V): charge before moving "
+                        "(a reading taken under load sags; if the robot is idle and this persists the pack is nearly empty)")
     if pct is None:
-        return [], []
+        return blockers, []
     if pct < _BATTERY_CRITICAL_PCT:
-        return [f"battery is critical ({pct:.0f}% < {_BATTERY_CRITICAL_PCT}%): charge before moving"], []
+        return blockers + [f"battery is critical ({pct:.0f}% < {_BATTERY_CRITICAL_PCT}%): charge before moving"], []
     if pct < _BATTERY_WARNING_PCT:
-        return [], [f"battery is low ({pct:.0f}% < {_BATTERY_WARNING_PCT}%): keep the move short"]
-    return [], []
+        return blockers, [f"battery is low ({pct:.0f}% < {_BATTERY_WARNING_PCT}%): keep the move short"]
+    return blockers, []
 
 
 def motion_battery_blocker(node=None):
@@ -93,21 +101,31 @@ def motion_battery_blocker(node=None):
         from ros2skill.profile.profile import load_profile_summary
         if not (load_profile_summary(readonly=True) or {}).get("hardware_fitted", {}).get("battery_monitor"):
             return None
-        pct = None
+        reading = None
         if node is not None:
-            pct = _start_battery_read(node, "/battery_state")(1.0)
+            reading = _start_battery_read(node, "/battery_state")(1.0)
         else:
             from ros2skill.core.utils import ROS2CLI, ros2_context, try_fastd
             warm = try_fastd("snapshot", {"only": ["battery"]}, timeout=5.0)
             if warm is not None and "error" not in warm:
-                pct = (warm.get("battery") or {}).get("percent")
+                bat = warm.get("battery") or {}
+                reading = {"percent": bat.get("percent"), "voltage": bat.get("voltage_v"), "current": bat.get("current_a")}
             else:
                 with ros2_context():
-                    pct = _start_battery_read(ROS2CLI("skill_battery_gate"), "/battery_state")(1.5)
-        problems, _ = battery_blockers(pct)
+                    reading = _start_battery_read(ROS2CLI("skill_battery_gate"), "/battery_state")(1.5)
+        reading = reading or {}
+        pct = reading.get("percent")
+        problems, _ = battery_blockers(pct, reading.get("voltage"), reading.get("current"))
     except Exception:
         return None   # the gate must never be the reason a command breaks: an unreadable battery is not a blocker here
-    return {"error": problems[0], "blocked": True, "battery_percent": round(pct, 1)} if problems else None
+    if not problems:
+        return None
+    out = {"error": problems[0], "blocked": True}
+    if pct is not None:
+        out["battery_percent"] = round(pct, 1)
+    if reading.get("voltage") is not None:
+        out["battery_voltage"] = round(reading["voltage"], 2)
+    return out
 
 
 def _start_battery_read(node, topic):
@@ -123,9 +141,15 @@ def _start_battery_read(node, topic):
         while not got and time.time() < end:
             _rclpy.spin_once(node, timeout_sec=0.05)
         node.destroy_subscription(sub)
-        return battery_percent(got[0].percentage) if got and got[0].present is not False else None
+        if not got or got[0].present is False:
+            return None
+        return {"percent": battery_percent(got[0].percentage), "voltage": _finite(got[0].voltage), "current": _finite(got[0].current)}
 
     return finish
+
+
+def _finite(value):
+    return None if value is None or value != value else float(value)
 
 
 def _robot_state_augmenter(args):
@@ -159,7 +183,7 @@ def _robot_state_augmenter(args):
             if pending.get("reader"):
                 pending["states"] = pending["reader"].finish(1.0)
             if pending.get("battery"):
-                pending["pct"] = pending["battery"]()
+                pending["reading"] = pending["battery"]()
         except Exception as exc:
             pending["error"] = str(exc)
 
@@ -167,14 +191,15 @@ def _robot_state_augmenter(args):
         from ros2skill.core.utils import trace
         trace('preflight: core done')
         if estop_svc or mode_svc or has_battery:
-            states, pct = pending.get("states"), pending.get("pct")
+            states, reading = pending.get("states"), pending.get("reading")
             if states is None and "reader" not in pending:  # core check ran elsewhere (fast daemon): read now
                 states = {}
                 warm = try_fastd("snapshot", {"only": ["state", "battery"], "services": [n for n in (estop_svc, mode_svc) if n]},
                          timeout=5.0)  # warm data: no rclpy start-up
                 if warm is not None and "error" not in warm:
                     states = warm.get("service_state") or {}
-                    pct = (warm.get("battery") or {}).get("percent")
+                    bat = warm.get("battery") or {}
+                    reading = {"percent": bat.get("percent"), "voltage": bat.get("voltage_v"), "current": bat.get("current_a")}
                 else:
                     try:
                         from ros2skill.core.state import read_setbool_states
@@ -185,7 +210,7 @@ def _robot_state_augmenter(args):
                             if names:
                                 states = read_setbool_states(node, names, timeout=1.0)
                             if finish_battery:
-                                pct = finish_battery()
+                                reading = finish_battery()
                             node.destroy_node()
                     except Exception as exc:
                         data["robot_state_error"] = str(exc)
@@ -193,8 +218,12 @@ def _robot_state_augmenter(args):
             if pending.get("error"):
                 data["robot_state_error"] = pending["error"]
             if has_battery:
+                reading = reading or {}
+                pct = reading.get("percent")
                 data["battery_percent"] = None if pct is None else round(pct, 1)
-                bat_block, bat_warn = battery_blockers(pct)
+                if reading.get("voltage") is not None:
+                    data["battery_voltage"] = round(reading["voltage"], 2)
+                bat_block, bat_warn = battery_blockers(pct, reading.get("voltage"), reading.get("current"))
                 if bat_warn:
                     data["warnings"] = bat_warn
             estop_state, mode_state = states.get(estop_svc), states.get(mode_svc)

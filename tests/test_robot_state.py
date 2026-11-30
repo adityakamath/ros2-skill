@@ -86,3 +86,7 @@ class TestBattery(unittest.TestCase):
         self.assertIn("low", battery_blockers(25)[1][0])
         self.assertEqual(battery_blockers(80), ([], []))
         self.assertEqual(battery_blockers(None), ([], []))
+        self.assertIn("voltage", battery_blockers(33, 10.4, -1.7)[0][0])     # the percentage is fine, the pack is not
+        self.assertEqual(battery_blockers(33, 10.8, -1.7)[0], [])             # the floor is below 10.8 V
+        self.assertEqual(battery_blockers(33, 10.4, 1.3)[0], [])              # charging: not held to the floor
+        self.assertIn("voltage", battery_blockers(None, 10.4)[0][0])          # unknown percentage, low voltage

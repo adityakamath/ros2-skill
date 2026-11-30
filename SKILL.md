@@ -56,7 +56,7 @@ It switches the drive mode if needed, runs the pre-motion check, runs each step 
 
 Goals that chain in one call: "rotate 90 then take a picture then rotate back", "move forward 0.3 m, take a picture, and report the battery", "turn around", "undo that" / "go back" (reverses the previous move, strafe or turn in the same goal), "is the path ahead clear" / "what is around me" (LiDAR, ToF, depth), "look at the desk", "remember that the dock is by the door", "what do you remember about the dock".
 
-**Battery gate.** Below 15% no motion command runs: `preflight motion` (so `plan --run` and `publish-until`) reports it in `blocked_by`, and the direct `nav2 go|rotate|go-waypoints|place go|move-timed|mission run` commands refuse with `blocked: true` and `battery_percent`. An unreadable battery never blocks. The limit is `BATTERY_BLOCK_PCT` in `core/battery.py`.
+**Battery gate.** Below 15%, or below 10.8 V while discharging, no motion command runs (the voltage check exists because the coulomb-counter percentage can drift: it read 33% when the pack cut out at 10.4 V; a reading under load sags, so a refusal on an idle robot means a nearly empty pack): `preflight motion` (so `plan --run` and `publish-until`) reports it in `blocked_by`, and the direct `nav2 go|rotate|go-waypoints|place go|move-timed|mission run` commands refuse with `blocked: true`, `battery_percent` and `battery_voltage`. An unreadable battery never blocks. The limits are `BATTERY_BLOCK_PCT` and `BATTERY_BLOCK_VOLTS` in `core/battery.py`.
 
 **Memory:** `CLI notes remember <text> [--tag T]`, `notes recall [words]`, `notes forget <id>` (kept across sessions and profile switches); `CLI nav2 place save <name> --snapshot` also stores a camera frame with the place.
 

@@ -362,13 +362,25 @@ class TestNav2GoalRunners(unittest.TestCase):
     def test_a_goal_is_refused_below_the_battery_gate_and_runs_above_it(self):
         nav2, _log = self.runners()
         for pct, blocked in ((14.0, True), (15.0, False), (60.0, False)):
-            with patch("ros2skill.core.preflight._start_battery_read", lambda node, topic, p=pct: (lambda timeout=0.5: p)), \
+            with patch("ros2skill.core.preflight._start_battery_read", lambda node, topic, p=pct: (lambda timeout=0.5: {"percent": p, "voltage": 11.5, "current": -1.0})), \
                     patch("ros2skill.profile.profile.load_profile_summary", lambda **k: {"hardware_fitted": {"battery_monitor": True}}):
                 out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
             self.assertEqual(bool(out.get("blocked")), blocked, pct)
             if blocked:
                 self.assertIn("battery is critical", out["error"])
                 self.assertEqual(out["battery_percent"], 14.0)
+
+    def test_a_goal_is_refused_below_the_voltage_floor_whatever_the_percentage_says(self):
+        nav2, _log = self.runners()
+        for volts, amps, blocked in ((10.4, -1.7, True), (10.8, -1.0, False), (10.4, 1.3, False), (11.5, -1.0, False)):
+            reading = {"percent": 33.0, "voltage": volts, "current": amps}
+            with patch("ros2skill.core.preflight._start_battery_read", lambda node, topic, r=reading: (lambda timeout=0.5: r)), \
+                    patch("ros2skill.profile.profile.load_profile_summary", lambda **k: {"hardware_fitted": {"battery_monitor": True}}):
+                out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
+            self.assertEqual(bool(out.get("blocked")), blocked, (volts, amps))
+            if blocked:
+                self.assertIn("battery voltage", out["error"])
+                self.assertEqual(out["battery_voltage"], volts)
 
     def test_an_unknown_battery_never_blocks_a_goal(self):
         nav2, _log = self.runners()
