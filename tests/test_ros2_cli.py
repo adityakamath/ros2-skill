@@ -332,6 +332,7 @@ MINIMAL_ARGS = [
     ("nav2", "initial-pose",   ["nav2", "initial-pose", "1.0", "2.0"]),
     ("nav2", "move-timed",    ["nav2", "move-timed", "--duration", "2.0", "--speed", "0.3"]),
     ("nav2", "costmap-clear", ["nav2", "costmap-clear"]),
+    ("nav2", "bt", ["nav2", "bt", "validate", "references/bt/retry_go.xml"]),
     # foxglove
     ("foxglove", "start",    ["foxglove", "start"]),
     ("foxglove", "stop",     ["foxglove", "stop"]),

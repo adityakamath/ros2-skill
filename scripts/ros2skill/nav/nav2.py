@@ -463,6 +463,12 @@ def navigate_run(node, params, cancelled=None):
         return {"error": f"Cannot load nav2_msgs/action/NavigateToPose (needed for {action_name}) — "
                          "is nav2_msgs installed and sourced?"}
     goal_dict = _build_nav2_goal(params["x"], params["y"], params.get("yaw"), params["frame"])
+    if params.get("bt"):
+        from ros2skill.nav.bt import validate_tree
+        check = validate_tree(params["bt"])
+        if not check["valid"]:
+            return {"error": "behavior tree refused, nothing sent", "behavior_tree": check}
+        goal_dict["behavior_tree"] = check["path"]
     collect_feedback = bool(params.get("feedback"))
     start_odom = _odom_pose(node)
     success, status, result_dict, feedback_msgs = _send_navigate_to_pose(
@@ -471,6 +477,8 @@ def navigate_run(node, params, cancelled=None):
            "goal": {"x": params["x"], "y": params["y"], "frame": params["frame"]}}
     if params.get("yaw") is not None:
         out["goal"]["yaw_deg"] = params["yaw"]
+    if goal_dict.get("behavior_tree"):
+        out["behavior_tree"] = goal_dict["behavior_tree"]
     if not success:
         out["error"] = f"Navigation {_status_name(status).lower()} (status {status})"
     if result_dict:
@@ -495,7 +503,8 @@ def navigate_run(node, params, cancelled=None):
 
 def go_params(args):
     return {"action": getattr(args, "action", _NAV2_ACTION), "x": args.x, "y": args.y, "yaw": args.yaw, "frame": args.frame,
-            "timeout": args.timeout, "feedback": getattr(args, "feedback", False), "tolerance": getattr(args, "tolerance", None)}
+            "timeout": args.timeout, "feedback": getattr(args, "feedback", False), "tolerance": getattr(args, "tolerance", None),
+            "bt": getattr(args, "bt", None)}
 
 
 def cmd_nav2_go(args):
@@ -575,6 +584,14 @@ def cmd_nav2_rotate(args):
 
 _NAV2_CANCEL_ACTIONS = ("/navigate_to_pose", "/navigate_through_poses", "/follow_waypoints",
                         "/spin", "/backup", "/drive_on_heading", "/wait")
+
+
+def cmd_nav2_bt(args):
+    """``nav2 bt validate FILE``: check a behavior tree without sending it."""
+    if getattr(args, "bt_subcommand", None) != "validate":
+        return output({"error": "Usage: nav2 bt validate FILE"})
+    from ros2skill.nav.bt import validate_tree
+    output(validate_tree(args.file))
 
 
 def cmd_nav2_cancel(args):

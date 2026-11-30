@@ -917,3 +917,15 @@ python3 scripts/ros2_cli.py --retries 3 lifecycle get <NODE_NAME>
 # Combine: 10 s per attempt, 3 total attempts
 python3 scripts/ros2_cli.py --timeout 10 --retries 3 services call <SERVICE_NAME> '{}'
 ```
+
+
+## Run a goal with your own behavior tree
+
+Write a BehaviorTree.CPP v4 XML for the task (start from `references/bt/retry_go.xml`: navigate, and on a stall clear the costmaps, back up 0.2 m and retry at most twice), check it, then send the goal with it. `bt_navigator` runs the tree at tick rate with no model call per step; the motion lock, battery gate and obstacle stop still apply.
+
+```bash
+python3 scripts/ros2_cli.py nav2 bt validate references/bt/retry_go.xml
+python3 scripts/ros2_cli.py nav2 go 0.5 0.0 --bt references/bt/retry_go.xml --timeout 60
+```
+
+`validate` refuses unknown nodes, retries or loops without a bound, `KeepRunningUntilFailure`, and waits or backups beyond the limits; `nav2 go --bt` runs the same check and sends nothing if it fails.

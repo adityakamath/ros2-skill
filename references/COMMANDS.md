@@ -2937,7 +2937,7 @@ options:
 
 ```
 usage: ros2_cli.py nav2 go [-h] [--yaw DEG] [--frame FRAME] [--timeout TIMEOUT] [--feedback]
-                           [--tolerance M] [--action ACTION]
+                           [--tolerance M] [--bt FILE] [--action ACTION]
                            x y
 
 positional arguments:
@@ -2952,6 +2952,9 @@ options:
   --feedback         Collect and return Nav2 feedback messages in the output
   --tolerance M      The goal must end within this many metres of the requested position (default
                      0.15); the result's `odometry` check reports it
+  --bt FILE          Run this behavior tree (BehaviorTree.CPP v4 XML) instead of bt_navigator's
+                     default for this goal; checked first (`nav2 bt validate`), refused if it uses
+                     unknown nodes or unbounded loops/retries. Example: references/bt/retry_go.xml
   --action ACTION    Cancel only this action server (default: all Nav2 action servers)
 ```
 
@@ -3178,6 +3181,18 @@ usage: ros2_cli.py nav2 mission status [-h] mission_id
 
 positional arguments:
   mission_id  Mission id
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### CLI nav2 bt validate
+
+```
+usage: ros2_cli.py nav2 bt validate [-h] file
+
+positional arguments:
+  file        Behavior tree XML file
 
 options:
   -h, --help  show this help message and exit

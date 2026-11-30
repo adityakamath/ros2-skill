@@ -1800,6 +1800,9 @@ def build_parser():
                    help="Collect and return Nav2 feedback messages in the output")
     p.add_argument("--tolerance", type=float, default=None, metavar="M",
                    help="The goal must end within this many metres of the requested position (default 0.15); the result's `odometry` check reports it")
+    p.add_argument("--bt", default=None, metavar="FILE",
+                   help="Run this behavior tree (BehaviorTree.CPP v4 XML) instead of bt_navigator's default for this goal; checked first (`nav2 bt validate`), "
+                        "refused if it uses unknown nodes or unbounded loops/retries. Example: references/bt/retry_go.xml")
     p.add_argument("--action", default=_NAV2_ACTION_DEFAULT,
                    help="Cancel only this action server (default: all Nav2 action servers)")
 
@@ -1996,6 +1999,12 @@ def build_parser():
     for _name in ("pause", "resume", "cancel", "status"):
         p = nav2missionsub.add_parser(_name, help=f"{_name.title()} a mission")
         p.add_argument("mission_id", help="Mission id")
+
+    # nav2 bt
+    p = nav2sub.add_parser("bt", help="Check a behavior tree XML before using it with `nav2 go --bt FILE`")
+    btsub = p.add_subparsers(dest="bt_subcommand")
+    p = btsub.add_parser("validate", help="Static check: XML structure, nodes bt_navigator loads, bounded retries/loops/waits and motion distances")
+    p.add_argument("file", help="Behavior tree XML file")
 
     # nav2 place
     nav2place = nav2sub.add_parser("place", help="Place memory: save / list / go / delete")
@@ -2297,6 +2306,7 @@ DISPATCH = {
     ("nav2", "rotate"):        ("ros2skill.nav.nav2", "cmd_nav2_rotate"),
     ("nav2", "cancel"):        ("ros2skill.nav.nav2", "cmd_nav2_cancel"),
     ("nav2", "status"):        ("ros2skill.nav.nav2", "cmd_nav2_status"),
+    ("nav2", "bt"):            ("ros2skill.nav.nav2", "cmd_nav2_bt"),
     ("nav2", "go-waypoints"):  ("ros2skill.nav.nav2", "cmd_nav2_go_waypoints"),
     ("nav2", "initial-pose"):  ("ros2skill.nav.nav2", "cmd_nav2_initial_pose"),
     ("nav2", "map"):           cmd_nav2_map,

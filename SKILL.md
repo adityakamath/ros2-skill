@@ -169,7 +169,8 @@ Pan-tilt, arm and gripper position commands: `preflight joint-command`, publish 
 
 ```bash
 CLI nav2 status                                  # check for an active goal first; `nav2 cancel` if one is running
-CLI nav2 go X Y [--yaw DEG] [--timeout 120] [--feedback]
+CLI nav2 go X Y [--yaw DEG] [--timeout 120] [--feedback] [--bt FILE]   # --bt: run your own behavior tree XML for this goal
+CLI nav2 bt validate FILE                        # static check of a tree (unknown nodes, unbounded retries, motion limits) before using it
 CLI nav2 go-waypoints 1.0,0.0 2.0,1.5 [--no-stop-on-failure]
 CLI nav2 rotate DEG [--tolerance DEG]            # obstacle-aware, checked against odometry; use publish-until only when Nav2 is down
 CLI nav2 move-timed --duration 2 --speed 0.3 [--direction fwd|back|left|right]
