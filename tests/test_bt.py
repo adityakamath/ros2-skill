@@ -57,3 +57,10 @@ def test_no_motion_node_warns(tmp_path):
 def test_stock_nav2_trees_that_are_bounded_pass():
     for f in glob.glob("/opt/ros/*/share/nav2_bt_navigator/behavior_trees/navigate_to_pose_w_replanning_and_recovery.xml"):
         assert validate_tree(f)["valid"]
+
+
+def test_go_params_make_the_tree_path_absolute():
+    import argparse
+    from ros2skill.nav.nav2 import go_params
+    a = argparse.Namespace(x=0.0, y=0.0, yaw=None, frame="map", timeout=5.0, bt="references/bt/retry_go.xml")
+    assert os.path.isabs(go_params(a)["bt"])

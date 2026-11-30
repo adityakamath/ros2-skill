@@ -504,7 +504,7 @@ def navigate_run(node, params, cancelled=None):
 def go_params(args):
     return {"action": getattr(args, "action", _NAV2_ACTION), "x": args.x, "y": args.y, "yaw": args.yaw, "frame": args.frame,
             "timeout": args.timeout, "feedback": getattr(args, "feedback", False), "tolerance": getattr(args, "tolerance", None),
-            "bt": getattr(args, "bt", None)}
+            "bt": os.path.abspath(args.bt) if getattr(args, "bt", None) else None}
 
 
 def cmd_nav2_go(args):

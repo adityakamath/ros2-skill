@@ -112,7 +112,7 @@ def try_nav2_goal(command, args):
         params = {"kind": "go", "action": getattr(args, "action", None) or "/navigate_to_pose", "x": args.x, "y": args.y,
                   "yaw": args.yaw, "frame": args.frame, "timeout": args.timeout, "feedback": getattr(args, "feedback", False),
                   "tolerance": getattr(args, "tolerance", None),
-                  "bt": getattr(args, "bt", None)}
+                  "bt": os.path.abspath(args.bt) if getattr(args, "bt", None) else None}
     status, resp = _request("nav2_goal", params, float(args.timeout) + 15)
     if status == "unavailable":
         return None
