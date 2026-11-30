@@ -3231,7 +3231,9 @@ options:
 ### CLI nav2 place go
 
 ```
-usage: ros2_cli.py nav2 place go [-h] [--action ACTION] [--timeout TIMEOUT] [--feedback] name
+usage: ros2_cli.py nav2 place go [-h] [--action ACTION] [--timeout TIMEOUT] [--feedback]
+                                 [--tolerance M]
+                                 name
 
 positional arguments:
   name               Place name
@@ -3241,6 +3243,8 @@ options:
   --action ACTION    NavigateToPose action name
   --timeout TIMEOUT  Action timeout in seconds
   --feedback         Return feedback messages
+  --tolerance M      The place must be reached within this many metres by odometry (default 0.15;
+                     map-frame places)
 ```
 
 ### CLI nav2 place delete

@@ -486,8 +486,10 @@ def navigate_run(node, params, cancelled=None):
     if success and params["frame"] == "map":   # Nav2's own pose in the goal frame; odometry is in another frame
         poses = [m["current_pose"]["pose"]["position"] for m in feedback_msgs if m.get("current_pose")]
         end_odom = _settled_odom(node)
-        check = verify_position(None, (poses[-1]["x"], poses[-1]["y"]) if poses else None, (params["x"], params["y"]),
-                                params.get("tolerance") or GO_TOLERANCE_M)
+        end_xy = (poses[-1]["x"], poses[-1]["y"]) if poses else None
+        if poses and start_odom and end_odom:   # the last feedback is from before the base settled: use the settled odometry, offset into the map frame
+            end_xy = (end_odom[0] + poses[0]["x"] - start_odom[0], end_odom[1] + poses[0]["y"] - start_odom[1])
+        check = verify_position(None, end_xy, (params["x"], params["y"]), params.get("tolerance") or GO_TOLERANCE_M)
         if check is None:
             out["odometry"] = {"verified": False, "reason": "no pose feedback from Nav2"}
         else:
@@ -660,7 +662,8 @@ def nav2_status_data(node, timeout, spin):
 
     if nav2_active and _goal_in_progress(node, timeout, spin):
         # A goal is running: grab one feedback message (short timeout).
-        fb_class = get_msg_type("nav2_msgs/action/NavigateToPose_FeedbackMessage")
+        action_class = get_action_type("nav2_msgs/action/NavigateToPose")
+        fb_class = action_class.Impl.FeedbackMessage if action_class else None   # get_msg_type cannot resolve action feedback types
         if fb_class:
             received = []
             sub = node.create_subscription(fb_class, _NAV2_ACTION + "/_action/feedback", received.append, 10)
@@ -1917,27 +1920,12 @@ def cmd_nav2_place_go(args):
     if not action_class:
         return output({"error": "Cannot load nav2_msgs/action/NavigateToPose — is nav2_msgs installed and sourced?"})
 
-    goal_dict = _build_nav2_goal(place["x"], place["y"], place.get("yaw_deg"), place.get("frame", "map"))
+    params = {"action": action_name, "x": place["x"], "y": place["y"], "yaw": place.get("yaw_deg"), "frame": place.get("frame", "map"),
+              "timeout": timeout, "feedback": bool(getattr(args, "feedback", False)), "tolerance": getattr(args, "tolerance", None)}
     try:
         with ros2_context():
-            node = ROS2CLI()
-            success, status, result_dict, feedback_msgs = _send_navigate_to_pose(
-                node, action_class, action_name, goal_dict, timeout, bool(getattr(args, "feedback", False))
-            )
-
-        out = {
-            "action": action_name,
-            "success": success,
-            "status": status,
-            "status_name": _status_name(status),
-            "place": place,
-        }
-        if result_dict:
-            out["result"] = result_dict
-        if getattr(args, "feedback", False):
-            out["feedback_msgs"] = feedback_msgs
-        if not success:
-            out["error"] = f"Navigation {_status_name(status).lower()} (status {status})"
+            out = navigate_run(ROS2CLI(), params)   # the same run as `nav2 go`: odometry check, input and battery guards
+        out["place"] = place
         output(out)
     except Exception as exc:
         output({"error": str(exc)})

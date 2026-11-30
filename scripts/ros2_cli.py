@@ -2027,6 +2027,8 @@ def build_parser():
     p.add_argument("--action", default="/navigate_to_pose", help="NavigateToPose action name")
     p.add_argument("--timeout", type=float, default=120.0, help="Action timeout in seconds")
     p.add_argument("--feedback", action="store_true", default=False, help="Return feedback messages")
+    p.add_argument("--tolerance", type=float, default=None, metavar="M",
+                   help="The place must be reached within this many metres by odometry (default 0.15; map-frame places)")
 
     p = nav2placesub.add_parser("delete", help="Delete a stored place")
     p.add_argument("name", help="Place name")
