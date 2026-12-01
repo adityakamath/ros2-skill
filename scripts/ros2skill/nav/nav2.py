@@ -654,23 +654,28 @@ def _goal_in_progress(node, timeout, spin):
     return any(s.status in (1, 2, 3) for msg in seen for s in msg.status_list)
 
 
-def nav2_status_data(node, timeout, spin):
-    """Navigation status from *node*; *spin(seconds)* waits (``rclpy.spin_once`` here, a plain sleep in the daemon)."""
+def nav2_status_data(node, timeout, spin, probe=None):
+    """Navigation status from *node*; *spin(seconds)* waits (``rclpy.spin_once`` here, a plain sleep in the daemon).
+
+    The short-lived subscriptions go on *probe* when given: the daemon's own node is spun by a background executor that
+    must not see subscriptions created and destroyed under it.
+    """
     topic_types = node.get_topic_names_and_types()
+    probe = probe or node
     nav2_active = any(name == _NAV2_ACTION + "/_action/feedback" for name, _ in topic_types)
     result = {"nav2_available": nav2_active, "action_server": _NAV2_ACTION, "active_goal": None, "collision_monitor": None}
 
-    if nav2_active and _goal_in_progress(node, timeout, spin):
+    if nav2_active and _goal_in_progress(probe, timeout, spin):
         # A goal is running: grab one feedback message (short timeout).
         action_class = get_action_type("nav2_msgs/action/NavigateToPose")
         fb_class = action_class.Impl.FeedbackMessage if action_class else None   # get_msg_type cannot resolve action feedback types
         if fb_class:
             received = []
-            sub = node.create_subscription(fb_class, _NAV2_ACTION + "/_action/feedback", received.append, 10)
+            sub = probe.create_subscription(fb_class, _NAV2_ACTION + "/_action/feedback", received.append, 10)
             end = time.time() + min(timeout, 2.0)
             while time.time() < end and not received:
                 spin(0.1)
-            node.destroy_subscription(sub)
+            probe.destroy_subscription(sub)
             if received:
                 result["active_goal"] = msg_to_dict(received[0].feedback)
 
@@ -681,11 +686,11 @@ def nav2_status_data(node, timeout, spin):
         cm_topic = "/collision_monitor_state"
         result["collision_monitor_publisher_present"] = any(name == cm_topic for name, _ in topic_types)
         cm_received = []
-        cm_sub = node.create_subscription(cm_class, cm_topic, cm_received.append, 10)
+        cm_sub = probe.create_subscription(cm_class, cm_topic, cm_received.append, 10)
         end = time.time() + min(timeout, 0.3)   # state changes only: a longer wait finds nothing
         while time.time() < end and not cm_received:
             spin(0.1)
-        node.destroy_subscription(cm_sub)
+        probe.destroy_subscription(cm_sub)
         if cm_received:
             result["collision_monitor"] = msg_to_dict(cm_received[0])
         elif result["collision_monitor_publisher_present"]:

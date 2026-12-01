@@ -218,6 +218,52 @@ class TestFastPath(unittest.TestCase):
         self.assertIn("Fewer than 2 messages", out["error"])
 
 
+class TestDaemonExecutorSurvives(unittest.TestCase):
+    """A handle error in the background executor must not leave the daemon's subscriptions dead."""
+
+    def test_spin_starts_again_after_an_error_and_ends_when_it_returns(self):
+        from ros2skill.fastd import daemon
+
+        class Executor:
+            def __init__(self):
+                self.calls = 0
+
+            def spin(self):
+                self.calls += 1
+                if self.calls < 3:
+                    raise RuntimeError("cannot use Destroyable because destruction was requested")
+
+        executor = Executor()
+        with patch("sys.stderr"):
+            daemon._spin_forever(executor, pause=0)
+        self.assertEqual(executor.calls, 3)
+
+    def test_nav2_status_uses_the_probe_node_for_its_short_lived_subscriptions(self):
+        from ros2skill.nav import nav2
+
+        class Node:
+            def __init__(self, name):
+                self.name, self.created, self.destroyed = name, [], []
+
+            def get_topic_names_and_types(self):
+                return [("/navigate_to_pose/_action/feedback", ["x"])]
+
+            def create_subscription(self, cls, topic, callback, qos):
+                self.created.append(topic)
+                return topic
+
+            def destroy_subscription(self, sub):
+                self.destroyed.append(sub)
+
+        shared, probe = Node("shared"), Node("probe")
+        with patch.object(nav2, "_goal_in_progress", lambda n, t, sp: n is probe):
+            result = nav2.nav2_status_data(shared, 0.2, lambda seconds: None, probe=probe)
+        self.assertEqual(shared.created, [])      # nothing was created or destroyed on the daemon's shared node
+        self.assertEqual(shared.destroyed, [])
+        self.assertTrue(probe.created)            # the feedback and collision-monitor subscriptions went to the probe
+        self.assertIn("active_goal", result)
+
+
 class TestDaemonSubscriptionCache(unittest.TestCase):
     """The daemon's per-topic cache must not do work for topics nobody is reading."""
 

@@ -480,8 +480,19 @@ def _handle_list_parameters(node, params):
 
 
 def _handle_nav2_status(node, params):
+    """Nav2 status. Its short-lived subscriptions live on a node and executor of their own: destroying one on the shared
+    node while the background executor builds its wait set kills that thread (InvalidHandle)."""
+    import rclpy
     from ros2skill.nav.nav2 import nav2_status_data
-    return nav2_status_data(node, float(params.get("timeout", 5.0)), time.sleep)
+    probe = rclpy.create_node("nav2_status_probe")
+    executor = rclpy.executors.SingleThreadedExecutor()
+    executor.add_node(probe)
+    try:
+        return nav2_status_data(node, float(params.get("timeout", 5.0)), lambda seconds: executor.spin_once(timeout_sec=seconds),
+                                probe=probe)
+    finally:
+        executor.remove_node(probe)
+        probe.destroy_node()
 
 
 def _handle_topic_hz(node, params):
@@ -635,6 +646,18 @@ def _guard_keeper(node, rclpy_lock):
         time.sleep(30)
 
 
+def _spin_forever(executor, pause=0.05):
+    """Spin until the process ends. An rclpy handle error (a subscription destroyed while the wait set is built) would
+    end ``executor.spin()`` and silently stop every subscription the daemon holds, so spin again."""
+    while True:
+        try:
+            executor.spin()
+            return
+        except Exception as exc:
+            print(f"[ros2-skill fastd] executor error, spinning again: {type(exc).__name__}: {exc}", file=sys.stderr)
+            time.sleep(pause)
+
+
 def _serve_one(node, conn, rclpy_lock):
     """Service one connection: read its request, run the handler, reply.
 
@@ -751,7 +774,7 @@ def main(argv=None):
     bg_executor = rclpy.executors.SingleThreadedExecutor()
     bg_executor.add_node(node)
     _BG_EXECUTOR = bg_executor
-    spin_thread = threading.Thread(target=bg_executor.spin, daemon=True)
+    spin_thread = threading.Thread(target=_spin_forever, args=(bg_executor,), daemon=True)
     spin_thread.start()
 
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
