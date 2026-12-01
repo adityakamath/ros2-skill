@@ -5,7 +5,6 @@ No ROS imports: the fast daemon path (``fastd.fastpath``) uses this before ``rcl
 """
 
 BATTERY_BLOCK_PCT = 15   # built-in motion gate: below this no motion command runs (preflight and direct nav2 commands alike)
-BATTERY_BLOCK_VOLTS = 10.8   # second gate, on the measured voltage (3S pack, 3.6 V per cell): the coulomb-counter percentage can drift (33% was shown at the 10.4 V cutoff)
 
 BATTERY_TYPES = {f"sensor_msgs{q}BatteryState" for q in ("/msg/", "/")}
 

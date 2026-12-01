@@ -8,6 +8,7 @@ robot's configs don't declare it:
 - ``robot_services``: services bound to joystick buttons (record_waypoint, save_map, ...)
 - ``velocity_chain``: twist-switch inputs/output and the mode service
 - ``hardware_fitted``: boolean switches from a ``hardware.yaml``
+- ``battery_config``: ``min_operating_voltage_v``, the pack voltage below which motion is refused (from a battery params file)
 """
 
 import pathlib
@@ -33,6 +34,7 @@ def extract_robot_config(yaml_files, load_yaml):
     out = {}
     toggles, services, chain = {}, {}, {}
     teleop, scales = None, {}
+    battery = {}
     for path in yaml_files:
         fname = pathlib.Path(path).name
         data = load_yaml(path)
@@ -43,6 +45,9 @@ def extract_robot_config(yaml_files, load_yaml):
             if flags:
                 out["hardware_fitted"] = flags
         for block in _params_blocks(data):
+            volts = block.get("min_operating_voltage_v")
+            if isinstance(volts, (int, float)) and not isinstance(volts, bool) and volts > 0:
+                battery = {"min_operating_voltage_v": float(volts), "source": fname}
             names = block.get("toggles")
             if isinstance(names, list):
                 for name in names:
@@ -89,6 +94,8 @@ def extract_robot_config(yaml_files, load_yaml):
             teleop["scales"] = scales
             out["teleop_limits"] = {"sources": [dict(file=teleop["config_file"], **scales)], "binding": dict(scales)}
         out["teleop_config"] = teleop
+    if battery:
+        out["battery_config"] = battery
     if toggles:
         out["toggles"] = {k: v["service"] for k, v in toggles.items()}
     return out

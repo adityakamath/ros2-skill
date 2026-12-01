@@ -61,7 +61,6 @@ def robot_state_blockers(estop_engaged, mode_nav2, source, mode_service):
 
 
 from ros2skill.core.battery import BATTERY_BLOCK_PCT as _BATTERY_CRITICAL_PCT  # noqa: E402  the built-in motion gate
-from ros2skill.core.battery import BATTERY_BLOCK_VOLTS as _BATTERY_CRITICAL_VOLTS  # noqa: E402
 _BATTERY_WARNING_PCT = 30
 
 
@@ -73,14 +72,21 @@ def battery_percent(raw):
     return raw if raw > 1.0 else raw * 100.0
 
 
-def battery_blockers(pct, volts=None, amps=None):
+def battery_min_volts(summary):
+    """The robot's minimum operating pack voltage from its profile (``battery_config``), or None when it declares none."""
+    value = ((summary or {}).get("battery_config") or {}).get("min_operating_voltage_v")
+    return float(value) if isinstance(value, (int, float)) and value > 0 else None
+
+
+def battery_blockers(pct, volts=None, amps=None, min_volts=None):
     """(blockers, warnings) for a battery level in percent and, when known, the measured voltage (None = unknown).
 
-    *amps* is the signed current (negative = discharging); a pack that is charging is not held to the voltage floor.
+    *min_volts* is the robot's own floor from its profile; without one only the percentage is checked. *amps* is the
+    signed current (negative = discharging); a pack that is charging is not held to the voltage floor.
     """
     blockers = []
-    if volts is not None and volts < _BATTERY_CRITICAL_VOLTS and not (amps is not None and amps > 0.05):
-        blockers.append(f"battery voltage is {volts:.2f} V (< {_BATTERY_CRITICAL_VOLTS} V): charge before moving "
+    if min_volts and volts is not None and volts < min_volts and not (amps is not None and amps > 0.05):
+        blockers.append(f"battery voltage is {volts:.2f} V (< {min_volts:g} V): charge before moving "
                         "(a reading taken under load sags; if the robot is idle and this persists the pack is nearly empty)")
     if pct is None:
         return blockers, []
@@ -99,7 +105,8 @@ def motion_battery_blocker(node=None):
     """
     try:
         from ros2skill.profile.profile import load_profile_summary
-        if not (load_profile_summary(readonly=True) or {}).get("hardware_fitted", {}).get("battery_monitor"):
+        summary = load_profile_summary(readonly=True) or {}
+        if not summary.get("hardware_fitted", {}).get("battery_monitor"):
             return None
         reading = None
         if node is not None:
@@ -115,7 +122,7 @@ def motion_battery_blocker(node=None):
                     reading = _start_battery_read(ROS2CLI("skill_battery_gate"), "/battery_state")(1.5)
         reading = reading or {}
         pct = reading.get("percent")
-        problems, _ = battery_blockers(pct, reading.get("voltage"), reading.get("current"))
+        problems, _ = battery_blockers(pct, reading.get("voltage"), reading.get("current"), battery_min_volts(summary))
     except Exception:
         return None   # the gate must never be the reason a command breaks: an unreadable battery is not a blocker here
     if not problems:
@@ -163,6 +170,7 @@ def _robot_state_augmenter(args):
     estop_svc = estop.get("service_name") if estop.get("service_type") == "std_srvs/srv/SetBool" else None
     mode_svc = (summary.get("velocity_chain") or {}).get("mode_service")
     has_battery = bool((summary.get("hardware_fitted") or {}).get("battery_monitor"))
+    min_volts = battery_min_volts(summary)
     verbose = getattr(args, "verbose", False)
 
     pending = {}
@@ -223,7 +231,7 @@ def _robot_state_augmenter(args):
                 data["battery_percent"] = None if pct is None else round(pct, 1)
                 if reading.get("voltage") is not None:
                     data["battery_voltage"] = round(reading["voltage"], 2)
-                bat_block, bat_warn = battery_blockers(pct, reading.get("voltage"), reading.get("current"))
+                bat_block, bat_warn = battery_blockers(pct, reading.get("voltage"), reading.get("current"), min_volts)
                 if bat_warn:
                     data["warnings"] = bat_warn
             estop_state, mode_state = states.get(estop_svc), states.get(mode_svc)

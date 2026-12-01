@@ -75,6 +75,7 @@ Load this file when you need to look up a specific profile field name, understan
     "robot_services": {"save_map": {"service": "/save_map", "type": "std_srvs/srv/SetBool", "request": {"data": true}}},  ← joystick-bound services
     "toggles": {"emergency_stop": "/emergency_stop", "twist_switch": "/twist_switch"},  ← SetBool state services (see `services state`)
     "hardware_fitted": {"lidar": true, "gemini2": true},  ← from hardware.yaml; absent when the robot has none
+    "battery_config": {"min_operating_voltage_v": 10.8, "source": "battery.yaml"},  ← pack volts below which motion is refused while discharging; absent when no battery params file declares it (then only the percentage gates)
     "lidar_scan_topic": "/scan", "imu_topics": [{"topic": "/imu_sensor_broadcaster/imu", "msg_type": "sensor_msgs/msg/Imu"}],
     ← TF / launch
     "tf_frames": {"urdf_links": ["base_link", "imu_link", ...], "map_frame": "map", "odom_frame": "odom", "base_frame": "base_link"},
