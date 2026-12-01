@@ -239,7 +239,10 @@ class TestDaemonExecutorSurvives(unittest.TestCase):
         self.assertEqual(executor.calls, 3)
 
     def test_nav2_status_uses_the_probe_node_for_its_short_lived_subscriptions(self):
-        from ros2skill.nav import nav2
+        try:
+            from ros2skill.nav import nav2
+        except ImportError as exc:   # no ROS 2 python in this environment
+            self.skipTest(f"ROS 2 python not importable: {exc}")
 
         class Node:
             def __init__(self, name):
@@ -256,7 +259,10 @@ class TestDaemonExecutorSurvives(unittest.TestCase):
                 self.destroyed.append(sub)
 
         shared, probe = Node("shared"), Node("probe")
-        with patch.object(nav2, "_goal_in_progress", lambda n, t, sp: n is probe):
+        fake_action = SimpleNamespace(Impl=SimpleNamespace(FeedbackMessage=object))   # no ROS message packages needed
+        with patch.object(nav2, "_goal_in_progress", lambda n, t, sp: n is probe), \
+                patch.object(nav2, "get_action_type", lambda name: fake_action), \
+                patch.object(nav2, "get_msg_type", lambda name: object):
             result = nav2.nav2_status_data(shared, 0.2, lambda seconds: None, probe=probe)
         self.assertEqual(shared.created, [])      # nothing was created or destroyed on the daemon's shared node
         self.assertEqual(shared.destroyed, [])
