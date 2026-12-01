@@ -33,6 +33,39 @@ class TestMotionLock(unittest.TestCase):
         ml.LOCK_PATH.write_text(json.dumps({"pid": proc.pid, "command": "topics publish-until"}))
         return proc
 
+    def test_two_commands_starting_together_never_both_get_the_lock(self):
+        """The check and the take are one atomic step: of N processes that start at the same moment, one holds the lock."""
+        script = (
+            "import sys, time\n"
+            f"sys.path.insert(0, {str(Path(__file__).resolve().parents[1] / 'scripts')!r})\n"
+            "from pathlib import Path\n"
+            "from ros2skill.motion import core\n"
+            "core.LOCK_PATH = Path(sys.argv[1])\n"
+            "start = float(sys.argv[2])\n"
+            "while time.time() < start:\n"
+            "    pass\n"
+            "try:\n"
+            "    with core.motion_lock('test'):\n"
+            "        time.sleep(0.6)\n"
+            "    print('got')\n"
+            "except core.MotionBusy:\n"
+            "    print('busy')\n"
+        )
+        lock = str(ml.LOCK_PATH)
+        start = time.time() + 1.5
+        procs = [subprocess.Popen([sys.executable, "-c", script, lock, str(start)], stdout=subprocess.PIPE, text=True)
+                 for _ in range(6)]
+        outputs = [p.communicate(timeout=30)[0].strip() for p in procs]
+        self.assertEqual(outputs.count("got"), 1, outputs)
+        self.assertEqual(outputs.count("busy"), 5, outputs)
+
+    def test_a_command_that_wraps_another_keeps_the_lock_until_the_outer_one_ends(self):
+        with ml.motion_lock("plan --run"):
+            with ml.motion_lock("nav2 go"):
+                pass
+            self.assertTrue(ml.LOCK_PATH.exists(), "the inner command must not release the outer lock")
+        self.assertFalse(ml.LOCK_PATH.exists())
+
     def test_lock_is_taken_and_released(self):
         with ml.motion_lock("nav2 go"):
             self.assertEqual(json.loads(ml.LOCK_PATH.read_text())["pid"], os.getpid())

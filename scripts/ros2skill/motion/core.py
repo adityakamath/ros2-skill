@@ -9,6 +9,7 @@ imports it. Sections:
 """
 
 import copy
+import fcntl
 import json
 import math
 import os
@@ -764,21 +765,76 @@ def current_owner():
     return info if isinstance(pid, int) and pid != os.getpid() and _alive(pid) else None
 
 
+_HELD = {"fd": None, "depth": 0}   # the lock this process holds (a wrapped command can call motion_lock again)
+
+
+def _read_lock_info():
+    try:
+        info = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
+        return info if isinstance(info, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _acquire(command):
+    """Take the lock atomically: an exclusive ``flock`` the kernel drops when the holder dies, so two commands can
+    never both pass. The owner file (pid, command) is what ``current_owner`` and ``stop`` read."""
+    LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(5):
+        fd = os.open(LOCK_PATH, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:   # held by a live process
+            os.close(fd)
+            raise MotionBusy(_read_lock_info() or {"command": "another motion command", "pid": None})
+        try:
+            same_file = os.fstat(fd).st_ino == os.stat(LOCK_PATH).st_ino
+        except OSError:
+            same_file = False
+        if not same_file:   # the previous holder removed the file between our open and our lock: lock the new one
+            os.close(fd)
+            continue
+        owner = current_owner()   # a lock recorded without flock (an older version) still counts while its pid is alive
+        if owner:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+            raise MotionBusy(owner)
+        os.ftruncate(fd, 0)
+        os.write(fd, json.dumps({"pid": os.getpid(), "command": command, "started": time.time()}).encode("utf-8"))
+        return fd
+    raise MotionBusy({"command": "another motion command", "pid": None})
+
+
+def _release(fd):
+    try:
+        info = _read_lock_info()
+        if info and info.get("pid") == os.getpid():
+            LOCK_PATH.unlink()   # while still holding the flock: a new file then gets a new inode
+    except OSError:
+        pass
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
 @contextmanager
 def motion_lock(command):
-    owner = current_owner()
-    if owner:
-        raise MotionBusy(owner)
-    LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
-    LOCK_PATH.write_text(json.dumps({"pid": os.getpid(), "command": command, "started": time.time()}), encoding="utf-8")
+    if _HELD["depth"]:   # this process already holds it: a command that wraps another one
+        _HELD["depth"] += 1
+        try:
+            yield
+        finally:
+            _HELD["depth"] -= 1
+        return
+    fd = _acquire(command)
+    _HELD.update(fd=fd, depth=1)
     try:
         yield
     finally:
-        try:
-            if json.loads(LOCK_PATH.read_text(encoding="utf-8")).get("pid") == os.getpid():
-                LOCK_PATH.unlink()
-        except (OSError, ValueError):
-            pass
+        _HELD.update(fd=None, depth=0)
+        _release(fd)
 
 
 def interrupt_owner(wait=0.0):

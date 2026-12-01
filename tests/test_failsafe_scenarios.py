@@ -615,5 +615,36 @@ class TestSystemRecovery(unittest.TestCase):
         self.assertEqual(loaded2["status"], "running")
 
 
+class TestHeartbeatOnTimeoutOption(unittest.TestCase):
+    """`safety heartbeat start --on-timeout estop` is a real option and reaches the watchdog."""
+
+    def test_the_option_parses_and_only_accepts_stop_or_estop(self):
+        from ros2_cli import build_parser
+        args = build_parser().parse_args(["safety", "heartbeat", "start", "--on-timeout", "estop"])
+        self.assertEqual(args.on_timeout, "estop")
+        self.assertIsNone(build_parser().parse_args(["safety", "heartbeat", "start"]).on_timeout)
+        with self.assertRaises(SystemExit):
+            with patch("sys.stderr"):
+                build_parser().parse_args(["safety", "heartbeat", "start", "--on-timeout", "reboot"])
+
+    def test_the_chosen_action_is_saved_and_started(self):
+        saved, started, printed = [], [], []
+        config = {"heartbeat": {"timeout_s": 5, "poll_interval_s": 1, "on_timeout": "stop"}}
+        with patch.object(safety, "load_config", lambda: config), \
+                patch.object(safety, "save_config", lambda cfg: saved.append(json.loads(json.dumps(cfg))) or cfg), \
+                patch.object(safety, "_watchdog_start", lambda **kw: started.append(kw) or (True, "started")), \
+                patch.object(safety, "output", printed.append):
+            safety.cmd_safety_heartbeat_start(Mock(timeout=None, poll=None, on_timeout="estop"))
+        self.assertEqual(started[0]["on_timeout"], "estop")
+        self.assertEqual(saved[0]["heartbeat"]["on_timeout"], "estop")
+        started.clear()
+        config["heartbeat"]["on_timeout"] = "stop"
+        with patch.object(safety, "load_config", lambda: config), patch.object(safety, "save_config", lambda cfg: cfg), \
+                patch.object(safety, "_watchdog_start", lambda **kw: started.append(kw) or (True, "started")), \
+                patch.object(safety, "output", printed.append):
+            safety.cmd_safety_heartbeat_start(Mock(timeout=None, poll=None, on_timeout=None))
+        self.assertEqual(started[0]["on_timeout"], "stop")   # no option: the saved default stays
+
+
 if __name__ == '__main__':
     unittest.main()

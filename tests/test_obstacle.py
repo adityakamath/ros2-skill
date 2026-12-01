@@ -463,6 +463,17 @@ class TestGuard(unittest.TestCase):
         self.assertEqual(trip["stopped_by"], "obstacle")
         self.assertEqual(trip["obstacle"]["source"], "/scan")
 
+    def test_the_trigger_is_the_clearance_whatever_the_speed(self):
+        """An obstacle 0.17 m from the footprint's edge is beyond a 0.15 m clearance at any speed (no speed-based growth)."""
+        for speed in (0.05, 0.2, 0.4):
+            guard = self.guard()
+            guard.slots[0].period = 0.1
+            guard._on_data(guard.slots[0], scan([(0, RADIUS + 0.17, 20)]))
+            self.assertIsNone(guard.arm((speed, 0, 0), MOVE), speed)
+        guard = self.guard()
+        guard._on_data(guard.slots[0], scan([(0, RADIUS + 0.14, 20)]))
+        self.assertEqual(guard.arm((0.05, 0, 0), MOVE)["stopped_by"], "obstacle")
+
     def test_refuses_to_start_without_a_publisher(self):
         trip = self.guard(publishers=0).arm((0.2, 0, 0), MOVE, timeout=0.1)
         self.assertEqual(trip["stopped_by"], "no_sensor")
@@ -1033,6 +1044,18 @@ class TestProfileContext(unittest.TestCase):
         self.assertEqual(result["obstacle_stop"]["footprint_radius_m"], 0.25)
         self.assertIn("/front_scan", [s["topic"] for s in result["obstacle_stop"]["sources"]])
 
+    def test_python_and_cpp_sources_count_for_freshness(self):
+        node = self.ws / "src" / "bot_bringup" / "bot_bringup" / "camera_node.py"
+        node.parent.mkdir(parents=True, exist_ok=True)
+        node.write_text("# a node\n")
+        later = time.time() + 500
+        for name in ("camera_node.py", "driver.cpp", "driver.hpp"):
+            path = node.parent / name
+            path.write_text("//\n")
+            os.utime(path, (later, later))
+            self.assertGreaterEqual(self.context.newest_source_mtime(str(self.ws)), later, name)
+            os.utime(path, (1.0, 1.0))
+
     def test_an_older_profile_gains_the_sensing_section(self):
         self.run_context()
         record = self.profile.load_profile_record()
@@ -1041,10 +1064,21 @@ class TestProfileContext(unittest.TestCase):
         result, _ = self.run_context()
         self.assertEqual(result["profile_updated"], "added obstacle sensing", result)
 
-    def test_a_motion_command_builds_a_missing_profile(self):
-        with patch.dict(os.environ, {"ROS2_SKILL_NO_AUTOPROFILE": ""}):
-            built, _overrides = self.context.guard_inputs()
-        self.assertEqual(built["obstacle_sensing"]["footprint_radius_m"], 0.2)
+    def test_a_motion_command_never_waits_for_a_scan_of_a_missing_profile(self):
+        """With no profile and no background scan (ROS2_SKILL_NO_AUTOSTART), the command goes on without one and the
+        guard refuses with the `profile context` hint, instead of the command waiting minutes for a workspace scan."""
+        def scan_called(*args, **kwargs):
+            raise AssertionError("a motion command must not run a synchronous workspace scan")
+        with patch.dict(os.environ, {"ROS2_SKILL_NO_AUTOPROFILE": ""}), patch.object(self.context, "_run_scan", scan_called):
+            built, overrides = self.context.guard_inputs()
+        self.assertEqual((built, overrides), ({}, {}))
+        profile, changed, problem = self.context.ensure_current(check_sources=False, wait=False, quick=True)
+        self.assertIsNone(profile)
+        self.assertIn("profile context", problem)
+
+    def test_a_non_quick_caller_still_builds_a_missing_profile(self):
+        self.run_context()   # `profile context` (not a motion command) is where the profile is built
+        self.assertIsNotNone(self.profile.load_profile_record())
 
     def test_a_motion_command_starts_the_scan_in_the_background_and_does_not_wait_for_it(self):
         started = []

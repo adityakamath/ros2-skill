@@ -385,7 +385,8 @@ def build_parser():
     p.add_argument("--camera-height", dest="camera_height", type=float, default=None, help="Camera height above the floor, metres: distance from the floor line under the target")
     p.add_argument("--speed", type=float, default=0.15, help="Linear speed cap, m/s (default 0.15; the profile limit still applies)")
     p.add_argument("--drive", choices=["auto", "holonomic", "differential"], default="auto", help="Whether the base can strafe (default: from the profile)")
-    p.add_argument("--depth-topic", dest="depth_topic", default=None, help="Depth image topic (default: the profile's depth source)")
+    p.add_argument("--depth-topic", dest="depth_topic", default=None,
+                   help="Depth image topic, registered to the colour image: a pixel of one must be the same scene point in the other (default: the profile's depth source)")
     p.add_argument("--no-depth", dest="no_depth", action="store_true", default=False)
 
     stop = sub.add_parser("stop", help="Routine stop: publish zero velocity on every velocity topic and optionally verify; does not latch the e-stop service")
@@ -574,7 +575,8 @@ def build_parser():
                         "rate, with limits, the obstacle stop and a dead-man timeout: smooth control from an outside loop")
     p.add_argument("topic", nargs="?", help="Velocity topic (Twist or TwistStamped)")
     p.add_argument("--msg-type", dest="msg_type", default=None, help="Message type (auto-detected if not provided)")
-    p.add_argument("--rate", type=float, default=20.0, help="Publish rate in Hz (default: 20)")
+    p.add_argument("--rate", type=float, default=20.0,
+                   help="Publish rate in Hz (default: 20); a slow rate is raised so the idle timeout and the obstacle stop are still checked in time")
     p.add_argument("--max-vel", dest="max_vel", type=float, default=None, help="Required. Clamp linear velocity to ±N m/s")
     p.add_argument("--max-ang", dest="max_ang", type=float, default=None, help="Required. Clamp angular.z to ±N rad/s")
     p.add_argument("--idle-timeout", dest="idle_timeout", type=float, default=0.4,
@@ -1772,6 +1774,8 @@ def build_parser():
                    help="Staleness timeout in seconds")
     p.add_argument("--poll", type=int, default=None,
                    help="Polling interval in seconds")
+    p.add_argument("--on-timeout", dest="on_timeout", choices=["stop", "estop"], default=None,
+                   help="What the watchdog does when the heartbeat goes stale: zero velocity (default) or engage the e-stop")
     hsub.add_parser("stop", help="Stop the heartbeat watchdog")
     hsub.add_parser("ping", help="Touch the heartbeat sentinel")
     hsub.add_parser("status", help="Show heartbeat watchdog status")

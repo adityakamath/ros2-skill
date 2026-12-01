@@ -277,6 +277,36 @@ class TestVelocityStream(unittest.TestCase):
         s.finish()
         self.assertEqual(self.speed(self.zeroed[0]), (0.0, 0.0, 0.0))             # the stop goes out at the end
 
+    def test_a_tiny_reversal_still_re_arms_the_guard(self):
+        guard = self.FakeGuard()
+        s = self.stream(guard)
+        s.set(0.01, 0.0, 0.0)
+        s.tick(s.last_command_at)
+        self.assertEqual(len(guard.armed), 1)
+        s.set(-0.01, 0.0, 0.0)                    # only 0.02 apart, but the other way
+        s.tick(s.last_command_at)
+        self.assertEqual(len(guard.armed), 2)
+
+    def test_a_command_that_expired_while_arming_is_zero_not_stale_motion(self):
+        s = self.stream(None, idle_timeout=0.4)
+        guard = self.FakeGuard()
+
+        def slow_arm(data, event):
+            s.last_command_at -= 5.0              # arming waited seconds for sensor coverage
+            return None
+        guard.arm = slow_arm
+        s.guard = guard
+        s.set(0.1, 0.0, 0.2)
+        data = s.tick(s.last_command_at)
+        self.assertEqual(self.speed(data), (0.0, 0.0, 0.0))
+
+    def test_a_slow_publish_rate_does_not_stretch_the_safety_checks(self):
+        from ros2skill.motion.stream import tick_period
+        self.assertAlmostEqual(tick_period(20.0, 0.4, True), 0.05)
+        self.assertAlmostEqual(tick_period(0.2, 0.4, True), 0.1)      # guarded: at least every 0.1 s
+        self.assertAlmostEqual(tick_period(0.2, 0.4, False), 0.2)     # unguarded: half the idle timeout
+        self.assertAlmostEqual(tick_period(0.2, 10.0, False), 5.0)    # a long idle timeout allows a slow stream
+
     def test_a_blocked_way_cuts_driving_but_not_turning_and_clears_when_free(self):
         guard = self.FakeGuard(trips=[{"stopped_by": "obstacle", "obstacle": {"distance_m": 0.1}}])
         s = self.stream(guard)

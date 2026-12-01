@@ -50,7 +50,7 @@ _PLACE = re.compile(r"^(?:go|navigate|drive|move)\s+to\s+(?:the\s+)?([\w-]+)\s*$
 
 # steps are separated by "then", ";" or "and" followed by another verb ("save this spot as a and list places")
 _VERBS = "follow|track|chase|find|locate|aim|point|approach|keep|back|retreat|what|remember|how|list|save|reset|clear|record|delete|forget|take|move|go|drive|turn|rotate|spin|strafe|back|reverse|look|report|check|snapshot|status|undo|return|come|patrol|visit|navigate"
-_SPLIT = rf"\bthen\b|;|,\s*(?=(?:and\s+)?(?:{_VERBS})\b)|\s+and\s+(?=(?:{_VERBS.replace('go|', '')})\b)"
+_SPLIT = rf"\s+and\s+then\b|\bthen\b|;|,\s*(?=(?:and\s+)?(?:{_VERBS})\b)|\s+and\s+(?=(?:{_VERBS.replace('go|', '')})\b)"
 
 
 def _fmt(v):
@@ -484,7 +484,7 @@ def compile_plan(goal, summary=None, places=None, artifacts_dir=".artifacts"):
         warnings.append("no profile loaded: topic names are placeholders and capabilities are unchecked")
     for text in [t.strip() for t in re.split(_SPLIT, goal, flags=re.I) if t.strip()]:
         text = re.sub(r"^and\s+", "", text, flags=re.I)
-        text = re.sub(r"(?:\s*,)?\s+(?:and|then)\s*$", "", text, flags=re.I).rstrip(" .,")   # "... obstacle and" before "then stop"
+        text = text.rstrip(" .,")
         text = re.sub(r"^(?:back\s*up|reverse)\b", "move backward", text, flags=re.I)
         text = re.sub(r"^(move|go|drive)\s+backwards\b", r"\1 backward", text, flags=re.I)
         if _UNDO.match(text):  # "rotate back", "go back", "undo that": the opposite of the previous move/strafe/turn

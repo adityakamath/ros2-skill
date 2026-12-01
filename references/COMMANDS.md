@@ -238,7 +238,8 @@ options:
   --drive {auto,holonomic,differential}
                         Whether the base can strafe (default: from the profile)
   --depth-topic DEPTH_TOPIC
-                        Depth image topic (default: the profile's depth source)
+                        Depth image topic, registered to the colour image: a pixel of one must be
+                        the same scene point in the other (default: the profile's depth source)
   --no-depth
 
 target (one kind):
@@ -741,7 +742,8 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --msg-type MSG_TYPE   Message type (auto-detected if not provided)
-  --rate RATE           Publish rate in Hz (default: 20)
+  --rate RATE           Publish rate in Hz (default: 20); a slow rate is raised so the idle
+                        timeout and the obstacle stop are still checked in time
   --max-vel MAX_VEL     Required. Clamp linear velocity to ±N m/s
   --max-ang MAX_ANG     Required. Clamp angular.z to ±N rad/s
   --idle-timeout IDLE_TIMEOUT
@@ -2899,11 +2901,15 @@ options:
 
 ```
 usage: ros2_cli.py safety heartbeat start [-h] [--timeout TIMEOUT] [--poll POLL]
+                                          [--on-timeout {stop,estop}]
 
 options:
-  -h, --help         show this help message and exit
-  --timeout TIMEOUT  Staleness timeout in seconds
-  --poll POLL        Polling interval in seconds
+  -h, --help            show this help message and exit
+  --timeout TIMEOUT     Staleness timeout in seconds
+  --poll POLL           Polling interval in seconds
+  --on-timeout {stop,estop}
+                        What the watchdog does when the heartbeat goes stale: zero velocity
+                        (default) or engage the e-stop
 ```
 
 ### CLI safety heartbeat stop

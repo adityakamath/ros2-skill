@@ -15,6 +15,13 @@ import time
 from ros2skill.motion.core import _clamp_velocity
 
 
+def tick_period(rate, idle_timeout, guarded):
+    """Seconds between ticks. A tick evaluates the idle timeout and the obstacle guard, so a slow publish rate must not
+    stretch it: it is never longer than half the idle timeout, or the guard's own look interval when guarded."""
+    limit = 0.1 if guarded else float("inf")   # obstacle.MAX_PUBLISH_INTERVAL_S: a guarded move looks at least this often
+    return min(1.0 / float(rate), float(idle_timeout) / 2.0, limit)
+
+
 class VelocityStream:
     REARM_AFTER_S = 0.5      # while blocked, look again no more often than this (arming may wait for sensors)
     MOVED_LINEAR, MOVED_ANGULAR = 0.03, 0.15   # a command this different from the armed one is evaluated again
@@ -54,16 +61,24 @@ class VelocityStream:
             armed = self.armed
             if self.blocked:   # tripped: look again when the command changed or after a pause, never on every tick
                 ref = self._blocked_for
-                changed = max(abs(vx - ref[0]), abs(vy - ref[1])) > self.MOVED_LINEAR or abs(wz - ref[2]) > self.MOVED_ANGULAR
+                changed = max(abs(vx - ref[0]), abs(vy - ref[1])) > self.MOVED_LINEAR or abs(wz - ref[2]) > self.MOVED_ANGULAR \
+                    or vx * ref[0] + vy * ref[1] < 0
                 rearm = changed or now - self.last_arm > self.REARM_AFTER_S
             else:
                 rearm = armed is None or max(abs(vx - armed[0]), abs(vy - armed[1])) > self.MOVED_LINEAR \
-                    or abs(wz - armed[2]) > self.MOVED_ANGULAR
+                    or abs(wz - armed[2]) > self.MOVED_ANGULAR \
+                    or vx * armed[0] + vy * armed[1] < 0   # a reversal is a new direction, however small the numbers
             if rearm:
                 self.last_arm = now
                 if armed is not None and vx * armed[0] + vy * armed[1] < 0:   # reversing: withdraw the old command while arm() waits
                     self._publish(self._payload(0.0, 0.0, 0.0))
             trip = guard.arm(data, threading.Event()) if rearm else guard.poll()
+            if rearm and time.time() - self.last_command_at > self.idle_timeout:
+                # arming can wait seconds for sensor coverage: a command that expired meanwhile is zero, not stale motion
+                for axes in (body["linear"], body["angular"]):
+                    for axis in axes:
+                        axes[axis] = 0.0
+                vx = vy = wz = 0.0
             if trip:
                 if not self.blocked:
                     self._event(event="blocked", stopped_by=trip["stopped_by"], obstacle=trip["obstacle"])

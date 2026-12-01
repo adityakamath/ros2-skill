@@ -215,12 +215,14 @@ def final_result(params, run, follower, stream_stats, extra=None):
     track = bool(params["track"])
     tolerance = float(params.get("tolerance", 3.0))
     ended = run["ended_by"]
-    result = {"success": ended in ("duration", "interrupted", "aligned", "reached"), "mode": "track" if track else "follow", **run,
+    result = {"success": ended in ("duration", "aligned", "reached"), "mode": "track" if track else "follow", **run,
               "final_bearing_deg": None if follower.bearing is None else round(math.degrees(follower.bearing), 1),
               "final_distance_m": None if follower.distance is None else round(follower.distance, 2), "stream": stream_stats}
     if track and follower.bearing is not None:
         result["aligned"] = abs(math.degrees(follower.bearing)) <= tolerance
         result["tolerance_deg"] = tolerance
+    if ended == "interrupted":   # a stop request: the plan must not go on to its next motion step
+        result["cancelled"] = True
     if ended == "target not found":
         result["warning"] = "turned a full circle without finding the target; stopped"
     elif not run["target_seen_frames"]:

@@ -13,7 +13,7 @@ import time
 import rclpy
 from rclpy.node import Node
 
-from ros2skill.motion.stream import VelocityStream
+from ros2skill.motion.stream import VelocityStream, tick_period
 from rclpy.qos import qos_profile_system_default, qos_profile_sensor_data, ReliabilityPolicy
 
 from ros2skill.core.utils import (
@@ -242,6 +242,10 @@ def cmd_estop(args):
                         executor = rclpy.executors.SingleThreadedExecutor()
                         executor.add_node(subscriber)
 
+            # Only odometry that arrives after the burst starts can confirm the robot is stationary: an older sample may
+            # predate the zero command.
+            with (subscriber.lock if subscriber is not None else threading.Lock()):
+                fresh_from = len(subscriber.messages) if subscriber is not None else 0
             # Burst for delivery regardless of QoS/late discovery: 20 Hz, 0.25 s for a routine stop, 0.5 s for an e-stop
             for _ in range(5 if getattr(args, "no_service", False) else 10):
                 for _name, pub, msg in pubs:
@@ -266,7 +270,7 @@ def cmd_estop(args):
                 verify_timeout = getattr(args, "verify_timeout", 5.0)
                 velocity_threshold = getattr(args, "velocity_threshold", 0.01)
                 end_time = time.time() + verify_timeout
-                odom_msg, seen = None, 0
+                odom_msg, seen = None, fresh_from
                 while time.time() < end_time:
                     with subscriber.lock:
                         msgs = subscriber.messages
@@ -279,7 +283,7 @@ def cmd_estop(args):
                 subscriber.destroy_node()
 
                 if odom_msg is None:
-                    result["verify_error"] = f"Timeout after {verify_timeout}s waiting for a message on {odom_topic}"
+                    result["verify_error"] = f"Timeout after {verify_timeout}s waiting for a new message on {odom_topic}"
                 else:
                     linear_speed, angular_speed_z = _odom_speeds(odom_msg)
                     result["verified_stationary"] = (
@@ -1035,11 +1039,13 @@ def cmd_topics_publish_stream(args):
     if args.max_vel is None or args.max_ang is None:
         return output({"error": "--max-vel and --max-ang are required for a stream (take them from the profile's limits)"})
     rate = float(args.rate or 20.0)
-    period = 1.0 / rate
     err, guard_cfg = prepare_guard(args, {"linear": {"x": float(args.max_vel), "y": 0.0, "z": 0.0}, "angular": {"z": 0.0}},
                                    args.topic, args.msg_type or "")
     if err:
         return output(err)
+    # A slow --rate must not delay the safety checks: the idle timeout, the guard and --duration are all evaluated on
+    # a tick, so a tick comes at least this often (the command is simply repeated more often than the rate asked for).
+    period = tick_period(rate, args.idle_timeout, bool(guard_cfg and guard_cfg.get("active")))
     try:
         heartbeat_touch()
     except Exception:
@@ -1070,7 +1076,7 @@ def cmd_topics_publish_stream(args):
                 zero=lambda last: _zero_burst(publisher, msg_class, last), payload=payload,
                 max_vel=args.max_vel, max_ang=args.max_ang, guard=guard,
                 validate=lambda data: validate_publish(args.topic, data, msg_type), on_event=event,
-                idle_timeout=float(args.idle_timeout), rate=rate)
+                idle_timeout=float(args.idle_timeout), rate=1.0 / period)
             buffer, ended = "", "duration"
             deadline = time.time() + float(args.duration or 60.0)
             try:
@@ -1090,10 +1096,10 @@ def cmd_topics_publish_stream(args):
                             except (ValueError, TypeError, AttributeError):
                                 event(event="ignored", line=line[:80])
                     stream.tick(tick)
-                    time.sleep(max(0.0, period - (time.time() - tick)))
+                    time.sleep(max(0.0, min(period - (time.time() - tick), deadline - time.time())))
             finally:
                 stream.finish()
-            result = {"success": True, "ended_by": ended, **stream.stats(), "rate_hz": rate}
+            result = {"success": True, "ended_by": ended, **stream.stats(), "rate_hz": round(1.0 / period, 3)}
             output(guard.annotate(result, met=True) if guard.host is not None else result)
     except KeyboardInterrupt:
         output({"success": False, "cancelled": True, "error": "interrupted: velocity zeroed"})

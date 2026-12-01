@@ -35,6 +35,14 @@ class TestPlan(unittest.TestCase):
         self.assertIn("--max-vel 0.2 --max-ang 0.68", cmd)
         self.assertIn('"x":0.2', cmd)
 
+    def test_a_trailing_and_in_a_note_is_kept_but_and_then_still_separates_steps(self):
+        steps = plan("remember that the label ends in and")["steps"]
+        self.assertEqual(steps[0]["commands"], ["notes remember 'the label ends in and'"])
+        steps = plan("move forward 1 m and then stop")["steps"]
+        self.assertEqual(len(steps), 2)
+        self.assertTrue(steps[1]["commands"][0].startswith("stop"))
+        self.assertEqual(len(plan("drive forward till you encounter an obstacle and then stop")["steps"]), 2)
+
     def test_backward_and_cm_units(self):
         cmd = plan("move back 50 cm")["steps"][0]["commands"][0]
         self.assertIn('"x":-0.2', cmd)

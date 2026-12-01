@@ -27,7 +27,8 @@ from ros2skill.motion.core import odom_topic_of
 from ros2skill.core.utils import output
 from ros2skill.paths import CLI_PATH
 
-_SOURCE_PATTERNS = ("package.xml", ".launch.py", ".launch.xml", ".launch", ".yaml", ".yml", ".urdf", ".xacro", ".srdf")
+_SOURCE_PATTERNS = ("package.xml", ".launch.py", ".launch.xml", ".launch", ".yaml", ".yml", ".urdf", ".xacro", ".srdf",
+                    ".py", ".cpp", ".hpp")
 _SKIP_DIRS = {".git", "build", "install", "log", "node_modules", "__pycache__"}
 
 
@@ -187,6 +188,8 @@ def ensure_current(check_sources=True, wait=True, quick=False):
                 return None, None, (f"the profile is being built in the background (started "
                                     f"{int(time.time() - info['started'])} s ago, a few minutes): discover live meanwhile, "
                                     "then run `profile context` again")
+        if quick:   # a motion command never waits for a scan: it goes on without a profile (the guard asks the graph)
+            return None, None, "no profile yet: run `profile context` to build one"
         problem = _run_scan(robot_profile.cmd_profile_scan, name=wanted, packages=None)
         profile = robot_profile.load_profile_record()
         if not profile and robot_profile._discover_workspace(None)[1] == "not_found":

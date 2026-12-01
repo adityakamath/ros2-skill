@@ -343,6 +343,14 @@ class TestPursuitLoop(unittest.TestCase):
         self.assertLess(abs(result["final_bearing_deg"]), 3.0)
         self.assertEqual(result["source"], "test")
 
+    def test_an_interrupted_run_is_a_cancellation_not_a_success(self):
+        from ros2skill.vision import pursuit
+        centred = follow.Detection(321, 200, 245, 40)
+        run, follower, _sent, params = self.go([1] * 40, [centred] * 40)
+        result = pursuit.final_result(params, dict(run, ended_by="interrupted"), follower, {})
+        self.assertFalse(result["success"])
+        self.assertTrue(result["cancelled"])
+
     def test_camera_topics_come_from_the_profile_without_looking_at_the_graph(self):
         depth = {"type": "depth", "topic": "/gemini2/depth/image_raw"}
         self.assertEqual(follow.camera_topics({}, depth),

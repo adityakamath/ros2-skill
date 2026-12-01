@@ -882,6 +882,8 @@ def cmd_safety_heartbeat_start(args):
         hb["timeout_s"] = int(args.timeout)
     if getattr(args, "poll", None) is not None:
         hb["poll_interval_s"] = int(args.poll)
+    if getattr(args, "on_timeout", None):
+        hb["on_timeout"] = args.on_timeout
     hb["enabled"] = True
     cfg = save_config(cfg)
 

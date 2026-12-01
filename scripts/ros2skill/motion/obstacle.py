@@ -638,10 +638,8 @@ class ObstacleGuard:
             if slot.kind == "cloud" and str(frame).strip("/").rsplit("/", 1)[-1] in ("map", "odom"):
                 raise ValueError(f"cloud in the {frame} frame is processed data, not a live view from a sensor")
             rotation, translation = self._transform(frame)
-            speed = math.hypot(self.motion["velocity"][0], self.motion["velocity"][1])
-            unseen = speed * min(slot.period or DEFAULT_PERIOD_S, STALE_MAX_S)   # travel until the next message
             result = evaluate(slot.kind, data, rotation, translation, self.motion["velocity"],
-                              self.motion["trigger"] + unseen, self.sensing)
+                              self.motion["trigger"], self.sensing)   # the documented clearance, whatever the speed
         except Exception as exc:  # a bad message or missing transform makes this sensor unusable, never "clear"
             slot.error = f"{type(exc).__name__}: {exc}"
             slot.result = None
