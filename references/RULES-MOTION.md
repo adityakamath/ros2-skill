@@ -52,7 +52,7 @@ After every ending, run `stop --verify-odom-topic <ODOM>`: a normal completion, 
 
 **Stopping means zero velocity, not the e-stop.** On every exit, normal or failed (timeout, error), the first action is `stop --verify-odom-topic <ODOM>`, before diagnosing, reading odom, reporting or retrying. If the robot is not confirmed stationary (all velocity axes < 0.01 within 5 s, 10 s above 20 kg), send the zero velocity again; if it still moves, report a critical failure. The skill never engages the e-stop by itself: use `estop` only when the user asks for it.
 
-- The CLI sends a zero-velocity burst in a `finally` block, but this is best effort. SIGKILL or a crash skips it.
+- The CLI sends a zero-velocity burst in a `finally` block, but this is best effort. SIGKILL or a crash skips it. Measured on LeKiwi at 0.2 m/s: `estop` mid-move stops the base 5 cm after the e-stop engages; `kill -9` of the CLI leaves it moving for about 1 s and 12 cm; `kill -9` of the fast daemon about 1.4 s and 21 cm (the controller's own command timeout ends it).
 - SIGINT and SIGTERM unwind a motion command like Ctrl-C, so its zero burst runs; SIGKILL does not. If a motion command's process dies abruptly, treat the robot as possibly still moving and run `stop --verify-odom-topic <ODOM>` first; if it still moves, report a critical failure (`estop` only when the user asks).
 
 ## Rule 20 — Deceleration zone

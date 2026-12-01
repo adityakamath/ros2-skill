@@ -43,6 +43,15 @@ class TestPlan(unittest.TestCase):
         self.assertTrue(steps[1]["commands"][0].startswith("stop"))
         self.assertEqual(len(plan("drive forward till you encounter an obstacle and then stop")["steps"]), 2)
 
+    def test_the_warnings_of_executed_steps_reach_the_top_level(self):
+        from ros2skill.motion.plan import step_warnings
+        report = {"steps": [{"step": 1, "text": "switch", "result": {"skipped": "already"}},
+                            {"step": 2, "text": "rotate 90 degrees",
+                             "result": {"success": True, "warning": "turned 106.2° for a 90.0° request: 16.2° off"}}]}
+        self.assertEqual(step_warnings(report),
+                         ["step 2 (rotate 90 degrees): turned 106.2° for a 90.0° request: 16.2° off"])
+        self.assertEqual(step_warnings({"steps": []}), [])
+
     def test_backward_and_cm_units(self):
         cmd = plan("move back 50 cm")["steps"][0]["commands"][0]
         self.assertIn('"x":-0.2', cmd)

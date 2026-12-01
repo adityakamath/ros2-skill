@@ -603,6 +603,12 @@ def _position(out):
     return (pos["x"], pos["y"]) if pos else None
 
 
+def step_warnings(report):
+    """The warnings the executed steps carry (a turn outside its tolerance, a move that ended off target), for the top level."""
+    return [f"step {s.get('step')} ({s.get('text')}): {s['result']['warning']}" for s in report.get("steps", [])
+            if isinstance(s.get("result"), dict) and s["result"].get("warning")]
+
+
 def run_plan(plan, run_cli_fn, odom_topic):
     from ros2skill.core.utils import trace
     """Execute a compiled plan in order: mode switch, pre-motion check, command, routine stop and verify.
@@ -738,7 +744,7 @@ def cmd_plan(args):
                 report = run_plan(result, run_cli, odom)
             except KeyboardInterrupt:  # interrupted outside a command (preflight, mode switch): nothing is moving
                 report = {"goal": goal, "executed": True, "ok": False, "cancelled": True, "steps": []}
-        report["warnings"] = result["warnings"]
+        report["warnings"] = result["warnings"] + step_warnings(report)   # an out-of-tolerance step must not hide behind ok: true
         from ros2skill.core.utils import trace
         trace("plan: done (rclpy shutdown follows)")
         return output(report)
