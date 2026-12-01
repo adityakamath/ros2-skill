@@ -5087,6 +5087,11 @@ class TestNav2CmdValidation(unittest.TestCase):
         _setup_ros_mocks()
         from ros2skill.nav import nav2 as nav2_cmds
         self.mod = nav2_cmds
+        # the twist-switch and battery guards read the real robot when a stack is running: these tests are about the
+        # error paths, so they must not depend on one
+        patcher = patch.object(nav2_cmds, "_motion_blocker", lambda node=None: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _capture(self, fn, **kw):
         import argparse
