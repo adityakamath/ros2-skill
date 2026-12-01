@@ -2016,7 +2016,7 @@ def build_parser():
 
     p = nav2placesub.add_parser("save", help="Save the current pose as a named place")
     p.add_argument("name", help="Place name")
-    p.add_argument("--topic", default=None, help="Pose topic to sample (default: /amcl_pose or /odom)")
+    p.add_argument("--topic", default=None, help="Pose topic to sample (default: /amcl_pose; without AMCL the SLAM map pose from TF, then /odometry/filtered)")
     p.add_argument("--frame", default="map", help="Reference frame for the place (default: map)")
     p.add_argument("--x", type=float, default=None, help="Explicit x position")
     p.add_argument("--y", type=float, default=None, help="Explicit y position")

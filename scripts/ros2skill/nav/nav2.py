@@ -300,7 +300,7 @@ def _current_pose_from_topic(topic_name: str, timeout: float) -> Optional[dict]:
     msg_type = None
     if topic_name.endswith("/amcl_pose"):
         msg_type = "geometry_msgs/msg/PoseWithCovarianceStamped"
-    elif topic_name.endswith("/odom"):
+    elif topic_name.endswith(("/odom", "/filtered")):   # the EKF's output is /odometry/filtered
         msg_type = "nav_msgs/msg/Odometry"
     else:
         msg_type = None
@@ -378,6 +378,11 @@ def _odom_pose(node, timeout=1.5):
         from ros2skill.motion.core import odom_topic_of
         from ros2skill.profile.profile import load_profile_summary
         topic = odom_topic_of(load_profile_summary(readonly=True))
+        try:   # the profile's first fused source is the raw wheel odometry, whose frame drifts away from the EKF's: use the EKF's output
+            if node.count_publishers("/odometry/filtered"):
+                topic = "/odometry/filtered"
+        except Exception:
+            pass
         if not topic:
             return None
         got = []
@@ -1843,6 +1848,40 @@ def cmd_nav2_mission_status(args):
     return output({"mission": state, "summary": _mission_summary(state)})
 
 
+def _pose_from_tf(parent: str, child: str, timeout: float) -> Optional[dict]:
+    """The pose of *child* in *parent* from TF (``{x, y, yaw_deg, frame, source_topic}``), or None when it is not available."""
+    try:
+        import math as _math
+
+        import tf2_ros
+        with ros2_context():
+            node = ROS2CLI()
+            buffer = tf2_ros.Buffer()
+            _listener = tf2_ros.TransformListener(buffer, node)
+            end = time.time() + timeout
+            while time.time() < end:
+                rclpy.spin_once(node, timeout_sec=0.1)
+                try:
+                    t = buffer.lookup_transform(parent, child, rclpy.time.Time())
+                except Exception:
+                    continue
+                q = t.transform.rotation
+                yaw = _math.degrees(_math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
+                return {"x": t.transform.translation.x, "y": t.transform.translation.y, "yaw_deg": yaw,
+                        "frame": parent, "source_topic": f"tf:{parent}->{child}"}
+    except Exception:
+        return None
+    return None
+
+
+def _base_frame() -> str:
+    try:
+        from ros2skill.profile.profile import load_profile_summary
+        return ((load_profile_summary(readonly=True) or {}).get("tf_frames") or {}).get("base_frame") or "base_footprint"
+    except Exception:
+        return "base_footprint"
+
+
 def _profile_odom_topic() -> Optional[str]:
     """Odometry topic from the loaded profile (first fused source), or None."""
     try:
@@ -1869,8 +1908,15 @@ def cmd_nav2_place_save(args):
     if x is None or y is None:
         pose = _current_pose_from_topic(topic_name, timeout)
         if pose is None and not getattr(args, "topic", None):
-            odom = _profile_odom_topic()
-            pose = _current_pose_from_topic(odom, timeout) if odom else None
+            # No AMCL: the map pose from the SLAM map's TF, else the fused (EKF) odometry in Nav2's own odom frame. The raw
+            # wheel odometry is not that frame: it drifts away from it, and a place saved from it points somewhere else.
+            if frame == "map":
+                pose = _pose_from_tf("map", _base_frame(), timeout)
+            if pose is None:
+                pose = _current_pose_from_topic("/odometry/filtered", timeout)
+            if pose is None:
+                odom = _profile_odom_topic()
+                pose = _current_pose_from_topic(odom, timeout) if odom else None
         if pose is None:
             return output({
                 "error": "Could not capture current pose",

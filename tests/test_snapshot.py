@@ -238,6 +238,37 @@ class TestNotes(unittest.TestCase):
         self.assertEqual(compile_plan("what do you remember about the dock")["steps"][0]["commands"][0], "notes recall dock")
 
 
+class TestPlaceSaveSource(unittest.TestCase):
+    """A place is saved from a map pose when there is one, else from the EKF's odometry: never from raw wheel odometry
+    labelled as Nav2's odom frame (it drifts away from it)."""
+
+    def save(self, amcl, tf, filtered, wheel):
+        import types
+        from unittest.mock import patch
+        from ros2skill.nav import nav2
+        saved, printed = [], []
+        by_topic = {"/amcl_pose": amcl, "/odometry/filtered": filtered, "/base_controller/odom": wheel}
+        with patch.object(nav2, "_current_pose_from_topic", lambda topic, timeout: by_topic.get(topic)), \
+                patch.object(nav2, "_pose_from_tf", lambda parent, child, timeout: tf), \
+                patch.object(nav2, "_profile_odom_topic", lambda: "/base_controller/odom"), \
+                patch.object(nav2, "_save_place", lambda place: saved.append(place) or "x.json"), \
+                patch.object(nav2, "output", printed.append):
+            nav2.cmd_nav2_place_save(types.SimpleNamespace(name="p", timeout=0.1, frame=None, topic=None, x=None, y=None,
+                                                           yaw=None, snapshot=False))
+        return saved[0]
+
+    def pose(self, x, frame, source):
+        return {"x": x, "y": 0.0, "yaw_deg": 0.0, "frame": frame, "source_topic": source}
+
+    def test_amcl_first_then_the_map_tf_then_the_ekf_then_wheel_odometry(self):
+        amcl, tf = self.pose(1.0, "map", "/amcl_pose"), self.pose(2.0, "map", "tf:map->base_footprint")
+        filtered, wheel = self.pose(3.0, "odom", "/odometry/filtered"), self.pose(4.0, "odom", "/base_controller/odom")
+        self.assertEqual(self.save(amcl, tf, filtered, wheel)["source_topic"], "/amcl_pose")
+        self.assertEqual(self.save(None, tf, filtered, wheel)["source_topic"], "tf:map->base_footprint")
+        self.assertEqual(self.save(None, None, filtered, wheel)["source_topic"], "/odometry/filtered")
+        self.assertEqual(self.save(None, None, None, wheel)["source_topic"], "/base_controller/odom")
+
+
 class TestCancellation(unittest.TestCase):
     def test_spin_until_runs_on_cancel_then_reraises(self):
         from ros2skill.core import utils

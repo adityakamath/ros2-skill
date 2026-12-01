@@ -3216,7 +3216,8 @@ positional arguments:
 
 options:
   -h, --help         show this help message and exit
-  --topic TOPIC      Pose topic to sample (default: /amcl_pose or /odom)
+  --topic TOPIC      Pose topic to sample (default: /amcl_pose; without AMCL the SLAM map pose
+                     from TF, then /odometry/filtered)
   --frame FRAME      Reference frame for the place (default: map)
   --x X              Explicit x position
   --y Y              Explicit y position
