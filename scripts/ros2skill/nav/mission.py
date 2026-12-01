@@ -58,7 +58,12 @@ def save_state(state):
 def _capture_output(func, args):
     buf = io.StringIO()
     with redirect_stdout(buf):
-        func(args)
+        try:
+            func(args)
+        except SystemExit:   # a command that prints an error ends the process: the error is in the output, the mission goes on to fail
+            pass
+        except Exception as exc:   # a step must fail the mission with a reason, never kill the runner and leave it "running"
+            buf.write(json.dumps({"error": f"{type(exc).__name__}: {exc}"}) + "\n")
     text = buf.getvalue().strip()
     if not text:
         return {}
@@ -117,11 +122,30 @@ def _wait_for_resume(mission_id: str, poll_interval: float = 0.25):
         return state
 
 
+def _step_defaults(step_type):
+    """The command's own argparse defaults for a step type (``go`` -> ``nav2 go``), so a step only needs the keys it changes."""
+    try:
+        import argparse
+
+        import ros2_cli
+        parser = ros2_cli.build_parser()
+        for action in parser._actions:   # walk down: top-level command nav2, then its subcommand (map_load -> map load)
+            if isinstance(action, argparse._SubParsersAction):
+                node = action.choices["nav2"]
+                break
+        for part in step_type.replace("_", "-").split("-") if step_type in ("map_load", "mode_set") else [step_type.replace("_", "-")]:
+            sub = next(a for a in node._actions if isinstance(a, argparse._SubParsersAction))
+            node = sub.choices[part]
+        return {a.dest: a.default for a in node._actions if a.dest not in ("help", argparse.SUPPRESS) and a.default is not argparse.SUPPRESS}
+    except Exception:
+        return {}
+
+
 def _build_step_args(step):
     step_type = (step.get("type") or "").strip().lower()
     base = dict(step)
     base.pop("type", None)
-    return step_type, SimpleNamespace(**base)
+    return step_type, SimpleNamespace(**{**_step_defaults(step_type), **base})
 
 
 def _step_handlers():

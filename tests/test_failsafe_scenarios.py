@@ -615,6 +615,42 @@ class TestSystemRecovery(unittest.TestCase):
         self.assertEqual(loaded2["status"], "running")
 
 
+class TestMissionSteps(unittest.TestCase):
+    """A step needs only the keys it changes, and a step that crashes fails the mission instead of killing the runner."""
+
+    def test_a_step_gets_the_commands_own_defaults(self):
+        _kind, args = mission_runner._build_step_args({"type": "go", "x": 1.0, "y": 2.0})
+        self.assertEqual((args.x, args.y, args.yaw, args.frame, args.feedback), (1.0, 2.0, None, "map", False))
+        self.assertIsNotNone(args.timeout)
+        _kind, args = mission_runner._build_step_args({"type": "go", "x": 1.0, "y": 2.0, "frame": "odom", "timeout": 5})
+        self.assertEqual((args.frame, args.timeout), ("odom", 5))
+        _kind, args = mission_runner._build_step_args({"type": "rotate", "degrees": 90})
+        self.assertEqual(args.degrees, 90)
+        _kind, args = mission_runner._build_step_args({"type": "mode_set", "mode": "navigation"})
+        self.assertEqual(args.mode, "navigation")
+
+    def test_a_crashing_or_exiting_step_becomes_an_error_result(self):
+        def exits(args):
+            print(json.dumps({"error": "no such thing"}))
+            raise SystemExit(1)
+
+        def crashes(args):
+            raise AttributeError("no attribute 'yaw'")
+        self.assertEqual(mission_runner._capture_output(exits, None), {"error": "no such thing"})
+        self.assertIn("AttributeError", mission_runner._capture_output(crashes, None)["error"])
+
+    def test_a_failing_step_ends_the_mission_failed_with_a_reason(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mission_runner, "MISSIONS_DIR", Path(tmp), create=True):
+            with patch.object(mission_runner, "_mission_path", lambda mid: Path(tmp) / f"{mid}.json"), \
+                    patch.object(mission_runner, "_step_handlers", lambda: {"go": lambda args: (_ for _ in ()).throw(KeyError("boom"))}):
+                mission_runner.save_state({"mission_id": "t", "name": "t", "status": "queued", "current_step": -1,
+                                           "history": [], "steps": [{"type": "go", "x": 1, "y": 2}]})
+                self.assertEqual(mission_runner.run_mission("t"), 1)
+                state = mission_runner.load_state("t")
+        self.assertEqual(state["status"], "failed")
+        self.assertIn("KeyError", state["failure_reason"])
+
+
 class TestHeartbeatOnTimeoutOption(unittest.TestCase):
     """`safety heartbeat start --on-timeout estop` is a real option and reaches the watchdog."""
 
