@@ -148,6 +148,8 @@ def pursuit_loop(params, camera, detector, follower, send, cancelled):
     aligned_since = reached_since = None
     t0, frames, seen, ended, arrived0 = time.time(), 0, 0, "duration", camera.arrived
     busy = waiting = 0.0
+    from ros2skill.vision.follow import TargetLock
+    detector = TargetLock(detector)
     trace, next_trace = [], 0.0   # --trace: what the controller saw and commanded, every quarter second
     while time.time() - t0 < params["duration"]:
         if cancelled():
@@ -193,6 +195,7 @@ def pursuit_loop(params, camera, detector, follower, send, cancelled):
                 ended = "target not found"   # a full turn without it: stop here rather than wander
                 break
     extra = {"trace": trace} if trace else {}
+    extra.update(detector.report())
     return {**extra, "ended_by": ended, "seconds": round(time.time() - t0, 1), "frames": frames, "target_seen_frames": seen,
             "camera_frames_arrived": camera.arrived - arrived0,
             "detect_ms_avg": round(1000 * busy / frames, 1) if frames else None,

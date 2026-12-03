@@ -269,6 +269,48 @@ class TestDriveBlocker(unittest.TestCase):
             self.assertIsNone(out) if expected is None else self.assertIn(expected, out["error"])
 
 
+class TestTargetLock(unittest.TestCase):
+    """A run stays on the object it first saw."""
+
+    class Fake:
+        def __init__(self):
+            self.frame = []
+
+        def candidates(self, _bgr):
+            return self.frame
+
+    def blob(self, u, hue, sat=120.0, area=500):
+        from ros2skill.vision.follow import Detection
+        return (area, Detection(float(u), 200.0, 220.0, 30.0), (hue, sat))
+
+    def test_needs_three_frames_then_ignores_another_shade_even_when_bigger(self):
+        from ros2skill.vision.follow import TargetLock
+        fake = self.Fake()
+        lock = TargetLock(fake)
+        fake.frame = [self.blob(320, 125)]
+        self.assertEqual([lock.find(None) is not None for _ in range(3)], [False, False, True])
+        fake.frame = [self.blob(100, 145, area=5000)]
+        self.assertTrue(all(lock.find(None) is None for _ in range(10)))
+        fake.frame = [self.blob(100, 145, area=5000), self.blob(500, 126)]
+        self.assertEqual([getattr(lock.find(None), "u", None) for _ in range(3)], [None, None, 500.0])
+        self.assertEqual(lock.report()["target_signature"]["hue"], 125)
+        self.assertEqual(lock.report()["other_objects_ignored_frames"], 10)
+
+    def test_a_single_glimpse_does_not_count_and_a_short_dropout_keeps_the_lock(self):
+        from ros2skill.vision.follow import TargetLock
+        fake = self.Fake()
+        lock = TargetLock(fake)
+        for frame in ([self.blob(320, 125)], []) * 3:
+            fake.frame = frame
+            self.assertIsNone(lock.find(None))
+        fake.frame = [self.blob(320, 125)]
+        [lock.find(None) for _ in range(3)]
+        fake.frame = []
+        lock.find(None)
+        fake.frame = [self.blob(330, 125)]
+        self.assertIsNotNone(lock.find(None))
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -325,7 +367,7 @@ class TestPursuitLoop(unittest.TestCase):
         centred = follow.Detection(321, 200, 245, 40)
         run, follower, sent, params = self.go([1] * 40, [centred] * 40)
         self.assertEqual(run["ended_by"], "aligned")
-        self.assertEqual(run["target_seen_frames"], run["frames"])
+        self.assertEqual(run["target_seen_frames"], run["frames"] - follow.TargetLock.CONFIRM + 1)   # confirmed before it counts
         self.assertTrue(all(vx == 0.0 and vy == 0.0 for vx, vy, _wz in sent))             # track never drives
 
     def test_hold_keeps_tracking_until_the_camera_ends(self):

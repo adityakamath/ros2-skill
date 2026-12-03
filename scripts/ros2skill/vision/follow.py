@@ -55,17 +55,89 @@ class ColorDetector:
     def __init__(self, ranges, min_area=MIN_AREA_PX, min_fill=0.45, max_aspect=3.5):
         self.ranges, self.min_area, self.min_fill, self.max_aspect = ranges, min_area, min_fill, max_aspect
 
-    def find(self, bgr):
-        cv2, _np = _cv()
-        count, _labels, stats, centres = cv2.connectedComponentsWithStats(color_mask(bgr, self.ranges))
-        best = None
+    def candidates(self, bgr):
+        """Every blob that could be the target: ``(area, Detection, (hue, saturation))``, largest first."""
+        cv2, np = _cv()
+        count, labels, stats, centres = cv2.connectedComponentsWithStats(color_mask(bgr, self.ranges))
+        hsv, found = None, []
         for i in range(1, count):
             x, y, w, h, area = (int(v) for v in stats[i, :5])
             if area < self.min_area or area / (w * h) < self.min_fill or max(w / h, h / w) > self.max_aspect:
                 continue
-            if best is None or area > best[0]:
-                best = (area, Detection(float(centres[i][0]), float(centres[i][1]), float(y + h), float(w)))
-        return None if best is None else best[1]
+            hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV) if hsv is None else hsv
+            pixels = hsv[y:y + h, x:x + w][labels[y:y + h, x:x + w] == i]
+            angle = pixels[:, 0] * (math.pi / 90)   # OpenCV hue is half degrees and wraps (red)
+            hue = math.atan2(float(np.sin(angle).mean()), float(np.cos(angle).mean())) * 90 / math.pi % 180
+            found.append((area, Detection(float(centres[i][0]), float(centres[i][1]), float(y + h), float(w)),
+                          (hue, float(np.median(pixels[:, 1])))))
+        return sorted(found, key=lambda c: -c[0])
+
+    def find(self, bgr):
+        found = self.candidates(bgr)
+        return found[0][1] if found else None
+
+
+class TargetLock:
+    """Stay on the one object first seen, not whatever else matches the detector.
+
+    A target counts only after ``CONFIRM`` frames in a row (at the start, and again after it has been gone). For colour
+    targets its own hue and saturation are learned then, and blobs of another shade are ignored for the rest of the run.
+    """
+
+    CONFIRM, LOST_AFTER = 3, 5        # frames
+    HUE_TOL, SAT_TOL = 7.0, 55.0      # OpenCV units
+    NEAR_PX = 120                     # confirming frames must show it in about the same place
+
+    def __init__(self, detector):
+        self.detector, self.signature = detector, None
+        self.locked, self.streak, self.misses, self.last, self.seen = False, [], 0, None, 0
+        self.rejected = 0             # frames where something matched the colour but was not the target
+
+    def _matches(self, sig):
+        hue = abs((sig[0] - self.signature[0] + 90) % 180 - 90)
+        return hue <= self.HUE_TOL and abs(sig[1] - self.signature[1]) <= self.SAT_TOL
+
+    def _pick(self, bgr):
+        if not hasattr(self.detector, "candidates"):
+            return self.detector.find(bgr), None
+        found = self.detector.candidates(bgr)
+        if self.signature is not None:
+            same = [c for c in found if self._matches(c[2])]
+            self.rejected += bool(found) and not same
+            found = same
+        if not found:
+            return None, None
+        if self.locked and self.last is not None:   # of two look-alikes, the one where the target just was
+            best = min(found, key=lambda c: math.hypot(c[1].u - self.last.u, c[1].v - self.last.v))
+        else:
+            best = found[0]
+        return best[1], best[2]
+
+    def find(self, bgr):
+        det, sig = self._pick(bgr)
+        if det is None:
+            self.streak, self.misses = [], self.misses + 1
+            self.locked = self.locked and self.misses < self.LOST_AFTER
+            return None
+        self.misses = 0
+        if not self.locked:
+            if self.streak and math.hypot(det.u - self.streak[-1][0].u, det.v - self.streak[-1][0].v) > self.NEAR_PX:
+                self.streak = []
+            self.streak.append((det, sig))
+            if len(self.streak) < self.CONFIRM:
+                return None
+            self.locked = True
+            if self.signature is None and sig is not None:
+                sigs = [s for _, s in self.streak]
+                self.signature = (sorted(s[0] for s in sigs)[len(sigs) // 2], sorted(s[1] for s in sigs)[len(sigs) // 2])
+        self.last = det
+        return det
+
+    def report(self):
+        if self.signature is None:
+            return {}
+        return {"target_signature": {"hue": round(self.signature[0]), "saturation": round(self.signature[1])},
+                "other_objects_ignored_frames": self.rejected}
 
 
 def classify_shape(contour):
