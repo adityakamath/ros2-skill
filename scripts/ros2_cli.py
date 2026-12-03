@@ -880,7 +880,7 @@ def build_parser():
     p.add_argument("--velocity-threshold", dest="velocity_threshold", type=float, default=0.01,
                    help="Max |linear| (m/s) and |angular.z| (rad/s) to call the robot stationary (default: 0.01)")
     p.add_argument("--source", choices=["teleop", "nav2"], default="teleop",
-                   help="Velocity input the motion will use: teleop (topics publish*) or nav2 (nav2 go/rotate/mission). "
+                   help="Velocity input the motion will use: teleop (topics publish*, track, follow) or nav2 (nav2 go/rotate/mission). "
                         "With a twist switch, a command on the unselected input is ignored (default: teleop)")
     p.add_argument("--verbose", action="store_true", default=False,
                    help="Include the full controller description and odometry covariances")
@@ -1818,7 +1818,7 @@ def build_parser():
                    help="Run this behavior tree (BehaviorTree.CPP v4 XML) instead of bt_navigator's default for this goal; checked first (`nav2 bt validate`), "
                         "refused if it uses unknown nodes or unbounded loops/retries. Example: references/bt/retry_go.xml")
     p.add_argument("--action", default=_NAV2_ACTION_DEFAULT,
-                   help="Cancel only this action server (default: all Nav2 action servers)")
+                   help="NavigateToPose action server (default: /navigate_to_pose)")
 
     # cancel
     p = nav2sub.add_parser("cancel",

@@ -1347,9 +1347,9 @@ options:
                         Max |linear| (m/s) and |angular.z| (rad/s) to call the robot stationary
                         (default: 0.01)
   --source {teleop,nav2}
-                        Velocity input the motion will use: teleop (topics publish*) or nav2 (nav2
-                        go/rotate/mission). With a twist switch, a command on the unselected input
-                        is ignored (default: teleop)
+                        Velocity input the motion will use: teleop (topics publish*, track,
+                        follow) or nav2 (nav2 go/rotate/mission). With a twist switch, a command
+                        on the unselected input is ignored (default: teleop)
   --verbose             Include the full controller description and odometry covariances
 ```
 
@@ -1719,6 +1719,32 @@ options:
   --timeout TIMEOUT  Timeout in seconds (default: 5)
 ```
 
+### CLI doctor
+
+```
+usage: ros2_cli.py doctor [-h] [--report] [--report-failed] [--issues] [--exclude-packages]
+                          [--include-warnings]
+                          {hello,diagnostics} ...
+
+positional arguments:
+  {hello,diagnostics}
+    hello               Check network connectivity between multiple hosts
+    diagnostics         Report per-component hardware health from /diagnostics_agg
+
+options:
+  -h, --help            show this help message and exit
+  --report, -r          Print all report sections in the output
+  --report-failed, -rf  Print report sections for failed checks only
+  --issues              List the incompatible QoS pairs behind a QoSCompatibilityCheck warning
+                        (adds ~6 s)
+  --exclude-packages, -ep
+                        Skip network-bound checks (PackageCheck's version lookup and
+                        PlatformCheck's distro-support lookup) — ~2-3x faster, recommended for
+                        routine health checks
+  --include-warnings, -iw
+                        Treat warnings as failures in the summary
+```
+
 ### CLI doctor hello
 
 ```
@@ -1742,6 +1768,32 @@ options:
   --level LEVEL      Minimum level to show: ok | warn | error | stale (default: ok = show all)
   --topic TOPIC      Diagnostics topic (default: /diagnostics_agg)
   --timeout TIMEOUT  Seconds to wait for a message (default: 5.0)
+```
+
+### CLI wtf
+
+```
+usage: ros2_cli.py wtf [-h] [--report] [--report-failed] [--issues] [--exclude-packages]
+                       [--include-warnings]
+                       {hello,diagnostics} ...
+
+positional arguments:
+  {hello,diagnostics}
+    hello               Check network connectivity between multiple hosts
+    diagnostics         Report per-component hardware health from /diagnostics_agg
+
+options:
+  -h, --help            show this help message and exit
+  --report, -r          Print all report sections in the output
+  --report-failed, -rf  Print report sections for failed checks only
+  --issues              List the incompatible QoS pairs behind a QoSCompatibilityCheck warning
+                        (adds ~6 s)
+  --exclude-packages, -ep
+                        Skip network-bound checks (PackageCheck's version lookup and
+                        PlatformCheck's distro-support lookup) — ~2-3x faster, recommended for
+                        routine health checks
+  --include-warnings, -iw
+                        Treat warnings as failures in the summary
 ```
 
 ### CLI wtf hello
@@ -2970,7 +3022,7 @@ options:
   --bt FILE          Run this behavior tree (BehaviorTree.CPP v4 XML) instead of bt_navigator's
                      default for this goal; checked first (`nav2 bt validate`), refused if it uses
                      unknown nodes or unbounded loops/retries. Example: references/bt/retry_go.xml
-  --action ACTION    Cancel only this action server (default: all Nav2 action servers)
+  --action ACTION    NavigateToPose action server (default: /navigate_to_pose)
 ```
 
 ### CLI nav2 cancel

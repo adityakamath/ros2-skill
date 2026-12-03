@@ -89,7 +89,7 @@ Do not repeat these per command. Re-run only if the robot is relaunched or nodes
 
 ## Rule 0.6 — Rescan after `launch new` (only if sources changed)
 
-When the user reports that a `launch new` (or `run new`) they ran is up, check whether any profile source is newer than the profile:
+After a `launch new` (or `run new`), yours or the user's, is up, check whether any profile source is newer than the profile:
 
 ```bash
 find "<profile.workspace>/src" \( -name package.xml -o -name '*.launch.*' -o -name '*.yaml' -o -name '*.urdf' -o -name '*.xacro' -o -name '*.srdf' \) -newer "<profile_json>" -print -quit

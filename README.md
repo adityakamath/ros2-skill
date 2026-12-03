@@ -32,7 +32,7 @@ Every base command with a linear velocity checks the whole path it is about to s
 
 ## Following a target
 
-`track` and `follow` are different: `track` finds a visual target (turning on the spot to search) and points the camera at it until it is centred within a tolerance, without driving; `follow` is tracking plus driving until the target is a set safe distance away, then keeping it. `follow` keeps a visual target centred A run stays on the object it first locked onto (three frames in a row, and for a colour target its own shade), so other things of a similar colour do not draw it away.
+`track` and `follow` are different: `track` finds a visual target (turning on the spot to search) and points the camera at it until it is centred within a tolerance, without driving; `follow` is tracking plus driving until the target is a set safe distance away, then keeping it. `follow` blends forward, strafe and turn into one smooth velocity (through `topics publish-stream`, so the limits, obstacle stop and `estop` apply). Targets: `--color`, `--shape`, `--marker aruco|apriltag`, `--template IMAGE`, or your own `--detector FILE.py:FUNC`. A run stays on the object it first locked onto (three frames in a row, and for a colour target its own shade), so other things of a similar colour do not draw it away. See `references/EXAMPLES.md` and Rule 26 in `references/RULES-MOTION.md`.
 
 ## Layout
 

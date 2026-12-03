@@ -65,8 +65,8 @@ Anything not listed: `CLI <group> --help`.
 | Hardware | `control list-hardware-components`, `list-hardware-interfaces`, `set-hardware-component-state` |
 | Lifecycle | `lifecycle nodes|get|set <node> configure|activate|deactivate|cleanup|shutdown` (verify each with `get`) |
 | Launch / run | Start what the task needs when it is down (`launch new <pkg> <file> [name:=value ...] --purpose operate|test`, `run new <pkg> <exe>`); `operate` stays up across prompts, a `test` stack is removed with `launch cleanup`. Kill or restart only a stack the skill started for a test, or one that failed, or when the user asks (SKILL.md hard constraint 1). `launch restart <session>`, `launch kill <session>`, `run restart <session>`, `run kill <session>`; `launch list [keyword]` (shows `started_by` and `purpose`) and `run list` are read-only |
-| Standalone component, node kill | Only when the user asks (SKILL.md hard constraint 1): `component standalone <pkg> <plugin>`, `component kill <session>` or `nodes kill <node> --confirm` |
-| Foxglove | Only when the user asks: `launch foxglove` (or `foxglove start`) and `foxglove stop`; `foxglove status` is read-only |
+| Standalone component, node kill | When the task needs it; kill only what was started for a test, or what the user asks about (SKILL.md hard constraint 1): `component standalone <pkg> <plugin>`, `component kill <session>` or `nodes kill <node> --confirm` |
+| Foxglove | Same rule as launches (SKILL.md hard constraint 1): `launch foxglove` (or `foxglove start`) and `foxglove stop`; `foxglove status` is read-only |
 | Bag | `bag info <file>`. Recording/playback has no CLI command; give the user `ros2 bag record|play` |
 | Logs | `logs list-runs|query|tail|node-summary` (works without a live graph) |
 | Packages | `pkg list|prefix|executables|xml|create` |
@@ -79,7 +79,7 @@ Anything not listed: `CLI <group> --help`.
 
 ## Launch files
 
-For a vague request ("run the bringup"), find candidates with `launch list <keyword>` (or Path A `summary.launch_files`) using the cue word (bringup, navigation/nav2, camera, arm/moveit, sim/gazebo). One clear match means give the user the command. Several that context can't separate: ask which one. None: widen the search, then ask for the exact name.
+For a vague request ("run the bringup"), find candidates with `launch list <keyword>` (or Path A `summary.launch_files`) using the cue word (bringup, navigation/nav2, camera, arm/moveit, sim/gazebo). One clear match means start it (SKILL.md hard constraint 1). Several that context can't separate: ask which one. None: widen the search, then ask for the exact name.
 
 Launch arguments are positional `name:=value` pairs. The CLI always passes them through; a `NOTICE:` about an unrecognised arg is informational and ROS 2 is the real validator. Use `profile show --section <launch_file>` to see declared args. `--config-path` is for YAML node-parameter files only, never launch args.
 
