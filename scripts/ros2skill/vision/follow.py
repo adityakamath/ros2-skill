@@ -438,6 +438,10 @@ def run_local(params):
     guard = obstacle.CommandGuard(params.get("guard"))
     with ros2_context(), guard:
         node = ROS2CLI("follow")
+        from ros2skill.core.preflight import drive_blocker
+        blocked = drive_blocker(node)
+        if blocked:
+            return blocked
         image_topic = params["image_topic"]
         for _ in range(60 if not image_topic else 0):   # a new node sees the graph only after discovery
             rclpy.spin_once(node, timeout_sec=0.05)

@@ -91,6 +91,10 @@ def run_pursuit(node, params, conn=None, tf_buffer=None):
     stream = None
     try:
         host._CANCEL.clear()
+        from ros2skill.core.preflight import drive_blocker
+        blocked = drive_blocker(node)
+        if blocked:
+            return blocked
         topic = params["topic"]
         vtype = host._types(node, topic, None)
         if not vtype or not obstacle.is_twist_type(vtype) or not params.get("image_topic") or not get_msg_type(vtype):

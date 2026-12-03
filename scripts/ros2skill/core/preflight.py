@@ -60,6 +60,29 @@ def robot_state_blockers(estop_engaged, mode_nav2, source, mode_service):
     return problems
 
 
+def input_blocker(node, source):
+    """An error dict when the e-stop is engaged or the twist switch would ignore the *source* input, else None."""
+    try:
+        from ros2skill.core.state import read_setbool_states
+        from ros2skill.profile.profile import load_profile_summary
+        summary = load_profile_summary(readonly=True) or {}
+        mode_service = (summary.get("velocity_chain") or {}).get("mode_service")
+        estop_service = (summary.get("estop_config") or {}).get("service_name")
+        services = [s for s in (mode_service, estop_service) if s]
+        if not services:
+            return None
+        states = read_setbool_states(node, services, 1.0)
+        problems = robot_state_blockers(states.get(estop_service), states.get(mode_service), source, mode_service)
+    except Exception:
+        return None   # a check that cannot run never stops a command
+    return {"error": problems[0], "blocked": True} if problems else None
+
+
+def drive_blocker(node):
+    """Why a command that publishes to the teleop input must not start: robot state, then battery."""
+    return input_blocker(node, "teleop") or motion_battery_blocker(node)
+
+
 from ros2skill.core.battery import BATTERY_BLOCK_PCT as _BATTERY_CRITICAL_PCT  # noqa: E402  the built-in motion gate
 _BATTERY_WARNING_PCT = 30
 

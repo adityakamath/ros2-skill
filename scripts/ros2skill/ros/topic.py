@@ -1232,39 +1232,52 @@ def cmd_topics_publish_until(args):
             from ros2skill.core.utils import trace
             trace('publish-until: first publish')
             throttle = None
+            pauses, wait_clear, clear_for = [], plan["wait_clear"], plan["clear_for"]
             interval = min(interval, guard.interval_cap)
             try:
                 guard.arm(msg_data, stop_event)   # nothing is published until a sensor has looked along the path
                 start_time = time.time()
-                while not stop_event.is_set():
-                    if timeout and (time.time() - start_time) >= timeout:
-                        break
-                    if guard.poll():
-                        break
+                while True:
+                    while not stop_event.is_set():
+                        if timeout and (time.time() - start_time) >= timeout:
+                            break
+                        if guard.poll():
+                            break
 
-                    publish_msg = msg
-                    if slow_zone is not None and slow_zone > 0:
-                        with monitor.lock:
-                            if rotate_angle is not None:
-                                remaining = max(0.0, abs(rotate_angle) - abs(monitor.accumulated_rotation or 0.0))
-                            elif euclidean:
-                                remaining = max(0.0, float(threshold) - (monitor.euclidean_distance or 0.0))
-                            elif operator == 'delta' and monitor.start_value is not None and monitor.current_value is not None:
-                                try:
-                                    remaining = max(0.0, abs(float(threshold)) - abs(float(monitor.current_value) - float(monitor.start_value)))
-                                except (TypeError, ValueError):
+                        publish_msg = msg
+                        if slow_zone is not None and slow_zone > 0:
+                            with monitor.lock:
+                                if rotate_angle is not None:
+                                    remaining = max(0.0, abs(rotate_angle) - abs(monitor.accumulated_rotation or 0.0))
+                                elif euclidean:
+                                    remaining = max(0.0, float(threshold) - (monitor.euclidean_distance or 0.0))
+                                elif operator == 'delta' and monitor.start_value is not None and monitor.current_value is not None:
+                                    try:
+                                        remaining = max(0.0, abs(float(threshold)) - abs(float(monitor.current_value) - float(monitor.start_value)))
+                                    except (TypeError, ValueError):
+                                        remaining = None
+                                else:
                                     remaining = None
-                            else:
-                                remaining = None
 
-                        if remaining is not None and remaining < slow_zone:
-                            scale = max(slow_factor, remaining / slow_zone)
-                            if scale < 0.999:
-                                publish_msg = dict_to_msg(pub_msg_class, scale_twist_velocity(msg_data, scale))
+                            if remaining is not None and remaining < slow_zone:
+                                scale = max(slow_factor, remaining / slow_zone)
+                                if scale < 0.999:
+                                    publish_msg = dict_to_msg(pub_msg_class, scale_twist_velocity(msg_data, scale))
 
-                    publisher.pub.publish(publish_msg)
-                    published_count += 1
-                    executor.spin_once(timeout_sec=interval)
+                        publisher.pub.publish(publish_msg)
+                        published_count += 1
+                        executor.spin_once(timeout_sec=interval)
+                    watcher = guard.host.guard if guard.host is not None else None
+                    if monitor.end_msg is not None or monitor.field_error or not published_count \
+                            or not obstacle.can_pause(watcher, pauses, wait_clear):
+                        break
+                    zero = dict_to_msg(pub_msg_class, scale_twist_velocity(msg_data, 0.0))
+                    pause = obstacle.pause_for_clear(watcher, obstacle.twist_of(msg_data), plan["guard"]["move"], stop_event, wait_clear,
+                                                     clear_for, lambda: publisher.pub.publish(zero), lambda: False)
+                    pauses.append(pause)
+                    start_time += pause["waited_s"]   # the timeout counts driving time only
+                    if not pause["resumed"]:
+                        break
                 if monitor.end_msg is None and not guard.tripped:
                     # timed out: say whether a downstream limiter (collision monitor) was cutting the speed
                     try:
@@ -1365,6 +1378,8 @@ def cmd_topics_publish_until(args):
                               **({"limited_downstream": throttle} if throttle else {}),
                               **clamp_extra,
                               **safety_extra}
+                if pauses:
+                    result["pauses"] = pauses
                 output(guard.annotate(result, met=condition_met))
             guard.close()
             publisher.destroy_node()  # a later publish-until in this process (plan --run) must not share the node names

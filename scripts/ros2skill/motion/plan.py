@@ -590,7 +590,7 @@ def _gist(out):
             "path", "verified_stationary", "final_position", "linear_speed", "error", "blocked_by", "translation",
             "limited_downstream", "slow", "places", "saved", "deleted", "place",
             "stopped_by", "obstacle", "obstacle_stop", "hint", "ended_by", "warning", "target_seen_frames", "stream_events", "mode", "aligned", "tolerance_deg", "odometry",
-            "final_bearing_deg", "final_distance_m")
+            "final_bearing_deg", "final_distance_m", "pauses")
     gist = {k: out[k] for k in keep if k in out}
     reply = out.get("result")
     if isinstance(reply, dict) and reply.get("message"):  # a service reply's message ("Waypoint 0 recorded at ...")
@@ -713,6 +713,15 @@ def run_plan(plan, run_cli_fn, odom_topic):
     return report
 
 
+def add_wait_flags(steps, wait_clear, clear_for):
+    """Carry ``plan --wait-clear / --clear-for`` into every compiled ``publish-until``."""
+    flags = "".join(f" {name} {_fmt(value)}" for name, value in (("--wait-clear", wait_clear), ("--clear-for", clear_for))
+                    if value is not None)
+    for step in steps:
+        if flags and "commands" in step:
+            step["commands"] = [c + flags if "topics publish-until " in c else c for c in step["commands"]]
+
+
 def cmd_plan(args):
     import pathlib
 
@@ -728,6 +737,7 @@ def cmd_plan(args):
     trace("plan: profile loaded")
     result = compile_plan(goal, summary, _list_places(), artifacts)
     trace("plan: compiled")
+    add_wait_flags(result["steps"], getattr(args, "wait_clear", None), getattr(args, "clear_for", None))
     if getattr(args, "run", False) and result["warnings"]:  # a partial plan would skip the unmatched parts silently
         return output({"goal": goal, "executed": False, "ok": False, "refused": "part of the goal was not compiled; nothing ran",
                        "warnings": result["warnings"], "steps": [s["text"] for s in result["steps"]]})

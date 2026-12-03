@@ -235,34 +235,50 @@ def run_move(node, params, conn=None, tf_buffer=None):
         base_msg_data, start, published, cancelled, throttle = msg_data, time.time(), 0, False, None
         if guard is not None:
             interval = min(interval, obstacle.MAX_PUBLISH_INTERVAL_S)
+        pauses = []
+        wait_clear = float(params.get("wait_clear", 0.0))
+        clear_for = float(params.get("clear_for", obstacle.CLEAR_FOR_S))
         try:
             if guard is not None:   # nothing is published until a sensor has looked along the path
                 wait = obstacle.READY_TIMEOUT_S if guard.has_data() else obstacle.COLD_TIMEOUT_S
                 guard.arm(obstacle.twist_of(msg_data), guard_cfg["move"], stop_event, timeout=wait)
                 start = time.time()
             hub.tracker = tracker
-            while not stop_event.is_set():
-                if _CANCEL.is_set() or _client_gone(conn):
-                    cancelled = True
+            while True:
+                while not stop_event.is_set():
+                    if _CANCEL.is_set() or _client_gone(conn):
+                        cancelled = True
+                        break
+                    if time.time() - start >= timeout:
+                        break
+                    if guard is not None and guard.poll():
+                        break
+                    out = base_msg_data
+                    if slow_zone and slow_zone > 0:
+                        with tracker.lock:
+                            if rotate is not None:
+                                remaining = max(0.0, abs(rotate) - abs(tracker.accumulated_rotation or 0.0))
+                            else:
+                                remaining = max(0.0, float(params["threshold"]) - (tracker.euclidean_distance or 0.0))
+                        if remaining < slow_zone:
+                            scale = max(slow_factor, remaining / slow_zone)
+                            if scale < 0.999:
+                                out = scale_twist_velocity(base_msg_data, scale)
+                    hub.publish(topic, out)
+                    published += 1
+                    stop_event.wait(interval)
+                if cancelled or tracker.end_msg is not None or tracker.field_error is not None or not published \
+                        or not obstacle.can_pause(guard, pauses, wait_clear):
                     break
-                if time.time() - start >= timeout:
+                def gone():
+                    return _CANCEL.is_set() or _client_gone(conn)
+                pause = obstacle.pause_for_clear(guard, obstacle.twist_of(msg_data), guard_cfg["move"], stop_event, wait_clear,
+                                                 clear_for, lambda: hub.zero(topic), gone)
+                pauses.append(pause)
+                start += pause["waited_s"]   # the timeout counts driving time only
+                if not pause["resumed"]:
+                    cancelled = gone()
                     break
-                if guard is not None and guard.poll():
-                    break
-                out = base_msg_data
-                if slow_zone and slow_zone > 0:
-                    with tracker.lock:
-                        if rotate is not None:
-                            remaining = max(0.0, abs(rotate) - abs(tracker.accumulated_rotation or 0.0))
-                        else:
-                            remaining = max(0.0, float(params["threshold"]) - (tracker.euclidean_distance or 0.0))
-                    if remaining < slow_zone:
-                        scale = max(slow_factor, remaining / slow_zone)
-                        if scale < 0.999:
-                            out = scale_twist_velocity(base_msg_data, scale)
-                hub.publish(topic, out)
-                published += 1
-                stop_event.wait(interval)
             if not cancelled and tracker.end_msg is None and tracker.field_error is None and not (guard and guard.tripped):
                 try:
                     from ros2skill.profile.profile import load_profile_summary
@@ -318,6 +334,8 @@ def run_move(node, params, conn=None, tf_buffer=None):
                 result = {**base, "success": False, "condition_met": False, "decel_zone": decel_meta,
                           "error": f"Timeout after {params.get('timeout')}s: condition not met",
                           **({"limited_downstream": throttle} if throttle else {}), **extra}
+            if pauses:
+                result["pauses"] = pauses
             result = obstacle.annotate(result, guard_cfg, guard, met)
         if guard is not None:
             obstacle.confirm_sources(guard_cfg, hub.node)

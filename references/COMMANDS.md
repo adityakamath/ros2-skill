@@ -26,15 +26,18 @@ options:
 ### CLI plan
 
 ```
-usage: ros2_cli.py plan [-h] [--run] goal [goal ...]
+usage: ros2_cli.py plan [-h] [--run] [--wait-clear SECONDS] [--clear-for SECONDS] goal [goal ...]
 
 positional arguments:
-  goal        Goal text; steps separated by 'then' or ';'
+  goal                  Goal text; steps separated by 'then' or ';'
 
 options:
-  -h, --help  show this help message and exit
-  --run       Execute the plan in one process: mode switch, pre-motion check, command, stop and
-              verify (stops and latches the e-stop on any failure)
+  -h, --help            show this help message and exit
+  --run                 Execute the plan in one process: mode switch, pre-motion check, command,
+                        stop and verify (stops and latches the e-stop on any failure)
+  --wait-clear SECONDS  When an obstacle stops a move part way, wait this long for it to go, then
+                        carry on (default 10; 0 ends the move at once)
+  --clear-for SECONDS   The path must stay free this long before the move resumes (default 1)
 ```
 
 ### CLI notes remember
@@ -773,6 +776,7 @@ usage: ros2_cli.py topics publish-until [-h] [--monitor MONITOR] [--field FIELD 
                                         [--monitor-msg-type MONITOR_MSG_TYPE] [--max-vel MAX_VEL]
                                         [--max-ang MAX_ANG] [--dry-run]
                                         [--obstacle-stop CLEARANCE] [--until-obstacle]
+                                        [--wait-clear SECONDS] [--clear-for SECONDS]
                                         [--no-obstacle-stop] [--robot-radius ROBOT_RADIUS]
                                         [topic] [msg]
 
@@ -832,6 +836,9 @@ obstacle stop (on by default for base velocity commands with linear motion):
   --until-obstacle      Drive until an obstacle: stopping for one is success. The distance
                         condition (--euclidean --delta N) is the longest the robot may travel
                         looking for it
+  --wait-clear SECONDS  When an obstacle stops a move part way, wait this long for it to go, then
+                        carry on (default 10; 0 ends the move at once)
+  --clear-for SECONDS   The path must stay free this long before the move resumes (default 1)
   --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
   --robot-radius ROBOT_RADIUS
                         Footprint radius in metres, when the profile has none

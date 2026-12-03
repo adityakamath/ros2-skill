@@ -65,11 +65,13 @@ def try_publish_until(args, plan):
         "rate": args.rate or 10.0, "slow_zone": slow_zone, "slow_factor": getattr(args, "slow_factor", 0.25),
         "degrees": plan["use_degrees"], "clamp_notices": plan["clamp_notices"], "safety_capped": plan["safety_action"] == "cap",
         "safety_warning": plan["safety_warning"],
+        "wait_clear": plan.get("wait_clear", 0.0), "clear_for": plan.get("clear_for", 1.0),
     }
     guard, op = plan.get("guard"), "move"
     if guard and guard.get("active"):
         params["guard"], op = guard, "guarded_move"
-    status, resp = _request(op, params, (args.timeout or 30) + 20)
+    pausing = 6 * (plan.get("wait_clear", 0) + plan.get("clear_for", 0)) if op == "guarded_move" else 0   # obstacle.MAX_PAUSES
+    status, resp = _request(op, params, (args.timeout or 30) + 20 + pausing)
     if status == "unavailable":
         return None
     if status == "lost" or resp is None:

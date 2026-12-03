@@ -251,6 +251,13 @@ def _add_subscribe_args(p):
                    help="Stop collecting when total JSON-serialised output exceeds N bytes")
 
 
+def _add_wait_flags(p):
+    p.add_argument("--wait-clear", dest="wait_clear", type=float, default=None, metavar="SECONDS",
+                   help="When an obstacle stops a move part way, wait this long for it to go, then carry on (default 10; 0 ends the move at once)")
+    p.add_argument("--clear-for", dest="clear_for", type=float, default=None, metavar="SECONDS",
+                   help="The path must stay free this long before the move resumes (default 1)")
+
+
 def _add_obstacle_flags(p, until=False):
     """The obstacle-stop options shared by every command that drives the base with a velocity."""
     g = p.add_argument_group("obstacle stop (on by default for base velocity commands with linear motion)")
@@ -261,6 +268,8 @@ def _add_obstacle_flags(p, until=False):
         g.add_argument("--until-obstacle", dest="until_obstacle", action="store_true", default=False,
                        help="Drive until an obstacle: stopping for one is success. The distance condition "
                             "(--euclidean --delta N) is the longest the robot may travel looking for it")
+    if until:
+        _add_wait_flags(g)
     g.add_argument("--no-obstacle-stop", dest="no_obstacle_stop", action="store_true", default=False,
                    help="Drive without obstacle detection. Only when the user asks for that")
     g.add_argument("--robot-radius", dest="robot_radius", type=float, default=None,
@@ -307,6 +316,7 @@ def build_parser():
     p.add_argument("goal", nargs="+", help="Goal text; steps separated by 'then' or ';'")
     p.add_argument("--run", action="store_true", default=False,
                    help="Execute the plan in one process: mode switch, pre-motion check, command, stop and verify (stops and latches the e-stop on any failure)")
+    _add_wait_flags(p)
 
     p = sub.add_parser("notes", help="Free-form robot memory that persists across sessions and profiles: remember / recall / forget")
     nsub = p.add_subparsers(dest="subcommand", required=True)

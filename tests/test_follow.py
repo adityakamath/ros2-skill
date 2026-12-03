@@ -4,6 +4,7 @@
 import sys
 import types
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -255,6 +256,17 @@ class TestFollower(unittest.TestCase):
         self.assertAlmostEqual(f.estimate_distance(det), 0.5)
         floor = self.follower()
         self.assertAlmostEqual(floor.estimate_distance(det), 0.113 * 500 / 120, places=3)
+
+
+class TestDriveBlocker(unittest.TestCase):
+    def test_track_and_follow_are_refused_when_the_twist_switch_ignores_their_input(self):
+        from ros2skill.core import preflight
+        summary = {"velocity_chain": {"mode_service": "/twist_switch"}, "estop_config": {"service_name": "/emergency_stop"}}
+        for states, expected in (({"/twist_switch": True}, "ignored"), ({"/emergency_stop": True}, "emergency stop"), ({"/twist_switch": False}, None)):
+            with patch("ros2skill.profile.profile.load_profile_summary", lambda **k: summary), \
+                    patch("ros2skill.core.state.read_setbool_states", lambda node, services, timeout, s=states: s):
+                out = preflight.input_blocker(None, "teleop")
+            self.assertIsNone(out) if expected is None else self.assertIn(expected, out["error"])
 
 
 if __name__ == "__main__":

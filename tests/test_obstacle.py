@@ -1097,5 +1097,60 @@ class TestProfileContext(unittest.TestCase):
         self.assertIn("boom", result["profile_problem"])
 
 
+class TestPauseForClear(unittest.TestCase):
+    """A mid-move obstacle stop waits for the path, then resumes or ends."""
+
+    def run_pause(self, blocked_until, wait_s=10.0, clear_s=1.0, source="/scan", cancel_at=None):
+        now = [0.0]
+
+        class Guard:
+            tripped = {"stopped_by": "obstacle", "obstacle": {"source": "/depth"}}
+            slots = [type("S", (), {"topic": "/depth", "covered_at": 1.0})(), type("S", (), {"topic": "/scan", "covered_at": 1.0})()]
+
+            def arm(self, velocity, move, event, timeout):
+                self.tripped = {"stopped_by": "obstacle", "obstacle": {"source": "/depth"}} if now[0] < blocked_until else None
+                return self.tripped
+
+        guard, stop, holds = Guard(), threading.Event(), []
+        guard.slots[0].covered_at = 1.0 if source == "/depth" else None
+        stop.set()
+        record = obstacle_stop.pause_for_clear(guard, (0.2, 0, 0), {}, stop, wait_s, clear_s, lambda: holds.append(1),
+                                          lambda: cancel_at is not None and now[0] >= cancel_at,
+                                          clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+        return record, guard, stop, holds
+
+    def test_resumes_once_the_path_has_stayed_free(self):
+        record, guard, stop, holds = self.run_pause(blocked_until=3.0, source="/depth")
+        self.assertTrue(record["resumed"])
+        self.assertFalse(stop.is_set())
+        self.assertAlmostEqual(record["waited_s"], 4.0, delta=0.25)
+        self.assertTrue(holds)
+
+    def test_gives_up_after_the_wait_and_keeps_the_reason(self):
+        record, guard, stop, _ = self.run_pause(blocked_until=99.0, source="/depth")
+        self.assertFalse(record["resumed"])
+        self.assertTrue(stop.is_set())
+        self.assertEqual(guard.tripped["stopped_by"], "obstacle")
+        self.assertAlmostEqual(record["waited_s"], 10.0, delta=0.25)
+
+    def test_a_clear_view_from_another_sensor_is_not_enough(self):
+        record, _, _, _ = self.run_pause(blocked_until=0.0, source="/scan")
+        self.assertFalse(record["resumed"])
+
+    def test_a_cancel_ends_the_wait(self):
+        record, _, _, _ = self.run_pause(blocked_until=99.0, source="/depth", cancel_at=2.0)
+        self.assertFalse(record["resumed"])
+        self.assertLess(record["waited_s"], 2.5)
+
+    def test_only_a_seen_obstacle_is_waited_out(self):
+        def guard(trip):
+            return type("G", (), {"tripped": trip})()
+        seen = {"stopped_by": "obstacle", "obstacle": {"source": "/scan"}}
+        self.assertTrue(obstacle_stop.can_pause(guard(seen), [], 10.0))
+        self.assertFalse(obstacle_stop.can_pause(guard(seen), [], 0.0))
+        self.assertFalse(obstacle_stop.can_pause(guard({"stopped_by": "sensor_lost", "obstacle": {}}), [], 10.0))
+        self.assertFalse(obstacle_stop.can_pause(guard({"stopped_by": "obstacle", "obstacle": {"source": "/scan", "estimated": True}}), [], 10.0))
+
+
 if __name__ == "__main__":
     unittest.main()

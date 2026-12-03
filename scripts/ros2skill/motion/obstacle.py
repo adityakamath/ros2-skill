@@ -993,6 +993,48 @@ def annotate(result, cfg, guard=None, met=False):
     return result
 
 
+WAIT_CLEAR_S = 10.0   # default: how long a stopped move waits for the obstacle to go
+CLEAR_FOR_S = 1.0     # default: how long the path must stay free before the move resumes
+MAX_PAUSES = 6
+
+
+def pause_for_clear(guard, velocity, move, stop_event, wait_s, clear_s, hold, cancelled, clock=time.monotonic, sleep=time.sleep):
+    """After a mid-move obstacle stop: hold still until the path stays free for *clear_s*, at most *wait_s*.
+
+    *guard* is the ObstacleGuard. Returns a pause record; ``resumed`` True leaves the guard armed on *stop_event*.
+    Only the source that saw the obstacle can declare it gone, so a blind spot never counts as clear.
+    """
+    trip = guard.tripped
+    seen = trip["obstacle"]
+    record = {"obstacle": seen, "waited_s": 0.0, "resumed": False}
+    started, free_since = clock(), None
+    while wait_s > 0 and not cancelled():
+        now = clock()
+        if now - started >= wait_s and free_since is None:
+            break
+        hold()
+        blocked = guard.arm(velocity, move, threading.Event(), timeout=0.3)
+        free = blocked is None and any(s.topic == seen.get("source") and s.covered_at is not None for s in guard.slots)
+        free_since = (free_since if free_since is not None else clock()) if free else None
+        if free_since is not None and clock() - free_since >= clear_s:
+            stop_event.clear()
+            record["resumed"] = guard.arm(velocity, move, stop_event, timeout=0.3) is None
+            break
+        sleep(0.1)
+    record["waited_s"] = round(clock() - started, 2)
+    if not record["resumed"]:
+        guard.tripped = trip   # the move ends for the reason it paused
+        stop_event.set()
+    return record
+
+
+def can_pause(guard, pauses, wait_s):
+    """Whether this stop is one to wait out: an obstacle actually seen (not estimated, not a lost sensor)."""
+    trip = getattr(guard, "tripped", None)
+    return bool(wait_s > 0 and len(pauses) < MAX_PAUSES and trip and trip["stopped_by"] == "obstacle"
+                and trip["obstacle"].get("source") and not trip["obstacle"].get("estimated"))
+
+
 def outcome(trip, move):
     """Result fields for a move that the guard stopped (or refused to start)."""
     why = trip["stopped_by"]

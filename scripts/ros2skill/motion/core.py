@@ -358,6 +358,16 @@ def prepare_guard(args, msg_data, topic, msg_type=""):
     return None, guard
 
 
+def obstacle_defaults():
+    from ros2skill.motion import obstacle
+    return obstacle.WAIT_CLEAR_S, obstacle.CLEAR_FOR_S
+
+
+def _wait_value(args, name, default):
+    value = _number(args, name)
+    return default if value is None else max(0.0, min(120.0, value))
+
+
 def prepare_publish_until(args):
     """Validate a ``publish-until`` request and apply the safety clamps. Returns ``(error_dict, None)`` or ``(None, plan)``.
 
@@ -456,6 +466,8 @@ def prepare_publish_until(args):
         "use_degrees": use_degrees, "operator": operator, "threshold": threshold, "clamp_notices": clamp_notices,
         "safety_action": safety_action, "safety_warning": safety_warning, "dry_run": getattr(args, "dry_run", False),
         "guard": guard,
+        "wait_clear": _wait_value(args, "wait_clear", obstacle_defaults()[0]),
+        "clear_for": _wait_value(args, "clear_for", obstacle_defaults()[1]),
     }
 
 
