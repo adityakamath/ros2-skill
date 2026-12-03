@@ -34,7 +34,8 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --run                 Execute the plan in one process: mode switch, pre-motion check, command,
-                        stop and verify (stops and latches the e-stop on any failure)
+                        stop and verify (a failed step ends the run with zero velocity; the e-stop
+                        is never engaged)
   --wait-clear SECONDS  When an obstacle stops a move part way, wait this long for it to go, then
                         carry on (default 10; 0 ends the move at once)
   --clear-for SECONDS   The path must stay free this long before the move resumes (default 1)

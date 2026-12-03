@@ -315,7 +315,7 @@ def build_parser():
     p = sub.add_parser("plan", help="Compile a goal (e.g. 'move forward 1 m then turn left 90') into CLI commands; executes nothing")
     p.add_argument("goal", nargs="+", help="Goal text; steps separated by 'then' or ';'")
     p.add_argument("--run", action="store_true", default=False,
-                   help="Execute the plan in one process: mode switch, pre-motion check, command, stop and verify (stops and latches the e-stop on any failure)")
+                   help="Execute the plan in one process: mode switch, pre-motion check, command, stop and verify (a failed step ends the run with zero velocity; the e-stop is never engaged)")
     _add_wait_flags(p)
 
     p = sub.add_parser("notes", help="Free-form robot memory that persists across sessions and profiles: remember / recall / forget")

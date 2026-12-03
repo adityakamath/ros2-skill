@@ -74,6 +74,9 @@ Execute step N, verify it (Rule 8), then start step N+1. If step N fails, stop a
 | Field | Meaning and action |
 |---|---|
 | `stopped_by` / `obstacle` / `obstacle_stop` | The obstacle stop ended or refused the move (Rule 25). `obstacle` / `collision_monitor`: something is in the way; report it, `stop`, do not retry. `no_sensor` / `sensor_lost`: check the topics in `sources` (publisher count, rate, TF from the sensor frame to the base frame). |
+| `pauses` | The move waited for an obstacle (Rule 25). `resumed: true`: it carried on; `false`: it ended there. Report how long it waited. |
+| `target_signature` / `other_objects_ignored_frames` | The colour `track` / `follow` locked onto, and frames where only other blobs of the colour range were in view. Many ignored frames with the target lost: its shade changed with the light, or another object is there. |
+| `odometry.tolerance_source` (`nav2 go`, `rotate`) | Where the tolerance came from: `--tolerance`, the profile's Nav2 goal checker, or `default`. |
 | `cause` / `limited_downstream` | A limiter (collision monitor, smoother) cut the speed (`commanded_mps` vs `executed_mps`). The robot was stopped normally and the e-stop is not latched. Read `snapshot --only scan` for what is close; do not retry blindly. |
 | `slow` | The move finished but took over twice its cruise time plus 3 s: the same limiter was throttling it. Report it. |
 | `ended_by` (`track`, `follow`) | Why the run ended: `aligned` (track: centred within the tolerance, done), `duration`, `interrupted` (Ctrl-C, `stop` or a kill), `target not found` (turned a full circle without seeing it: the robot stopped, say so), `stream ended` (the velocity stream stopped: read `error`, `stopped_by`), `camera stopped`. `aligned`, `final_bearing_deg` and `final_distance_m` report where it ended. |
