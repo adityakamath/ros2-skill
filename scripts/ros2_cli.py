@@ -1803,7 +1803,7 @@ def build_parser():
     p.add_argument("--feedback", action="store_true",
                    help="Collect and return Nav2 feedback messages in the output")
     p.add_argument("--tolerance", type=float, default=None, metavar="M",
-                   help="The goal must end within this many metres of the requested position (default 0.15); the result's `odometry` check reports it")
+                   help="The goal must end within this many metres of the requested position (default: the profile's Nav2 xy_goal_tolerance, else 0.15); the result's `odometry` check reports it")
     p.add_argument("--bt", default=None, metavar="FILE",
                    help="Run this behavior tree (BehaviorTree.CPP v4 XML) instead of bt_navigator's default for this goal; checked first (`nav2 bt validate`), "
                         "refused if it uses unknown nodes or unbounded loops/retries. Example: references/bt/retry_go.xml")
@@ -1852,7 +1852,7 @@ def build_parser():
     p.add_argument("--timeout", type=float, default=30.0,
                    help="Seconds to wait for the spin to complete (default: 30)")
     p.add_argument("--tolerance", type=float, default=None, metavar="DEG",
-                   help="The turn must end within this many degrees of the requested angle by odometry (default 5); the result's `odometry` check reports it")
+                   help="The turn must end within this many degrees of the requested angle by odometry (default: the profile's Nav2 yaw_goal_tolerance, else 5); the result's `odometry` check reports it")
 
     # move-timed
     p = nav2sub.add_parser("move-timed",
@@ -2032,7 +2032,7 @@ def build_parser():
     p.add_argument("--timeout", type=float, default=120.0, help="Action timeout in seconds")
     p.add_argument("--feedback", action="store_true", default=False, help="Return feedback messages")
     p.add_argument("--tolerance", type=float, default=None, metavar="M",
-                   help="The place must be reached within this many metres by odometry (default 0.15; map-frame places)")
+                   help="The place must be reached within this many metres by odometry (default: the profile's Nav2 xy_goal_tolerance, else 0.15; map-frame places)")
 
     p = nav2placesub.add_parser("delete", help="Delete a stored place")
     p.add_argument("name", help="Place name")

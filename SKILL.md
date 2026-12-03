@@ -180,7 +180,7 @@ CLI nav2 place save|list|go|delete <name>;  CLI nav2 map list|save|load|delete; 
 CLI nav2 mission run --steps '<json>'|--file F;  CLI nav2 mission status|pause|resume|cancel <id>
 ```
 
-`nav2 go` returns `success`, `status` (4 = SUCCEEDED) and `goal`. `nav2 go` and `nav2 rotate` also check the result: they read odometry before the move and again once the base has settled, and report an `odometry` block (turned vs requested degrees, or end position vs goal, with the tolerance: `--tolerance`, default 5° or 0.15 m) and a `warning` when it is outside. Report that warning to the user; Nav2 saying SUCCEEDED does not mean the target was met. Missions, places, the safety policy (`safety show|set-velocity|set-geofence|validate|heartbeat`) and collision-aware testing are in [GUIDES.md](references/GUIDES.md).
+`nav2 go` returns `success`, `status` (4 = SUCCEEDED) and `goal`. `nav2 go` and `nav2 rotate` also check the result: they read odometry before the move and again once the base has settled, and report an `odometry` block (turned vs requested degrees, or end position vs goal, with the tolerance: `--tolerance`, else the profile's Nav2 `yaw_goal_tolerance` / `xy_goal_tolerance`, else 5° or 0.15 m; `tolerance_source` says which) and a `warning` when it is outside. Report that warning to the user; Nav2 saying SUCCEEDED does not mean the target was met. Missions, places, the safety policy (`safety show|set-velocity|set-geofence|validate|heartbeat`) and collision-aware testing are in [GUIDES.md](references/GUIDES.md).
 
 ## Files the skill writes
 

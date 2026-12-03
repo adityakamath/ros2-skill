@@ -351,6 +351,21 @@ class TestNav2GoalRunners(unittest.TestCase):
             out = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5})
         self.assertFalse(out["odometry"]["verified"])
 
+    def test_the_check_tolerance_comes_from_the_flag_then_the_nav2_goal_checker_then_the_default(self):
+        nav2, _log = self.runners(status=4)
+        profile = {"nav2_config": {"xy_goal_tolerance": 0.1, "yaw_goal_tolerance": 0.15}}
+        for summary, explicit, expected in ((profile, None, (8.6, "profile nav2_config.yaw_goal_tolerance", True)),
+                                            (profile, 3.0, (3.0, "--tolerance", False)),
+                                            ({}, None, (5.0, "default", False))):
+            readings = iter([(0.0, 0.0, 0.0), (0.0, 0.0, 96.0)])
+            with patch.object(nav2, "_motion_blocker", lambda node: None), patch.object(nav2, "_odom_pose", lambda node, timeout=1.5: next(readings)), \
+                    patch.object(nav2, "_settled_odom", lambda node: next(readings)), \
+                    patch("ros2skill.profile.profile.load_profile_summary", lambda **k: summary):
+                check = nav2.rotate_run(object(), {"degrees": 90, "timeout": 5, "tolerance": explicit})["odometry"]
+            self.assertEqual((check["tolerance_deg"], check["tolerance_source"], check["within_tolerance"]), expected)
+        with patch("ros2skill.profile.profile.load_profile_summary", lambda **k: profile):
+            self.assertEqual(nav2._check_tolerance(None, "xy_goal_tolerance", 0.15), (0.1, "profile nav2_config.xy_goal_tolerance"))
+
     def test_the_position_and_wrapped_angle_checks(self):
         from ros2skill.nav import nav2
         self.assertEqual(nav2.verify_rotation((0, 0, 170.0), (0, 0, -170.0), 20, 5)["error_deg"], 0.0)   # across the +-180 wrap

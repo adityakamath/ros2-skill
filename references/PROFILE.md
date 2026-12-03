@@ -66,7 +66,7 @@ Load this file when you need to look up a specific profile field name, understan
     "sensor_filter_pipeline": [{"name": "range_filter", "type": "laser_filters/LaserScanRangeFilter", "source_file": "...", "params": {...}}],
     ← Navigation
     "localization_config": {"method": "ekf", "frequency_hz": 50, "fused_sources": {"odom0": "/base_controller/odom"}},
-    "nav2_config": {"planner_plugins": [...], "controller_plugins": [...], "behavior_plugins": [...]},
+    "nav2_config": {"planner_plugins": [...], "controller_plugins": [...], "behavior_plugins": [...], "xy_goal_tolerance": 0.1, "yaw_goal_tolerance": 0.15},
     "maps": [{"name": "map", "type": "occupancy", "resolution": 0.05, "image": "map.pgm", "file": "map.yaml", "path": "..."}],
     ← Teleop / e-stop
     "teleop_config": {"cmd_vel_topic": "/cmd_vel", "joy_topic": "/joy", "scales": {"scale_linear_x": 0.5, "scale_angular_z": 1.0}},

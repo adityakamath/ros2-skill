@@ -364,9 +364,23 @@ def _yaw_from_quaternion(quat: dict) -> float:
 # Command implementations
 # ---------------------------------------------------------------------------
 
-ROTATE_TOLERANCE_DEG = 5.0   # a rotation must end this close to the commanded angle, by odometry
-GO_TOLERANCE_M = 0.15        # a goal must end this close to the requested position
+ROTATE_TOLERANCE_DEG = 5.0   # rotate check fallback when the profile has no Nav2 yaw_goal_tolerance
+GO_TOLERANCE_M = 0.15        # goal check fallback when the profile has no Nav2 xy_goal_tolerance
 _SETTLE_S = 0.6              # let the base stop before the end reading
+
+
+def _check_tolerance(explicit, key, fallback, convert=float):
+    """``(tolerance, source)``: ``--tolerance``, else the profile's Nav2 goal checker *key*, else *fallback*."""
+    if explicit:
+        return explicit, "--tolerance"
+    try:
+        from ros2skill.profile.profile import load_profile_summary
+        value = (load_profile_summary(readonly=True).get("nav2_config") or {}).get(key)
+        if value and float(value) > 0:
+            return round(convert(float(value)), 3), f"profile nav2_config.{key}"
+    except Exception:
+        pass
+    return fallback, "default"
 
 
 def _odom_pose(node, timeout=1.5):
@@ -494,10 +508,12 @@ def navigate_run(node, params, cancelled=None):
         end_xy = (poses[-1]["x"], poses[-1]["y"]) if poses else None
         if poses and start_odom and end_odom:   # the last feedback is from before the base settled: use the settled odometry, offset into the map frame
             end_xy = (end_odom[0] + poses[0]["x"] - start_odom[0], end_odom[1] + poses[0]["y"] - start_odom[1])
-        check = verify_position(None, end_xy, (params["x"], params["y"]), params.get("tolerance") or GO_TOLERANCE_M)
+        tolerance, source = _check_tolerance(params.get("tolerance"), "xy_goal_tolerance", GO_TOLERANCE_M)
+        check = verify_position(None, end_xy, (params["x"], params["y"]), tolerance)
         if check is None:
             out["odometry"] = {"verified": False, "reason": "no pose feedback from Nav2"}
         else:
+            check["tolerance_source"] = source
             if start_odom and end_odom:
                 check["odom_moved_m"] = round(math.hypot(end_odom[0] - start_odom[0], end_odom[1] - start_odom[1]), 3)
             out["odometry"] = check
@@ -562,10 +578,13 @@ def rotate_run(node, params, cancelled=None):
     success = (status == 4)  # GoalStatus.SUCCEEDED
     out = {"success": success, "status": _status_name(status), "degrees": degrees, "target_yaw_rad": round(target_yaw, 6)}
     if success:
-        check = verify_rotation(start_odom, _settled_odom(node), degrees, params.get("tolerance") or ROTATE_TOLERANCE_DEG)
+        tolerance, source = _check_tolerance(params.get("tolerance"), "yaw_goal_tolerance", ROTATE_TOLERANCE_DEG,
+                                             lambda rad: round(math.degrees(rad), 1))
+        check = verify_rotation(start_odom, _settled_odom(node), degrees, tolerance)
         if check is None:
             out["odometry"] = {"verified": False, "reason": "no odometry reading before or after the turn"}
         else:
+            check["tolerance_source"] = source
             out["odometry"] = check
             if not check["within_tolerance"]:
                 out["warning"] = (f"turned {check['turned_deg']}° for a {degrees}° request: {abs(check['error_deg'])}° off, "

@@ -2956,8 +2956,9 @@ options:
   --frame FRAME      Coordinate frame for the goal pose (default: map)
   --timeout TIMEOUT  Seconds to wait for navigation to complete (default: 120.0)
   --feedback         Collect and return Nav2 feedback messages in the output
-  --tolerance M      The goal must end within this many metres of the requested position (default
-                     0.15); the result's `odometry` check reports it
+  --tolerance M      The goal must end within this many metres of the requested position (default:
+                     the profile's Nav2 xy_goal_tolerance, else 0.15); the result's `odometry`
+                     check reports it
   --bt FILE          Run this behavior tree (BehaviorTree.CPP v4 XML) instead of bt_navigator's
                      default for this goal; checked first (`nav2 bt validate`), refused if it uses
                      unknown nodes or unbounded loops/retries. Example: references/bt/retry_go.xml
@@ -3017,7 +3018,8 @@ options:
   -h, --help         show this help message and exit
   --timeout TIMEOUT  Seconds to wait for the spin to complete (default: 30)
   --tolerance DEG    The turn must end within this many degrees of the requested angle by odometry
-                     (default 5); the result's `odometry` check reports it
+                     (default: the profile's Nav2 yaw_goal_tolerance, else 5); the result's
+                     `odometry` check reports it
 ```
 
 ### CLI nav2 move-timed
@@ -3250,8 +3252,8 @@ options:
   --action ACTION    NavigateToPose action name
   --timeout TIMEOUT  Action timeout in seconds
   --feedback         Return feedback messages
-  --tolerance M      The place must be reached within this many metres by odometry (default 0.15;
-                     map-frame places)
+  --tolerance M      The place must be reached within this many metres by odometry (default: the
+                     profile's Nav2 xy_goal_tolerance, else 0.15; map-frame places)
 ```
 
 ### CLI nav2 place delete
