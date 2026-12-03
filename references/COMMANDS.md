@@ -26,15 +26,19 @@ options:
 ### CLI plan
 
 ```
-usage: ros2_cli.py plan [-h] [--run] goal [goal ...]
+usage: ros2_cli.py plan [-h] [--run] [--wait-clear SECONDS] [--clear-for SECONDS] goal [goal ...]
 
 positional arguments:
-  goal        Goal text; steps separated by 'then' or ';'
+  goal                  Goal text; steps separated by 'then' or ';'
 
 options:
-  -h, --help  show this help message and exit
-  --run       Execute the plan in one process: mode switch, pre-motion check, command, stop and
-              verify (stops and latches the e-stop on any failure)
+  -h, --help            show this help message and exit
+  --run                 Execute the plan in one process: mode switch, pre-motion check, command,
+                        stop and verify (a failed step ends the run with zero velocity; the e-stop
+                        is never engaged)
+  --wait-clear SECONDS  When an obstacle stops a move part way, wait this long for it to go, then
+                        carry on (default 10; 0 ends the move at once)
+  --clear-for SECONDS   The path must stay free this long before the move resumes (default 1)
 ```
 
 ### CLI notes remember
@@ -135,6 +139,130 @@ options:
   --no-profile       Skip profile camera rotation
 ```
 
+### CLI track
+
+```
+usage: ros2_cli.py track [-h] [--color COLOR] [--hsv HSV]
+                         [--shape {circle,triangle,square,rectangle}] [--marker FAMILY[:DICT]]
+                         [--marker-id MARKER_ID] [--template TEMPLATE] [--detector FILE.py:FUNC]
+                         [--duration DURATION] [--topic TOPIC] [--max-vel MAX_VEL]
+                         [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC] [--info-topic INFO_TOPIC]
+                         [--trace] [--no-search] [--search-turns SEARCH_TURNS]
+                         [--search-speed SEARCH_SPEED] [--no-obstacle-stop]
+                         [--tolerance TOLERANCE] [--hold]
+
+options:
+  -h, --help            show this help message and exit
+  --duration DURATION   Track for at most this many seconds (default 60)
+  --topic TOPIC         Velocity topic (default: the profile's)
+  --max-vel MAX_VEL
+  --max-ang MAX_ANG
+  --image-topic IMAGE_TOPIC
+                        Colour image topic (default: the colour camera)
+  --info-topic INFO_TOPIC
+                        camera_info topic (default: next to the image)
+  --trace               Include what the controller saw and commanded every quarter second
+                        (bearing, turn rate, target width) in the result
+  --no-search           Do not turn to look for the target when it is not in view (default: turn
+                        towards where it was last seen, up to one full turn, then stop)
+  --search-turns SEARCH_TURNS
+                        Give up and stop after searching this many full turns (default 1)
+  --search-speed SEARCH_SPEED
+                        Turning speed while searching, rad/s (default 0.4)
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --tolerance TOLERANCE
+                        Centred when the target is within this many degrees of the image centre
+                        (default 3)
+  --hold                Keep it centred as it moves, until --duration (default: finish once
+                        aligned)
+
+target (one kind):
+  --color COLOR         red, orange, yellow, green, cyan, blue, purple, pink (combine with --shape
+                        to need both)
+  --hsv HSV             Custom colour range h_lo,h_hi,s_min,v_min (OpenCV hue 0-179)
+  --shape {circle,triangle,square,rectangle}
+                        Outline shape (inside the colour when --color is given, else from image
+                        edges)
+  --marker FAMILY[:DICT]
+                        Fiducial marker: aruco[:4x4_50|5x5_100|6x6_250|...] or
+                        apriltag[:36h11|25h9|16h5]
+  --marker-id MARKER_ID
+                        Only the marker with this id
+  --template TEMPLATE   Reference image of the target (matched at several scales)
+  --detector FILE.py:FUNC
+                        Your own detector: FUNC(bgr_image) -> None or (u, v, bottom_row, width_px)
+```
+
+### CLI follow
+
+```
+usage: ros2_cli.py follow [-h] [--color COLOR] [--hsv HSV]
+                          [--shape {circle,triangle,square,rectangle}] [--marker FAMILY[:DICT]]
+                          [--marker-id MARKER_ID] [--template TEMPLATE] [--detector FILE.py:FUNC]
+                          [--duration DURATION] [--topic TOPIC] [--max-vel MAX_VEL]
+                          [--max-ang MAX_ANG] [--image-topic IMAGE_TOPIC]
+                          [--info-topic INFO_TOPIC] [--trace] [--no-search]
+                          [--search-turns SEARCH_TURNS] [--search-speed SEARCH_SPEED]
+                          [--no-obstacle-stop] [--distance DISTANCE] [--until-reached] [--reverse]
+                          [--no-reverse] [--size SIZE] [--camera-height CAMERA_HEIGHT]
+                          [--speed SPEED] [--drive {auto,holonomic,differential}]
+                          [--depth-topic DEPTH_TOPIC] [--no-depth]
+
+options:
+  -h, --help            show this help message and exit
+  --duration DURATION   Follow for at most this many seconds (default 60)
+  --topic TOPIC         Velocity topic (default: the profile's)
+  --max-vel MAX_VEL
+  --max-ang MAX_ANG
+  --image-topic IMAGE_TOPIC
+                        Colour image topic (default: the colour camera)
+  --info-topic INFO_TOPIC
+                        camera_info topic (default: next to the image)
+  --trace               Include what the controller saw and commanded every quarter second
+                        (bearing, turn rate, target width) in the result
+  --no-search           Do not turn to look for the target when it is not in view (default: turn
+                        towards where it was last seen, up to one full turn, then stop)
+  --search-turns SEARCH_TURNS
+                        Give up and stop after searching this many full turns (default 1)
+  --search-speed SEARCH_SPEED
+                        Turning speed while searching, rad/s (default 0.4)
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --distance DISTANCE   Safe distance to keep from the target, metres (default 0.5)
+  --until-reached       Approach: end (success) once the target is at --distance and centred for a
+                        second, instead of keeping the distance until --duration
+  --reverse             Back away when closer than --distance (guarded like any driving; the
+                        default)
+  --no-reverse          Never back away: only drive towards the target
+  --size SIZE           Real width of the target in metres: distance from its apparent size when
+                        depth is unusable
+  --camera-height CAMERA_HEIGHT
+                        Camera height above the floor, metres: distance from the floor line under
+                        the target
+  --speed SPEED         Linear speed cap, m/s (default 0.15; the profile limit still applies)
+  --drive {auto,holonomic,differential}
+                        Whether the base can strafe (default: from the profile)
+  --depth-topic DEPTH_TOPIC
+                        Depth image topic, registered to the colour image: a pixel of one must be
+                        the same scene point in the other (default: the profile's depth source)
+  --no-depth
+
+target (one kind):
+  --color COLOR         red, orange, yellow, green, cyan, blue, purple, pink (combine with --shape
+                        to need both)
+  --hsv HSV             Custom colour range h_lo,h_hi,s_min,v_min (OpenCV hue 0-179)
+  --shape {circle,triangle,square,rectangle}
+                        Outline shape (inside the colour when --color is given, else from image
+                        edges)
+  --marker FAMILY[:DICT]
+                        Fiducial marker: aruco[:4x4_50|5x5_100|6x6_250|...] or
+                        apriltag[:36h11|25h9|16h5]
+  --marker-id MARKER_ID
+                        Only the marker with this id
+  --template TEMPLATE   Reference image of the target (matched at several scales)
+  --detector FILE.py:FUNC
+                        Your own detector: FUNC(bgr_image) -> None or (u, v, bottom_row, width_px)
+```
+
 ### CLI stop
 
 ```
@@ -157,13 +285,17 @@ options:
 ### CLI estop
 
 ```
-usage: ros2_cli.py estop [-h] [--topic TOPIC] [--no-service]
+usage: ros2_cli.py estop [-h] [--topic TOPIC] [--release] [--service SERVICE] [--no-service]
                          [--verify-odom-topic VERIFY_ODOM_TOPIC] [--verify-timeout VERIFY_TIMEOUT]
                          [--velocity-threshold VELOCITY_THRESHOLD]
 
 options:
   -h, --help            show this help message and exit
   --topic TOPIC         Zero only this velocity topic (default: every velocity topic)
+  --release             Release an engaged e-stop service once the emergency is over: refused
+                        while a motion command runs or the robot is not confirmed stationary (zero
+                        velocity is sent and verified first)
+  --service SERVICE     E-stop SetBool service for --release (default: the profile's)
   --no-service          Skip the e-stop service; only publish zero velocity
   --verify-odom-topic VERIFY_ODOM_TOPIC
                         If given, also confirm velocity reads back as zero on this odom topic in
@@ -500,7 +632,8 @@ options:
 ```
 usage: ros2_cli.py topics publish [-h] [--msg-type MSG_TYPE] [--duration DURATION] [--rate RATE]
                                   [--retries RETRIES] [--max-vel MAX_VEL] [--max-ang MAX_ANG]
-                                  [--dry-run]
+                                  [--dry-run] [--obstacle-stop CLEARANCE] [--no-obstacle-stop]
+                                  [--robot-radius ROBOT_RADIUS]
                                   [topic] [msg]
 
 positional arguments:
@@ -519,6 +652,14 @@ options:
   --max-ang MAX_ANG     Clamp angular.z to ±N rad/s before publishing (Twist / TwistStamped only;
                         other message types unaffected)
   --dry-run             Validate topic type and payload without publishing
+
+obstacle stop (on by default for base velocity commands with linear motion):
+  --obstacle-stop CLEARANCE
+                        Free distance in metres to keep from an obstacle (default 0.15); also
+                        refuses to run if the move cannot be guarded
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --robot-radius ROBOT_RADIUS
+                        Footprint radius in metres, when the profile has none
 ```
 
 ### CLI topics pub
@@ -526,7 +667,8 @@ options:
 ```
 usage: ros2_cli.py topics pub [-h] [--msg-type MSG_TYPE] [--duration DURATION] [--rate RATE]
                               [--retries RETRIES] [--max-vel MAX_VEL] [--max-ang MAX_ANG]
-                              [--dry-run]
+                              [--dry-run] [--obstacle-stop CLEARANCE] [--no-obstacle-stop]
+                              [--robot-radius ROBOT_RADIUS]
                               [topic] [msg]
 
 positional arguments:
@@ -545,6 +687,14 @@ options:
   --max-ang MAX_ANG     Clamp angular.z to ±N rad/s before publishing (Twist / TwistStamped only;
                         other message types unaffected)
   --dry-run             Validate topic type and payload without publishing
+
+obstacle stop (on by default for base velocity commands with linear motion):
+  --obstacle-stop CLEARANCE
+                        Free distance in metres to keep from an obstacle (default 0.15); also
+                        refuses to run if the move cannot be guarded
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --robot-radius ROBOT_RADIUS
+                        Footprint radius in metres, when the profile has none
 ```
 
 ### CLI topics publish-sequence
@@ -552,22 +702,66 @@ options:
 ```
 usage: ros2_cli.py topics publish-sequence [-h] [--msg-type MSG_TYPE] [--rate RATE]
                                            [--max-vel MAX_VEL] [--max-ang MAX_ANG] [--dry-run]
+                                           [--obstacle-stop CLEARANCE] [--no-obstacle-stop]
+                                           [--robot-radius ROBOT_RADIUS]
                                            [topic] [messages] [durations]
 
 positional arguments:
-  topic                Topic name to publish to (e.g. /cmd_vel)
-  messages             JSON array of messages
-  durations            JSON array of durations in seconds (message is repeated during each)
+  topic                 Topic name to publish to (e.g. /cmd_vel)
+  messages              JSON array of messages
+  durations             JSON array of durations in seconds (message is repeated during each)
 
 options:
-  -h, --help           show this help message and exit
-  --msg-type MSG_TYPE  Message type (auto-detected if not provided)
-  --rate RATE          Publish rate in Hz (default: 10)
-  --max-vel MAX_VEL    Clamp linear velocity (x/y/z) to ±N m/s before publishing (Twist /
-                       TwistStamped only; other message types unaffected)
-  --max-ang MAX_ANG    Clamp angular.z to ±N rad/s before publishing (Twist / TwistStamped only;
-                       other message types unaffected)
-  --dry-run            Validate topic type and payload without publishing
+  -h, --help            show this help message and exit
+  --msg-type MSG_TYPE   Message type (auto-detected if not provided)
+  --rate RATE           Publish rate in Hz (default: 10)
+  --max-vel MAX_VEL     Clamp linear velocity (x/y/z) to ±N m/s before publishing (Twist /
+                        TwistStamped only; other message types unaffected)
+  --max-ang MAX_ANG     Clamp angular.z to ±N rad/s before publishing (Twist / TwistStamped only;
+                        other message types unaffected)
+  --dry-run             Validate topic type and payload without publishing
+
+obstacle stop (on by default for base velocity commands with linear motion):
+  --obstacle-stop CLEARANCE
+                        Free distance in metres to keep from an obstacle (default 0.15); also
+                        refuses to run if the move cannot be guarded
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --robot-radius ROBOT_RADIUS
+                        Footprint radius in metres, when the profile has none
+```
+
+### CLI topics publish-stream
+
+```
+usage: ros2_cli.py topics publish-stream [-h] [--msg-type MSG_TYPE] [--rate RATE]
+                                         [--max-vel MAX_VEL] [--max-ang MAX_ANG]
+                                         [--idle-timeout IDLE_TIMEOUT] [--duration DURATION]
+                                         [--obstacle-stop CLEARANCE] [--no-obstacle-stop]
+                                         [--robot-radius ROBOT_RADIUS]
+                                         [topic]
+
+positional arguments:
+  topic                 Velocity topic (Twist or TwistStamped)
+
+options:
+  -h, --help            show this help message and exit
+  --msg-type MSG_TYPE   Message type (auto-detected if not provided)
+  --rate RATE           Publish rate in Hz (default: 20); a slow rate is raised so the idle
+                        timeout and the obstacle stop are still checked in time
+  --max-vel MAX_VEL     Required. Clamp linear velocity to ±N m/s
+  --max-ang MAX_ANG     Required. Clamp angular.z to ±N rad/s
+  --idle-timeout IDLE_TIMEOUT
+                        Seconds without a new command after which the robot is commanded to stop
+                        (default 0.4)
+  --duration DURATION   Longest the stream may run, seconds (default 60)
+
+obstacle stop (on by default for base velocity commands with linear motion):
+  --obstacle-stop CLEARANCE
+                        Free distance in metres to keep from an obstacle (default 0.15); also
+                        refuses to run if the move cannot be guarded
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --robot-radius ROBOT_RADIUS
+                        Footprint radius in metres, when the profile has none
 ```
 
 ### CLI topics publish-until
@@ -582,6 +776,9 @@ usage: ros2_cli.py topics publish-until [-h] [--monitor MONITOR] [--field FIELD 
                                         [--msg-type MSG_TYPE]
                                         [--monitor-msg-type MONITOR_MSG_TYPE] [--max-vel MAX_VEL]
                                         [--max-ang MAX_ANG] [--dry-run]
+                                        [--obstacle-stop CLEARANCE] [--until-obstacle]
+                                        [--wait-clear SECONDS] [--clear-for SECONDS]
+                                        [--no-obstacle-stop] [--robot-radius ROBOT_RADIUS]
                                         [topic] [msg]
 
 positional arguments:
@@ -632,6 +829,20 @@ options:
   --max-ang MAX_ANG     Clamp angular.z to ±N rad/s before publishing (Twist / TwistStamped only;
                         other message types unaffected)
   --dry-run             Validate topic type and payload without publishing
+
+obstacle stop (on by default for base velocity commands with linear motion):
+  --obstacle-stop CLEARANCE
+                        Free distance in metres to keep from an obstacle (default 0.15); also
+                        refuses to run if the move cannot be guarded
+  --until-obstacle      Drive until an obstacle: stopping for one is success. The distance
+                        condition (--euclidean --delta N) is the longest the robot may travel
+                        looking for it
+  --wait-clear SECONDS  When an obstacle stops a move part way, wait this long for it to go, then
+                        carry on (default 10; 0 ends the move at once)
+  --clear-for SECONDS   The path must stay free this long before the move resumes (default 1)
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --robot-radius ROBOT_RADIUS
+                        Footprint radius in metres, when the profile has none
 ```
 
 ### CLI services list
@@ -1136,9 +1347,9 @@ options:
                         Max |linear| (m/s) and |angular.z| (rad/s) to call the robot stationary
                         (default: 0.01)
   --source {teleop,nav2}
-                        Velocity input the motion will use: teleop (topics publish*) or nav2 (nav2
-                        go/rotate/mission). With a twist switch, a command on the unselected input
-                        is ignored (default: teleop)
+                        Velocity input the motion will use: teleop (topics publish*, track,
+                        follow) or nav2 (nav2 go/rotate/mission). With a twist switch, a command
+                        on the unselected input is ignored (default: teleop)
   --verbose             Include the full controller description and odometry covariances
 ```
 
@@ -1508,6 +1719,32 @@ options:
   --timeout TIMEOUT  Timeout in seconds (default: 5)
 ```
 
+### CLI doctor
+
+```
+usage: ros2_cli.py doctor [-h] [--report] [--report-failed] [--issues] [--exclude-packages]
+                          [--include-warnings]
+                          {hello,diagnostics} ...
+
+positional arguments:
+  {hello,diagnostics}
+    hello               Check network connectivity between multiple hosts
+    diagnostics         Report per-component hardware health from /diagnostics_agg
+
+options:
+  -h, --help            show this help message and exit
+  --report, -r          Print all report sections in the output
+  --report-failed, -rf  Print report sections for failed checks only
+  --issues              List the incompatible QoS pairs behind a QoSCompatibilityCheck warning
+                        (adds ~6 s)
+  --exclude-packages, -ep
+                        Skip network-bound checks (PackageCheck's version lookup and
+                        PlatformCheck's distro-support lookup) — ~2-3x faster, recommended for
+                        routine health checks
+  --include-warnings, -iw
+                        Treat warnings as failures in the summary
+```
+
 ### CLI doctor hello
 
 ```
@@ -1531,6 +1768,32 @@ options:
   --level LEVEL      Minimum level to show: ok | warn | error | stale (default: ok = show all)
   --topic TOPIC      Diagnostics topic (default: /diagnostics_agg)
   --timeout TIMEOUT  Seconds to wait for a message (default: 5.0)
+```
+
+### CLI wtf
+
+```
+usage: ros2_cli.py wtf [-h] [--report] [--report-failed] [--issues] [--exclude-packages]
+                       [--include-warnings]
+                       {hello,diagnostics} ...
+
+positional arguments:
+  {hello,diagnostics}
+    hello               Check network connectivity between multiple hosts
+    diagnostics         Report per-component hardware health from /diagnostics_agg
+
+options:
+  -h, --help            show this help message and exit
+  --report, -r          Print all report sections in the output
+  --report-failed, -rf  Print report sections for failed checks only
+  --issues              List the incompatible QoS pairs behind a QoSCompatibilityCheck warning
+                        (adds ~6 s)
+  --exclude-packages, -ep
+                        Skip network-bound checks (PackageCheck's version lookup and
+                        PlatformCheck's distro-support lookup) — ~2-3x faster, recommended for
+                        routine health checks
+  --include-warnings, -iw
+                        Treat warnings as failures in the summary
 ```
 
 ### CLI wtf hello
@@ -1812,7 +2075,7 @@ options:
 
 ```
 usage: ros2_cli.py launch new [-h] [--param PARAMS] [--config-path CONFIG_PATH] [--preset PRESET]
-                              [--timeout TIMEOUT]
+                              [--timeout TIMEOUT] [--purpose {operate,test}]
                               package launch_file [args ...]
 
 positional arguments:
@@ -1832,6 +2095,10 @@ options:
   --preset PRESET       Parameter preset name to apply (saved via 'params preset-save'); preset
                         values have lower priority than explicit args and --param
   --timeout TIMEOUT     Timeout for launch to start (default: 30)
+  --purpose {operate,test}
+                        Why the stack is started: `operate` (the robot is to be used: leave it
+                        running) or `test` (a test or measurement: `launch cleanup` kills it when
+                        done). Default: operate
 ```
 
 ### CLI launch list
@@ -1866,6 +2133,15 @@ usage: ros2_cli.py launch kill [-h] session
 
 positional arguments:
   session     Session name to kill
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### CLI launch cleanup
+
+```
+usage: ros2_cli.py launch cleanup [-h]
 
 options:
   -h, --help  show this help message and exit
@@ -2213,7 +2489,7 @@ options:
   -h, --help            show this help message and exit
   --idle-minutes IDLE_MINUTES
                         Exit after this long without a request (default 0: run until `daemon-fast
-                        stop`; auto-started daemons use 30)
+                        stop`; auto-started daemons use 120)
 ```
 
 ### CLI daemon-fast stop
@@ -2398,6 +2674,40 @@ options:
                         Persist the robot namespace on the profile (e.g. /robot1)
   --transport TRANSPORT
                         Persist the active transport profile (e.g. dds, zenoh, rosbridge)
+```
+
+### CLI profile context
+
+```
+usage: ros2_cli.py profile context [-h] [--wait]
+
+options:
+  -h, --help  show this help message and exit
+  --wait      Wait for a scan that is needed (minutes on a big workspace) instead of answering at
+              once from the existing profile while it runs in the background
+```
+
+### CLI profile set-obstacle
+
+```
+usage: ros2_cli.py profile set-obstacle [-h] [--radius RADIUS] [--max-height MAX_HEIGHT]
+                                        [--ignore-source TOPIC] [--add-source TYPE:TOPIC]
+                                        [--no-sensors] [--clear] [--name NAME]
+
+options:
+  -h, --help            show this help message and exit
+  --radius RADIUS       Metres from the base centre to the robot's furthest part
+  --max-height MAX_HEIGHT
+                        3D points above this height (m) are overhead, not obstacles (default 0.5)
+  --ignore-source TOPIC
+                        Range topic the obstacle stop must not use (repeatable)
+  --add-source TYPE:TOPIC
+                        Range topic the scan missed: scan:TOPIC, pointcloud:TOPIC or depth:TOPIC
+                        (repeatable)
+  --no-sensors          Declare that the robot has no range sensor, so it moves without an
+                        obstacle stop
+  --clear               Drop the stored obstacle settings first
+  --name NAME           Robot profile name
 ```
 
 ### CLI profile show
@@ -2651,11 +2961,15 @@ options:
 
 ```
 usage: ros2_cli.py safety heartbeat start [-h] [--timeout TIMEOUT] [--poll POLL]
+                                          [--on-timeout {stop,estop}]
 
 options:
-  -h, --help         show this help message and exit
-  --timeout TIMEOUT  Staleness timeout in seconds
-  --poll POLL        Polling interval in seconds
+  -h, --help            show this help message and exit
+  --timeout TIMEOUT     Staleness timeout in seconds
+  --poll POLL           Polling interval in seconds
+  --on-timeout {stop,estop}
+                        What the watchdog does when the heartbeat goes stale: zero velocity
+                        (default) or engage the e-stop
 ```
 
 ### CLI safety heartbeat stop
@@ -2689,7 +3003,7 @@ options:
 
 ```
 usage: ros2_cli.py nav2 go [-h] [--yaw DEG] [--frame FRAME] [--timeout TIMEOUT] [--feedback]
-                           [--action ACTION]
+                           [--tolerance M] [--bt FILE] [--action ACTION]
                            x y
 
 positional arguments:
@@ -2702,7 +3016,13 @@ options:
   --frame FRAME      Coordinate frame for the goal pose (default: map)
   --timeout TIMEOUT  Seconds to wait for navigation to complete (default: 120.0)
   --feedback         Collect and return Nav2 feedback messages in the output
-  --action ACTION    Cancel only this action server (default: all Nav2 action servers)
+  --tolerance M      The goal must end within this many metres of the requested position (default:
+                     the profile's Nav2 xy_goal_tolerance, else 0.15); the result's `odometry`
+                     check reports it
+  --bt FILE          Run this behavior tree (BehaviorTree.CPP v4 XML) instead of bt_navigator's
+                     default for this goal; checked first (`nav2 bt validate`), refused if it uses
+                     unknown nodes or unbounded loops/retries. Example: references/bt/retry_go.xml
+  --action ACTION    NavigateToPose action server (default: /navigate_to_pose)
 ```
 
 ### CLI nav2 cancel
@@ -2749,7 +3069,7 @@ options:
 ### CLI nav2 rotate
 
 ```
-usage: ros2_cli.py nav2 rotate [-h] [--timeout TIMEOUT] degrees
+usage: ros2_cli.py nav2 rotate [-h] [--timeout TIMEOUT] [--tolerance DEG] degrees
 
 positional arguments:
   degrees            Angle to rotate in degrees (positive = counter-clockwise)
@@ -2757,6 +3077,9 @@ positional arguments:
 options:
   -h, --help         show this help message and exit
   --timeout TIMEOUT  Seconds to wait for the spin to complete (default: 30)
+  --tolerance DEG    The turn must end within this many degrees of the requested angle by odometry
+                     (default: the profile's Nav2 yaw_goal_tolerance, else 5); the result's
+                     `odometry` check reports it
 ```
 
 ### CLI nav2 move-timed
@@ -2764,6 +3087,8 @@ options:
 ```
 usage: ros2_cli.py nav2 move-timed [-h] --duration SEC --speed SPEED
                                    [--direction {fwd,back,left,right}] [--topic TOPIC]
+                                   [--obstacle-stop CLEARANCE] [--no-obstacle-stop]
+                                   [--robot-radius ROBOT_RADIUS]
 
 options:
   -h, --help            show this help message and exit
@@ -2772,6 +3097,14 @@ options:
   --direction {fwd,back,left,right}
                         Movement direction (default: fwd)
   --topic TOPIC         cmd_vel topic override (default: auto-discover)
+
+obstacle stop (on by default for base velocity commands with linear motion):
+  --obstacle-stop CLEARANCE
+                        Free distance in metres to keep from an obstacle (default 0.15); also
+                        refuses to run if the move cannot be guarded
+  --no-obstacle-stop    Drive without obstacle detection. Only when the user asks for that
+  --robot-radius ROBOT_RADIUS
+                        Footprint radius in metres, when the profile has none
 ```
 
 ### CLI nav2 costmap-clear
@@ -2921,6 +3254,18 @@ options:
   -h, --help  show this help message and exit
 ```
 
+### CLI nav2 bt validate
+
+```
+usage: ros2_cli.py nav2 bt validate [-h] file
+
+positional arguments:
+  file        Behavior tree XML file
+
+options:
+  -h, --help  show this help message and exit
+```
+
 ### CLI nav2 place save
 
 ```
@@ -2933,7 +3278,8 @@ positional arguments:
 
 options:
   -h, --help         show this help message and exit
-  --topic TOPIC      Pose topic to sample (default: /amcl_pose or /odom)
+  --topic TOPIC      Pose topic to sample (default: /amcl_pose; without AMCL the SLAM map pose
+                     from TF, then /odometry/filtered)
   --frame FRAME      Reference frame for the place (default: map)
   --x X              Explicit x position
   --y Y              Explicit y position
@@ -2954,7 +3300,9 @@ options:
 ### CLI nav2 place go
 
 ```
-usage: ros2_cli.py nav2 place go [-h] [--action ACTION] [--timeout TIMEOUT] [--feedback] name
+usage: ros2_cli.py nav2 place go [-h] [--action ACTION] [--timeout TIMEOUT] [--feedback]
+                                 [--tolerance M]
+                                 name
 
 positional arguments:
   name               Place name
@@ -2964,6 +3312,8 @@ options:
   --action ACTION    NavigateToPose action name
   --timeout TIMEOUT  Action timeout in seconds
   --feedback         Return feedback messages
+  --tolerance M      The place must be reached within this many metres by odometry (default: the
+                     profile's Nav2 xy_goal_tolerance, else 0.15; map-frame places)
 ```
 
 ### CLI nav2 place delete

@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-import ros2_node  # noqa: E402
+from ros2skill.ros import node as node_cmds  # noqa: E402
 
 PREFIXES = ["/opt/ros/jazzy"]
 
@@ -25,7 +25,7 @@ def remap(*rules):
 
 
 def matches(argv, name="camera", namespace="/"):
-    return ros2_node._is_node_process(argv, name, namespace, PREFIXES)
+    return node_cmds._is_node_process(argv, name, namespace, PREFIXES)
 
 
 class TestIsNodeProcess(unittest.TestCase):
@@ -68,19 +68,19 @@ class TestFindNodePids(unittest.TestCase):
             for pid, name in (("101", "camera"), ("102", "camera_info")):
                 os.mkdir(os.path.join(root, pid))
                 Path(root, pid, "cmdline").write_bytes(("\0".join(remap("__node:=" + name)) + "\0").encode())
-            self.assertEqual(ros2_node._find_node_pids("camera", "/", proc_root=root), [101])
+            self.assertEqual(node_cmds._find_node_pids("camera", "/", proc_root=root), [101])
 
 
 class TestCmdNodesKill(unittest.TestCase):
     def test_no_match_reports_not_killed_and_signals_nothing(self):
         args = argparse.Namespace(node="/camera", confirm=True, timeout=1.0)
         out = io.StringIO()
-        with mock.patch.object(ros2_node.subprocess, "run", side_effect=FileNotFoundError), \
-                mock.patch.object(ros2_node, "_find_node_pids", return_value=[]), \
-                mock.patch.object(ros2_node, "_node_in_graph", return_value=True), \
-                mock.patch.object(ros2_node.os, "kill") as kill, \
+        with mock.patch.object(node_cmds.subprocess, "run", side_effect=FileNotFoundError), \
+                mock.patch.object(node_cmds, "_find_node_pids", return_value=[]), \
+                mock.patch.object(node_cmds, "_node_in_graph", return_value=True), \
+                mock.patch.object(node_cmds.os, "kill") as kill, \
                 contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
-            ros2_node.cmd_nodes_kill(args)
+            node_cmds.cmd_nodes_kill(args)
         self.assertFalse(json.loads(out.getvalue())["killed"])
         kill.assert_not_called()
 
@@ -130,7 +130,7 @@ class TestRemapSemantics(unittest.TestCase):
         self.assertTrue(matches(["python3", "/ws/lib/pkg/camera", "--ros-args"]))
         self.assertTrue(matches(["/usr/bin/python3.12", "-u", "/ws/lib/pkg/camera", "--ros-args"]))
         self.assertTrue(matches(["/ws/lib/pkg/python_bridge", "--ros-args"], name="python_bridge"))
-        self.assertTrue(ros2_node._is_node_process(["/ws/install/pkg/lib/pkg/pythonic_driver"], "pythonic_driver", "/",
+        self.assertTrue(node_cmds._is_node_process(["/ws/install/pkg/lib/pkg/pythonic_driver"], "pythonic_driver", "/",
                                                    ["/ws/install/pkg"]))
 
 
@@ -141,31 +141,31 @@ class TestProcessEnvironment(unittest.TestCase):
             Path(root, "201", "cmdline").write_bytes(b"/other/ws/lib/pkg/camera\0")
             Path(root, "201", "environ").write_bytes(b"HOME=/x\0AMENT_PREFIX_PATH=/other/ws:/opt/ros/jazzy\0")
             with mock.patch.dict(os.environ, {"AMENT_PREFIX_PATH": "/somewhere/else"}):
-                self.assertEqual(ros2_node._find_node_pids("camera", "/", proc_root=root), [201])
+                self.assertEqual(node_cmds._find_node_pids("camera", "/", proc_root=root), [201])
             Path(root, "201", "environ").write_bytes(b"HOME=/x\0")           # no prefix known: not provably ROS
             with mock.patch.dict(os.environ, {"AMENT_PREFIX_PATH": "/somewhere/else"}):
-                self.assertEqual(ros2_node._find_node_pids("camera", "/", proc_root=root), [])
+                self.assertEqual(node_cmds._find_node_pids("camera", "/", proc_root=root), [])
 
     def test_unreadable_environ_falls_back_to_the_cli_prefixes(self):
         with tempfile.TemporaryDirectory() as root:
             os.mkdir(os.path.join(root, "202"))
             Path(root, "202", "cmdline").write_bytes(b"/opt/ros/jazzy/lib/pkg/camera\0")
             with mock.patch.dict(os.environ, {"AMENT_PREFIX_PATH": "/opt/ros/jazzy"}):
-                self.assertEqual(ros2_node._find_node_pids("camera", "/", proc_root=root), [202])
+                self.assertEqual(node_cmds._find_node_pids("camera", "/", proc_root=root), [202])
 
 
 def run_kill(node, found=(), signalled=None, in_graph=False, lifecycle_ok=False):
     args = argparse.Namespace(node=node, confirm=True, timeout=1.0)
     out = io.StringIO()
     run = mock.Mock(returncode=0 if lifecycle_ok else 1)
-    with mock.patch.object(ros2_node.subprocess, "run", return_value=run), \
-            mock.patch.object(ros2_node, "_find_node_pids", return_value=list(found)) as find, \
-            mock.patch.object(ros2_node, "_signal_pids", side_effect=signalled or (lambda pids, sig: list(pids))), \
-            mock.patch.object(ros2_node, "_node_in_graph", return_value=in_graph), \
-            mock.patch.object(ros2_node.time, "sleep"), \
+    with mock.patch.object(node_cmds.subprocess, "run", return_value=run), \
+            mock.patch.object(node_cmds, "_find_node_pids", return_value=list(found)) as find, \
+            mock.patch.object(node_cmds, "_signal_pids", side_effect=signalled or (lambda pids, sig: list(pids))), \
+            mock.patch.object(node_cmds, "_node_in_graph", return_value=in_graph), \
+            mock.patch.object(node_cmds.time, "sleep"), \
             contextlib.redirect_stdout(out):
         try:
-            ros2_node.cmd_nodes_kill(args)
+            node_cmds.cmd_nodes_kill(args)
         except SystemExit:  # output() exits after printing
             pass
     return json.loads(out.getvalue()), find
@@ -205,4 +205,4 @@ class TestKillOutcomes(unittest.TestCase):
             return [] if sig == 0 else list(pids)      # nothing survived the SIGTERM
         out, _ = run_kill("/camera", found=[301], signalled=signalled)
         self.assertTrue(out["killed"])
-        self.assertEqual([c for c in calls if c[1] == ros2_node.signal.SIGKILL], [([], ros2_node.signal.SIGKILL)])
+        self.assertEqual([c for c in calls if c[1] == node_cmds.signal.SIGKILL], [([], node_cmds.signal.SIGKILL)])

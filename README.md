@@ -8,11 +8,11 @@
 agent -> ros2_cli.py -> rclpy -> ROS 2 graph
 ```
 
-The agent reads `SKILL.md` (short) and loads `references/` on demand. Static facts (topics, limits, frames, controllers) come from a robot profile built once from the workspace; live calls are for runtime state only. Motion is closed loop with velocity limits, a pre-motion check (controller, odometry, e-stop, drive mode, battery), one motion command at a time, and an `estop` that works on robots with a twist switch.
+The agent reads `SKILL.md` (short) and loads `references/` on demand. Static facts (topics, limits, frames, controllers, range sensors) come from a robot profile built from the workspace and loaded into the agent's context with the skill; live calls are for runtime state only. Motion is closed loop with velocity limits, a pre-motion check (controller, odometry, e-stop, drive mode, battery), one motion command at a time, an obstacle stop, and an `estop` that works on robots with a twist switch.
 
 ## Install
 
-Needs python3, `rclpy`, a sourced ROS 2 environment (Kilted or Jazzy), and `tmux` for `launch`/`run`. Optional: `opencv-python` + `numpy` (`topics capture-image`), `requests` (`discord_tools.py`).
+Needs python3, `rclpy`, a sourced ROS 2 environment (Kilted or Jazzy), and `tmux` for `launch`/`run`. Optional: `opencv-python` + `numpy` (`topics capture-image`, `follow`), `requests` (`discord_tools.py`).
 
 ```bash
 git clone https://github.com/adityakamath/ros2-skill ~/.claude/skills/ros2-skill
@@ -20,11 +20,19 @@ source /opt/ros/$ROS_DISTRO/setup.bash
 python3 ~/.claude/skills/ros2-skill/scripts/ros2_cli.py version
 ```
 
-Then ask Claude, e.g. "what topics are there?", "drive forward 1 m", "look around", "stop". Build the profile once with `profile scan --name <robot>` (the agent does this when none exists). `ros2_cli.py --help` lists every command; [`references/COMMANDS.md`](references/COMMANDS.md) is generated from it.
+Then ask Claude, e.g. "what topics are there?", "drive forward 1 m", "look around", "stop". The profile is created and kept up to date when the skill loads (`profile context`); `profile scan --name <robot>` builds one by hand. `ros2_cli.py --help` lists every command; [`references/COMMANDS.md`](references/COMMANDS.md) is generated from it.
 
 ## Speed
 
-`plan "<goal>" --run` compiles and runs a plain goal in one call. The fast daemon (`daemon-fast`, started automatically on the first command that benefits, 30-minute idle exit, `ROS2_SKILL_NO_FASTD=1` to disable) keeps the sensors and the velocity publisher warm: `snapshot` and `look` answer in about 0.3 s, and a closed-loop move starts about 0.15 s after the command. Halting a daemon-hosted move works from Ctrl-C, `kill`, `estop`, or a lost daemon (the controller's `cmd_vel_timeout` ends it); see `references/RULES-MOTION.md`.
+`plan "<goal>" --run` compiles and runs a plain goal in one call. The fast daemon (`daemon-fast`, started automatically on the first command that benefits, 120-minute idle exit, `ROS2_SKILL_NO_FASTD=1` to disable) keeps the sensors and the velocity publisher warm: `snapshot`, `look` and the read-only commands (`topics`, `services`, `actions`, `lifecycle`, `tf`, `params`, `nav2 status`, `system battery`) answer in about 0.3 s instead of 1-5 s, a closed-loop move starts about 0.15 s after the command, and `track` / `follow` run inside the daemon and start in about 0.6 s instead of 3 s. Halting a daemon-hosted move works from Ctrl-C, `kill`, `estop`, or a lost daemon (the controller's `cmd_vel_timeout` ends it); see `references/RULES-MOTION.md`.
+
+## Obstacle stop
+
+Every base command with a linear velocity checks the whole path it is about to sweep in every LaserScan, point cloud and depth image the profile lists, and watches a running Nav2 collision monitor. It does not start towards an obstacle, stops short of one (a distance move then waits up to 10 s for it to go and carries on; `--wait-clear`, `--clear-for`), and stops when a sensor watching the way is lost (dropped frames get a short grace while another still watches). If the profile knows no range sensor, the move is refused (`--no-obstacle-stop` per command, or `profile set-obstacle --no-sensors` for a robot without any). A single guarded velocity message is zeroed after 0.5 s. "Drive forward until obstacle" is one call. It needs `numpy` (installed with ROS 2). It is not a safety-rated function: it cannot see what no sensor sees, and does not cover turning on the spot or Nav2 goals. See `references/RULES-MOTION.md` Rule 25.
+
+## Following a target
+
+`track` and `follow` are different: `track` finds a visual target (turning on the spot to search) and points the camera at it until it is centred within a tolerance, without driving; `follow` is tracking plus driving until the target is a set safe distance away, then keeping it. `follow` blends forward, strafe and turn into one smooth velocity (through `topics publish-stream`, so the limits, obstacle stop and `estop` apply). Targets: `--color`, `--shape`, `--marker aruco|apriltag`, `--template IMAGE`, or your own `--detector FILE.py:FUNC`. A run stays on the object it first locked onto (three frames in a row, and for a colour target its own shade), so other things of a similar colour do not draw it away. See `references/EXAMPLES.md` and Rule 26 in `references/RULES-MOTION.md`.
 
 ## Layout
 
@@ -32,10 +40,11 @@ Then ask Claude, e.g. "what topics are there?", "drive forward 1 m", "look aroun
 |---|---|
 | `SKILL.md` | What Claude loads: rules index, hard constraints, core commands |
 | `references/` | `RULES-*.md` (conduct, preflight, motion, diagnostics, intent map), `GUIDES.md`, `PROFILE.md`, `EXAMPLES.md`, generated `COMMANDS.md` |
-| `scripts/` | `ros2_cli.py` (entry point and dispatch) plus one module per command group; `gen_commands_doc.py` regenerates `COMMANDS.md` |
+| `scripts/` | `ros2_cli.py` (the only entry point: parser and dispatch), `gen_commands_doc.py` (regenerates `COMMANDS.md`), `discord_tools.py`, and the `ros2skill/` package |
+| `scripts/ros2skill/` | `core/` (shared helpers, safety policy, pre-motion check, `snapshot`/`look`, doctor, notes), `ros/` (topics, nodes, services, actions, parameters, controllers, lifecycle, components, packages, bags, logs), `motion/` (motion core, obstacle stop, `plan`), `vision/` (`follow`), `nav/` (Nav2, missions, TF), `profile/` (robot profile, obstacle sensing, capabilities), `process/` (launch, run, Foxglove, ROS daemon, safety watchdog), `fastd/` (the fast daemon and the moves it hosts); `paths.py` has every path the skill uses |
 | `tests/` | Unit tests, evals (`tests/evals/`), opt-in live and smoke tests |
 
-Generated at runtime inside the skill directory (gitignored): `.artifacts/` (captures, missions, places), `.presets/` (parameter presets, `safety.json`), `.profiles/`, `.fastd/`.
+Generated at runtime inside the skill directory (gitignored): `.artifacts/` (captures, missions, places), `.presets/` (parameter presets, `safety.json`), `.profiles/` (profiles; a scan that runs in the background leaves `scan.log` there), `.fastd/`.
 
 ## Tests
 
@@ -60,4 +69,4 @@ After changing a command's flags, run `python3 scripts/gen_commands_doc.py` (a t
 
 ## Credits
 
-Adapted from [ros-skill](https://github.com/lpigeon/ros-skill) by [@lpigeon](https://github.com/lpigeon). Apache-2.0. History: [CHANGELOG.md](CHANGELOG.md).
+Adapted from [ros-skill](https://github.com/lpigeon/ros-skill) by [@lpigeon](https://github.com/lpigeon). Apache-2.0.

@@ -57,9 +57,9 @@ A successful report (one line to the user: `moved_m`, `ok`):
 Reports that need a decision (see RULES-DIAGNOSTICS.md, "Fields that explain a motion result"):
 
 ```json
-// A limiter cut the speed: the robot is stopped normally, the e-stop is NOT latched. Do not retry blindly.
+// A limiter cut the speed: the robot is stopped with zero velocity. Do not retry blindly.
 {"ok": false, "cause": {"commanded_mps": 0.2, "executed_mps": 0.025, "limiter_node": "collision_monitor"},
- "estop": "not latched: stopped normally (the move was limited downstream)"}
+ "stop": "stopped with zero velocity (the move was limited downstream)"}
 
 // Finished, but a limiter was throttling it (0.2 m took 9.5 s): report it
 {"result": {"success": true, "slow": {"commanded_mps": 0.2, "average_mps": 0.021, "duration_s": 9.5}}}
@@ -94,6 +94,27 @@ python3 scripts/ros2_cli.py daemon-fast stop                  # stops it; the ne
 ROS2_SKILL_NO_FASTD=1 python3 scripts/ros2_cli.py plan "move forward 0.1 m" --run   # same result, per-call path
 python3 scripts/ros2_cli.py estop                             # also halts a move hosted by the daemon
 ```
+
+---
+
+### Tracking and following an object (visual servoing on a holonomic base)
+
+```bash
+CLI track --color purple                                    # find it (turns to search) and point the camera at it; no driving
+CLI track --marker aruco --marker-id 7 --tolerance 2 --hold   # keep it within 2 degrees of centre until --duration
+CLI follow --color purple --distance 0.25 --duration 60      # track it AND drive to 0.25 m, then keep that distance
+CLI follow --color purple --distance 0.3 --until-reached      # approach: drive to 0.3 m, then finish (success: ended_by reached)
+CLI follow --color purple --distance 0.6 --no-reverse         # keep 0.6 m, but never back away (the default also backs away when closer)
+CLI follow --shape circle --color red                         # a red ball (shape inside the colour)
+CLI follow --marker aruco:4x4_50 --marker-id 7 --size 0.10    # a fiducial; --size lets it judge distance from the marker's width
+CLI follow --template cup.png                                 # a reference image
+CLI follow --detector ./mydetector.py:find                    # your own: find(bgr) -> None or (u, v, bottom_row, width_px)
+CLI plan "follow the purple box at 0.25 m for 30 s" --run
+CLI plan "find the purple box and track it until I tell you to stop" --run   # track, then keep it centred (--hold, up to 30 min)
+CLI plan "find the purple box and follow it at 0.3 m until I tell you to stop" --run    # same, from a plain goal
+```
+
+`follow` blends forward, strafe and turn into one smooth command (damped, slew-limited), drives it through `publish-stream` (limits, obstacle stop, `estop`), turns on the spot towards where the target left the view to find it again (one full turn by default, or `--search-turns N`, then stops with `ended_by: "target not found"`), ends after `--duration`, and reports `target_seen_frames`, `final_bearing_deg` and `final_distance_m`. Distance comes from depth, else `--size`, else the floor line under the target (`--camera-height`). A run stays on the object it first locked onto (RULES-MOTION Rule 26). For any other control law, feed `publish-stream` yourself (RULES-MOTION Rule 26).
 
 ---
 
@@ -229,14 +250,14 @@ If multiple camera topics are found, prefer the one matching the user's context 
 # Single-shot publish
 python3 scripts/ros2_cli.py topics publish <TOPIC> '{"data": true}'
 
-# Publish for a duration (preferred for velocity commands)
+# Publish for a duration (preferred for velocity commands). <V>/<W> are the profile's limits
 python3 scripts/ros2_cli.py topics publish <CMD_VEL_TOPIC> \
-  '{"linear":{"x":0.3,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}' --duration 3
+  '{"linear":{"x":0.3,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}' --duration 3 --max-vel <V> --max-ang <W>
 
 # Publish using TwistStamped (if topics type returns TwistStamped)
 python3 scripts/ros2_cli.py topics publish <CMD_VEL_TOPIC> \
   '{"header":{"stamp":{"sec":0},"frame_id":""},"twist":{"linear":{"x":0.3,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}}' \
-  --duration 3
+  --duration 3 --max-vel <V> --max-ang <W>
 
 # Stop the robot (publish zero velocity)
 python3 scripts/ros2_cli.py topics publish <CMD_VEL_TOPIC> \
@@ -275,7 +296,7 @@ python3 scripts/ros2_cli.py estop --topic <CMD_VEL_TOPIC>
 ```bash
 python3 scripts/ros2_cli.py topics publish-until <VEL_TOPIC> \
   '{"linear":{"x":0.2,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}' \
-  --monitor <ODOM_TOPIC> --field pose.pose.position.x --delta 1.0 --timeout 30
+  --monitor <ODOM_TOPIC> --field pose.pose.position --euclidean --delta 1.0 --timeout 30 --max-vel <V> --max-ang <W>
 ```
 
 ### Drive 2 m along a curved path (Euclidean distance in XY)
@@ -284,14 +305,14 @@ python3 scripts/ros2_cli.py topics publish-until <VEL_TOPIC> \
   '{"linear":{"x":0.2,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0.2}}' \
   --monitor <ODOM_TOPIC> \
   --field pose.pose.position.x pose.pose.position.y \
-  --euclidean --delta 2.0 --timeout 60
+  --euclidean --delta 2.0 --timeout 60 --max-vel <V> --max-ang <W>
 ```
 
 ### Drive with auto-computed deceleration zone (smooth stop)
 ```bash
 python3 scripts/ros2_cli.py topics publish-until <VEL_TOPIC> \
   '{"linear":{"x":0.4,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}' \
-  --monitor <ODOM_TOPIC> --field pose.pose.position.x --delta 5.0 --timeout 60
+  --monitor <ODOM_TOPIC> --field pose.pose.position --euclidean --delta 5.0 --timeout 60 --max-vel <V> --max-ang <W>
 # Deceleration zone is auto-computed from velocity and node params.
 # To override: add --slow-last 0.5 --slow-factor 0.3
 ```
@@ -300,26 +321,35 @@ python3 scripts/ros2_cli.py topics publish-until <VEL_TOPIC> \
 ```bash
 python3 scripts/ros2_cli.py topics publish-until <VEL_TOPIC> \
   '{"linear":{"x":0},"angular":{"z":0.5}}' \
-  --monitor <ODOM_TOPIC> --rotate 90 --degrees --timeout 30
+  --monitor <ODOM_TOPIC> --rotate 90 --degrees --timeout 30 --max-vel <V> --max-ang <W>
 ```
 
 ### Rotate 90° CW / right (negative --rotate, negative angular.z)
 ```bash
 python3 scripts/ros2_cli.py topics publish-until <VEL_TOPIC> \
   '{"linear":{"x":0},"angular":{"z":-0.5}}' \
-  --monitor <ODOM_TOPIC> --rotate -90 --degrees --timeout 30
+  --monitor <ODOM_TOPIC> --rotate -90 --degrees --timeout 30 --max-vel <V> --max-ang <W>
 ```
 
-### Stopping near an obstacle
+### Drive until an obstacle (whole scan / point cloud / depth, from the profile)
+```bash
+python3 scripts/ros2_cli.py plan "drive forward until obstacle" --run
+python3 scripts/ros2_cli.py plan "back up until you are 30 cm from the wall, up to 2 m" --run
 
-Not supported. `--above` / `--below` watch a single field, such as one LiDAR beam, so they are not an obstacle stop (RULES-MOTION.md Rule 25). Drive a fixed distance, or send a Nav2 goal.
+# The same as one command; --delta is the most it may drive
+python3 scripts/ros2_cli.py topics publish-until <VEL_TOPIC> \
+  '{"linear":{"x":0.2,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}' \
+  --monitor <ODOM_TOPIC> --field pose.pose.position --euclidean --delta 5.0 \
+  --until-obstacle --obstacle-stop 0.2 --timeout 60 --max-vel <V> --max-ang <W>
+```
+Every linear move stops for obstacles; `--until-obstacle` makes meeting one the goal (RULES-MOTION.md Rule 25).
 
 ### Open-loop fallback (no odometry available)
 ```bash
 # Move forward for 3 seconds, then stop — no distance guarantee
 python3 scripts/ros2_cli.py topics publish-sequence <VEL_TOPIC> \
   '[{"linear":{"x":0.3,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}},{"linear":{"x":0,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}]' \
-  '[3.0, 0.5]'
+  '[3.0, 0.5]' --max-vel <V> --max-ang <W>
 ```
 
 ---
@@ -597,7 +627,7 @@ python3 scripts/ros2_cli.py topics battery --topic <BATTERY_TOPIC>
 
 ## 13. Launch Management
 
-> Under Claude, the user starts, restarts and kills processes: the agent gives them the command (SKILL.md hard constraint 1). `list` is read-only.
+> Under Claude, the stack is started when the user asks or when it is down and needed, then left running; it is killed or restarted only when the user asks or it has failed (SKILL.md hard constraint 1). `list` is read-only.
 
 ```bash
 # List running launch sessions
@@ -629,7 +659,7 @@ python3 scripts/ros2_cli.py launch foxglove 9000
 
 ## 14. Run Management
 
-> Under Claude, the user starts, restarts and kills processes: the agent gives them the command (SKILL.md hard constraint 1). `list` is read-only.
+> Under Claude, the stack is started when the user asks or when it is down and needed, then left running; it is killed or restarted only when the user asks or it has failed (SKILL.md hard constraint 1). `list` is read-only.
 
 ```bash
 # List running run sessions
@@ -637,9 +667,6 @@ python3 scripts/ros2_cli.py run list
 
 # Run a ROS 2 executable in a tmux session
 python3 scripts/ros2_cli.py run new <PACKAGE> <EXECUTABLE>
-
-# Run with arguments
-python3 scripts/ros2_cli.py run new <PACKAGE> <EXECUTABLE> --ros-args -p speed:=1.0
 
 # Run with inline parameters
 python3 scripts/ros2_cli.py run new <PACKAGE> <EXECUTABLE> --params "speed:=1.0,max_vel:=2.0"
@@ -681,19 +708,19 @@ python3 scripts/ros2_cli.py component types
 
 ```bash
 # List all running containers and their loaded components
-component list
+python3 scripts/ros2_cli.py component list
 
 # Load a composable node into a container
-component load /my_container demo_nodes_cpp demo_nodes_cpp::Talker
+python3 scripts/ros2_cli.py component load /my_container demo_nodes_cpp demo_nodes_cpp::Talker
 
 # Load with overridden node name
-component load /my_container demo_nodes_cpp demo_nodes_cpp::Talker --node-name my_talker
+python3 scripts/ros2_cli.py component load /my_container demo_nodes_cpp demo_nodes_cpp::Talker --node-name my_talker
 
 # Unload a component by its unique_id (from component list or component load output)
-component unload /my_container 1
+python3 scripts/ros2_cli.py component unload /my_container 1
 ```
 
-**Standalone** (start container + load in one command). The user runs these two commands (SKILL.md hard constraint 1):
+**Standalone** (start container + load in one command). Start one when the task needs it and remove what was started only for a test (SKILL.md hard constraint 1):
 ```bash
 python3 scripts/ros2_cli.py component standalone demo_nodes_cpp demo_nodes_cpp::Talker
 # → starts /standalone_talker container in tmux, loads Talker, returns session + unique_id
@@ -790,7 +817,7 @@ python3 scripts/ros2_cli.py safety block system shutdown        # blocklist a co
 python3 scripts/ros2_cli.py safety validate --topic /cmd_vel --msg '{"linear":{"x":1.0,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}'
 python3 scripts/ros2_cli.py safety reset --yes
 
-# Heartbeat: a tmux watchdog estops if no ping arrives within the timeout
+# Heartbeat: a tmux watchdog zeroes velocity if no ping arrives within the timeout (--on-timeout estop engages the e-stop)
 python3 scripts/ros2_cli.py safety heartbeat start --timeout 5 --poll 1
 python3 scripts/ros2_cli.py safety heartbeat ping
 python3 scripts/ros2_cli.py safety heartbeat status
@@ -887,3 +914,15 @@ python3 scripts/ros2_cli.py --retries 3 lifecycle get <NODE_NAME>
 # Combine: 10 s per attempt, 3 total attempts
 python3 scripts/ros2_cli.py --timeout 10 --retries 3 services call <SERVICE_NAME> '{}'
 ```
+
+
+## Run a goal with your own behavior tree
+
+Write a BehaviorTree.CPP v4 XML for the task (start from `references/bt/retry_go.xml`: navigate, and on a stall clear the costmaps, back up 0.2 m and retry at most twice), check it, then send the goal with it. `bt_navigator` runs the tree at tick rate with no model call per step; the motion lock, battery gate and obstacle stop still apply.
+
+```bash
+python3 scripts/ros2_cli.py nav2 bt validate references/bt/retry_go.xml
+python3 scripts/ros2_cli.py nav2 go 0.5 0.0 --bt references/bt/retry_go.xml --timeout 60
+```
+
+`validate` refuses unknown nodes, retries or loops without a bound, `KeepRunningUntilFailure`, and waits or backups beyond the limits; `nav2 go --bt` runs the same check and sends nothing if it fails.

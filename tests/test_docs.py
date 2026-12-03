@@ -47,7 +47,7 @@ class TestDocs(unittest.TestCase):
         tree = _tree(build_parser())
         bad = []
         for doc in DOCS:
-            if doc.name in ("COMMANDS.md", "CHANGELOG.md"):
+            if doc.name in ("COMMANDS.md",):
                 continue
             for lineno, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
                 for m in re.finditer(r"(?:python3\s+\S*ros2_cli\.py|(?:^|[`;(]\s*)CLI)\s+([a-z0-9-]+)(?:\s+([a-z][a-z0-9-]*))?", line):
@@ -95,11 +95,40 @@ class TestHardConstraintReferences(unittest.TestCase):
         section = skill.split("## Hard constraints", 1)[1].split("\n## ", 1)[0]
         items = {int(m.group(1)): m.group(2) for m in re.finditer(r"^(\d+)\. (.*)$", section, re.M)}
         self.assertIn(1, items)
-        self.assertIn("Processes are the user's", items[1])
+        self.assertIn("The skill starts and stops the robot stack", items[1])
         for command in ("nodes kill", "launch new", "run new", "component standalone", "foxglove"):
             self.assertIn(command, items[1], f"hard constraint 1 must list `{command}`")
         for doc in DOCS:
             for number in re.findall(r"hard constraint (\d+)", doc.read_text(encoding="utf-8"), re.I):
                 self.assertIn(int(number), items, f"{doc.name} cites hard constraint {number}, which SKILL.md does not have")
                 if doc.name != "SKILL.md" and int(number) == 1:
-                    self.assertIn("Processes are the user's", items[1])
+                    self.assertIn("The skill starts and stops the robot stack", items[1])
+
+
+class TestEntryPointsHaveHelp(unittest.TestCase):
+    """Every module the skill launches as ``python3 -m`` or by path answers --help without doing its job."""
+
+    def test_help_exits_cleanly_and_starts_nothing(self):
+        import subprocess
+        import sys
+        scripts = ROOT / "scripts"
+        env = dict(__import__("os").environ, PYTHONPATH=str(scripts))
+        for argv in (["-m", "ros2skill.fastd.daemon"], ["-m", "ros2skill.nav.mission"], ["-m", "ros2skill.process.watchdog"],
+                     ["-m", "ros2skill.profile.capabilities"], [str(scripts / "gen_commands_doc.py")],
+                     [str(scripts / "discord_tools.py")], [str(scripts / "ros2_cli.py")]):
+            out = subprocess.run([sys.executable, *argv, "--help"], capture_output=True, text=True, timeout=20, env=env)
+            self.assertEqual(out.returncode, 0, (argv, out.stderr[-300:]))
+            self.assertIn("usage", out.stdout.lower(), argv)
+
+
+class TestRenameLeftNothingBehind(unittest.TestCase):
+    """The module rename must not have touched strings that only look like module names."""
+
+    def test_no_xml_tag_or_file_name_was_rewritten_into_a_module_path(self):
+        import re
+        offenders = []
+        for path in (ROOT / "scripts").rglob("*.py"):
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if re.search(r"""iter\(["']ros2skill|join\([^)]*["']ros2skill/""", line):
+                    offenders.append(f"{path.name}:{n}")
+        self.assertEqual(offenders, [])

@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from ros2_robot_config import extract_robot_config
+from ros2skill.core.config import extract_robot_config
 
 FILES = {
     "toggles.yaml": {"/**/bool_toggle_node": {"ros__parameters": {
@@ -61,10 +61,10 @@ class TestProfileWildcards(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            import ros2_profile
+            from ros2skill.profile import profile
         except Exception as exc:  # no ROS 2 environment
             raise unittest.SkipTest(f"ros2_profile not importable: {exc}")
-        cls.mod = ros2_profile
+        cls.mod = profile
 
     def test_find_node_block_matches_wildcard_namespace(self):
         data = {"/**/ekf_node": {"ros__parameters": {"frequency": 30.0}}}

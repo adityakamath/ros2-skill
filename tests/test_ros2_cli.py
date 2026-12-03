@@ -134,6 +134,10 @@ MINIMAL_ARGS = [
     ("topics",   "subscribe",        ["topics", "subscribe", "/t"]),
     ("topics",   "publish",          ["topics", "publish", "/t", "{}"]),
     ("topics",   "publish-sequence", ["topics", "publish-sequence", "/t", "[]", "[]"]),
+    ("launch",   "cleanup",          ["launch", "cleanup"]),
+    ("follow",   None,               ["follow", "--color", "purple"]),
+    ("track",    None,               ["track", "--color", "purple"]),
+    ("topics",   "publish-stream",   ["topics", "publish-stream", "/t", "--max-vel", "0.1", "--max-ang", "0.5"]),
     ("topics",   "publish-until",    ["topics", "publish-until", "/t", "{}", "--monitor", "/m", "--field", "x", "--delta", "1"]),
     ("topics",   "echo-once",        ["topics", "echo-once", "/t"]),
     ("topics",   "depth-point",      ["topics", "depth-point", "--topic", "/depth", "--u", "320", "--v", "240"]),
@@ -315,6 +319,8 @@ MINIMAL_ARGS = [
     ("profile",  "ls",       ["profile", "ls"]),
     ("profile",  "annotate", ["profile", "annotate", "test annotation"]),
     ("profile",  "set-camera-rotation", ["profile", "set-camera-rotation", "oak", "90"]),
+    ("profile",  "context",    ["profile", "context"]),
+    ("profile",  "set-obstacle", ["profile", "set-obstacle", "--radius", "0.2"]),
     ("profile",  "set-safety-overlay", ["profile", "set-safety-overlay", "--json", "{}"]),
     ("profile",  "set-context", ["profile", "set-context", "--namespace", "/robot1", "--transport", "zenoh"]),
     # nav2
@@ -326,6 +332,7 @@ MINIMAL_ARGS = [
     ("nav2", "initial-pose",   ["nav2", "initial-pose", "1.0", "2.0"]),
     ("nav2", "move-timed",    ["nav2", "move-timed", "--duration", "2.0", "--speed", "0.3"]),
     ("nav2", "costmap-clear", ["nav2", "costmap-clear"]),
+    ("nav2", "bt", ["nav2", "bt", "validate", "references/bt/retry_go.xml"]),
     # foxglove
     ("foxglove", "start",    ["foxglove", "start"]),
     ("foxglove", "stop",     ["foxglove", "stop"]),
@@ -446,8 +453,8 @@ class TestProfileSafetyOverlay(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_safety
-        cls.ros2_safety = ros2_safety
+        from ros2skill.core import safety as safety_policy
+        cls.ros2_safety = safety_policy
 
     def test_profile_overlay_merges_into_runtime_safety_config(self):
         with tempfile.TemporaryDirectory() as tempdir:
@@ -483,8 +490,8 @@ class TestKillSessionGraceful(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_utils
-        cls.mod = ros2_utils
+        from ros2skill.core import utils
+        cls.mod = utils
 
     def test_sends_ctrl_c_before_hard_kill(self):
         commands = []
@@ -537,8 +544,8 @@ class TestDiagLevel(unittest.TestCase):
     def test_byte_level_arriving_as_a_list_is_handled(self):
         if not check_rclpy_available():
             self.skipTest("rclpy not available")
-        import ros2_topic
-        parsed = ros2_topic._parse_diag_array({"status": [{"level": [2], "name": "motor", "message": "hot"}]})
+        from ros2skill.ros import topic as topic_cmds
+        parsed = topic_cmds._parse_diag_array({"status": [{"level": [2], "name": "motor", "message": "hot"}]})
         self.assertEqual(parsed[0]["level"] if isinstance(parsed, list) else parsed["status"][0]["level"], 2)
 
 
@@ -678,9 +685,9 @@ class TestDiagnosticsParsing(unittest.TestCase):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         import ros2_cli
-        import ros2_topic
+        from ros2skill.ros import topic as topic_cmds
         cls.ros2_cli = ros2_cli
-        cls.ros2_topic = ros2_topic
+        cls.ros2_topic = topic_cmds
         cls.parser = ros2_cli.build_parser()
 
     def test_diag_parsing_and_logic(self):
@@ -732,13 +739,13 @@ class TestFastDaemonIntrospection(unittest.TestCase):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         import ros2_cli
-        import ros2_topic
-        import ros2_service
-        import ros2_action
+        from ros2skill.ros import topic as topic_cmds
+        from ros2skill.ros import service as service_cmds
+        from ros2skill.ros import action as action_cmds
         cls.ros2_cli = ros2_cli
-        cls.ros2_topic = ros2_topic
-        cls.ros2_service = ros2_service
-        cls.ros2_action = ros2_action
+        cls.ros2_topic = topic_cmds
+        cls.ros2_service = service_cmds
+        cls.ros2_action = action_cmds
 
     def test_topic_and_service_fast_paths(self):
         from types import SimpleNamespace
@@ -789,9 +796,9 @@ class TestBatteryParsing(unittest.TestCase):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         import ros2_cli
-        import ros2_topic
+        from ros2skill.ros import topic as topic_cmds
         cls.ros2_cli = ros2_cli
-        cls.ros2_topic = ros2_topic
+        cls.ros2_topic = topic_cmds
         cls.parser = ros2_cli.build_parser()
 
     def test_battery_parsing_and_logic(self):
@@ -850,10 +857,10 @@ class TestGlobalOverrides(unittest.TestCase):
         self.assertEqual(args3.retries, 1)
         self.assertFalse(hasattr(args3, "timeout"))
         # Retry loop
-        with patch("ros2_service.rclpy"), \
-             patch("ros2_service.output"), \
-             patch("ros2_service.ROS2CLI") as mock_node_cls:
-            import ros2_service
+        with patch("ros2skill.ros.service.rclpy"), \
+             patch("ros2skill.ros.service.output"), \
+             patch("ros2skill.ros.service.ROS2CLI") as mock_node_cls:
+            from ros2skill.ros import service as service_cmds
             mock_client = MagicMock()
             mock_client.wait_for_service.side_effect = [False, False, True]
             mock_node_cls.return_value.create_client.return_value = mock_client
@@ -863,8 +870,8 @@ class TestGlobalOverrides(unittest.TestCase):
             svc_args = SimpleNamespace(service="/s", service_type="std_srvs/srv/Empty",
                                        extra_request=None, request="{}", timeout=1.0,
                                        retries=3, global_timeout=None)
-            with patch("ros2_service.get_srv_type"), patch("ros2_service.time"):
-                ros2_service.cmd_services_call(svc_args)
+            with patch("ros2skill.ros.service.get_srv_type"), patch("ros2skill.ros.service.time"):
+                service_cmds.cmd_services_call(svc_args)
             self.assertEqual(mock_client.wait_for_service.call_count, 3)
 
 
@@ -1015,8 +1022,8 @@ class TestRotationMath(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_topic
-        cls.ros2_topic = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.ros2_topic = topic_cmds
 
     def test_math_helpers(self):
         import math
@@ -1106,10 +1113,10 @@ class TestBagParsing(unittest.TestCase):
 
 
 class TestBagMetadataLogic(unittest.TestCase):
-    """Pure-Python logic tests for ros2_bag helpers.
+    """Pure-Python logic tests for bag_cmds helpers.
 
-    No rclpy calls are made by the functions under test, but ros2_utils
-    (imported by ros2_bag) calls sys.exit(1) when rclpy is absent, so the
+    No rclpy calls are made by the functions under test, but utils
+    (imported by bag_cmds) calls sys.exit(1) when rclpy is absent, so the
     rclpy guard is still required to import the module safely.
     """
 
@@ -1117,8 +1124,8 @@ class TestBagMetadataLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_bag
-        cls.ros2_bag = ros2_bag
+        from ros2skill.ros import bag as bag_cmds
+        cls.ros2_bag = bag_cmds
 
     def test_bag_metadata_logic(self):
         """_ns_to_sec conversions; _parse_metadata from dir, yaml path, and empty dir."""
@@ -1261,10 +1268,10 @@ class TestPkgParsing(unittest.TestCase):
 
 
 class TestPkgLogic(unittest.TestCase):
-    """Pure-Python logic tests for ros2_pkg with mocked ament_index_python.
+    """Pure-Python logic tests for pkg_cmds with mocked ament_index_python.
 
-    No rclpy calls are made by the functions under test, but ros2_utils
-    (imported by ros2_pkg) calls sys.exit(1) when rclpy is absent, so the
+    No rclpy calls are made by the functions under test, but utils
+    (imported by pkg_cmds) calls sys.exit(1) when rclpy is absent, so the
     rclpy guard is still required to import the module safely.
     """
 
@@ -1272,8 +1279,8 @@ class TestPkgLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_pkg
-        cls.ros2_pkg = ros2_pkg
+        from ros2skill.ros import pkg as pkg_cmds
+        cls.ros2_pkg = pkg_cmds
 
     def _mock_pkg_modules(self, packages=None, prefix_return=None, prefix_error=None,
                           share_return=None, share_error=None):
@@ -1295,7 +1302,7 @@ class TestPkgLogic(unittest.TestCase):
         captured = []
         patches = {"ament_index_python.packages": mock_pkgs} if mock_pkgs else {}
         with patch.dict(sys.modules, patches), \
-             patch("ros2_pkg.output", side_effect=captured.append):
+             patch("ros2skill.ros.pkg.output", side_effect=captured.append):
             func(args)
         return captured[0] if captured else None
 
@@ -1309,7 +1316,7 @@ class TestPkgLogic(unittest.TestCase):
         captured = []
         with patch.dict(sys.modules, {"ament_index_python": None,
                                        "ament_index_python.packages": None}), \
-             patch("ros2_pkg.output", side_effect=captured.append):
+             patch("ros2skill.ros.pkg.output", side_effect=captured.append):
             self.ros2_pkg.cmd_pkg_list(None)
         self.assertIn("error", captured[0])
         r_pf = self._run_pkg(self.ros2_pkg.cmd_pkg_prefix,
@@ -1373,10 +1380,10 @@ class TestPkgLogic(unittest.TestCase):
 
 
 class TestComponentTypesLogic(unittest.TestCase):
-    """Pure-Python logic tests for ros2_component.
+    """Pure-Python logic tests for component_cmds.
 
-    No rclpy calls are made by the functions under test, but ros2_utils
-    (imported by ros2_component) calls sys.exit(1) when rclpy is absent, so
+    No rclpy calls are made by the functions under test, but utils
+    (imported by component_cmds) calls sys.exit(1) when rclpy is absent, so
     the rclpy guard is still required to import the module safely.
     """
 
@@ -1384,8 +1391,8 @@ class TestComponentTypesLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def test_cmd_component_types(self):
         """Missing ament→error; mocked ament→correct listing; per-package error→warnings."""
@@ -1393,7 +1400,7 @@ class TestComponentTypesLogic(unittest.TestCase):
         from unittest.mock import MagicMock
         captured_no_ament = []
         with patch.dict(sys.modules, {"ament_index_python": None}), \
-             patch("ros2_component.output", side_effect=captured_no_ament.append):
+             patch("ros2skill.ros.component.output", side_effect=captured_no_ament.append):
             self.ros2_component.cmd_component_types(None)
         self.assertEqual(len(captured_no_ament), 1)
         self.assertIn("error", captured_no_ament[0])
@@ -1405,7 +1412,7 @@ class TestComponentTypesLogic(unittest.TestCase):
         )
         captured = []
         with patch.dict(sys.modules, {"ament_index_python": mock_ament}), \
-             patch("ros2_component.output", side_effect=captured.append):
+             patch("ros2skill.ros.component.output", side_effect=captured.append):
             self.ros2_component.cmd_component_types(None)
         result = captured[0]
         self.assertIn("components", result)
@@ -1425,7 +1432,7 @@ class TestComponentTypesLogic(unittest.TestCase):
         mock2.get_resource.side_effect = get_resource
         captured2 = []
         with patch.dict(sys.modules, {"ament_index_python": mock2}), \
-             patch("ros2_component.output", side_effect=captured2.append):
+             patch("ros2skill.ros.component.output", side_effect=captured2.append):
             self.ros2_component.cmd_component_types(None)
         result2 = captured2[0]
         self.assertEqual(result2["total"], 1)
@@ -1443,8 +1450,8 @@ class TestBagInfoCommand(unittest.TestCase):
     error path.  Uses real tempfiles + PyYAML so the filesystem code is
     exercised without a live ROS 2 graph.
 
-    Note: the functions under test make no rclpy calls, but ros2_utils
-    (imported by ros2_bag) calls sys.exit(1) when rclpy is absent, so
+    Note: the functions under test make no rclpy calls, but utils
+    (imported by bag_cmds) calls sys.exit(1) when rclpy is absent, so
     the rclpy guard is required to import the module safely.
     """
 
@@ -1452,8 +1459,8 @@ class TestBagInfoCommand(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_bag
-        cls.ros2_bag = ros2_bag
+        from ros2skill.ros import bag as bag_cmds
+        cls.ros2_bag = bag_cmds
 
     # ------------------------------------------------------------------
     # Helpers
@@ -1486,7 +1493,7 @@ class TestBagInfoCommand(unittest.TestCase):
     def _run(self, bag_path):
         import types
         captured = []
-        with patch("ros2_bag.output", side_effect=captured.append):
+        with patch("ros2skill.ros.bag.output", side_effect=captured.append):
             self.ros2_bag.cmd_bag_info(types.SimpleNamespace(bag_path=bag_path))
         self.assertEqual(len(captured), 1)
         return captured[0]
@@ -1558,7 +1565,7 @@ class TestBagInfoCommand(unittest.TestCase):
                 self.assertIn("hint", r)
                 try:
                     captured = []
-                    with patch("ros2_bag.output", side_effect=captured.append):
+                    with patch("ros2skill.ros.bag.output", side_effect=captured.append):
                         self.ros2_bag.cmd_bag_info(types.SimpleNamespace(bag_path=bad_path))
                 except Exception as exc:
                     self.fail(f"cmd_bag_info raised for {bad_path!r}: {exc}")
@@ -1627,7 +1634,7 @@ class TestErrorOutputStructure(unittest.TestCase):
     produce a structured JSON-serialisable error rather than an uncaught
     exception that would crash the agent.
 
-    Note: the functions under test make no rclpy calls, but ros2_utils
+    Note: the functions under test make no rclpy calls, but utils
     calls sys.exit(1) when rclpy is absent, so the rclpy guard is required.
     """
 
@@ -1635,10 +1642,10 @@ class TestErrorOutputStructure(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_bag
-        import ros2_component
-        cls.ros2_bag = ros2_bag
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import bag as bag_cmds
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_bag = bag_cmds
+        cls.ros2_component = component_cmds
 
     def _capture_once(self, module_name, func, args):
         """Run func(args), assert output() was called exactly once, return the dict."""
@@ -1662,7 +1669,7 @@ class TestErrorOutputStructure(unittest.TestCase):
         for bad_path in ("/does/not/exist", "/no/such/path", ""):
             with self.subTest(bag_path=bad_path):
                 result = self._capture_once(
-                    "ros2_bag", self.ros2_bag.cmd_bag_info,
+                    "ros2skill.ros.bag", self.ros2_bag.cmd_bag_info,
                     types.SimpleNamespace(bag_path=bad_path)
                 )
                 self.assertIn("error", result)
@@ -1670,7 +1677,7 @@ class TestErrorOutputStructure(unittest.TestCase):
                 self.assertGreater(len(result["error"]), 0)
         with tempfile.TemporaryDirectory() as tmpdir:
             result = self._capture_once(
-                "ros2_bag", self.ros2_bag.cmd_bag_info,
+                "ros2skill.ros.bag", self.ros2_bag.cmd_bag_info,
                 types.SimpleNamespace(bag_path=tmpdir)
             )
         self.assertIn("error", result)
@@ -1679,7 +1686,7 @@ class TestErrorOutputStructure(unittest.TestCase):
         self.assertGreater(len(result["hint"]), 0)
         captured = []
         with patch.dict(sys.modules, {"ament_index_python": None}), \
-             patch("ros2_component.output", side_effect=captured.append):
+             patch("ros2skill.ros.component.output", side_effect=captured.append):
             self.ros2_component.cmd_component_types(None)
         self.assertEqual(len(captured), 1)
         self.assertIn("error", captured[0])
@@ -1689,7 +1696,7 @@ class TestErrorOutputStructure(unittest.TestCase):
         mock_ament.get_resources.side_effect = RuntimeError("ament index corrupt")
         captured2 = []
         with patch.dict(sys.modules, {"ament_index_python": mock_ament}), \
-             patch("ros2_component.output", side_effect=captured2.append):
+             patch("ros2skill.ros.component.output", side_effect=captured2.append):
             self.ros2_component.cmd_component_types(None)
         self.assertIn("error", captured2[0])
 
@@ -1701,7 +1708,7 @@ class TestComponentTypesOutputValidation(unittest.TestCase):
     the output dict is always well-formed regardless of ament index content,
     including edge cases (empty index, comments, blank lines, partial errors).
 
-    Note: the functions under test make no rclpy calls, but ros2_utils
+    Note: the functions under test make no rclpy calls, but utils
     calls sys.exit(1) when rclpy is absent, so the rclpy guard is required.
     """
 
@@ -1709,8 +1716,8 @@ class TestComponentTypesOutputValidation(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def _mock_ament(self, packages):
         """Build a mock ament module from {pkg_name: [type_name, ...]} dict."""
@@ -1729,7 +1736,7 @@ class TestComponentTypesOutputValidation(unittest.TestCase):
         import sys
         captured = []
         with patch.dict(sys.modules, {"ament_index_python": mock_ament}), \
-             patch("ros2_component.output", side_effect=captured.append):
+             patch("ros2skill.ros.component.output", side_effect=captured.append):
             self.ros2_component.cmd_component_types(None)
         self.assertEqual(len(captured), 1)
         return captured[0]
@@ -1784,7 +1791,7 @@ class TestComponentTypesOutputValidation(unittest.TestCase):
         mock.get_resource.side_effect = _get
         captured = []
         with patch.dict(sys.modules, {"ament_index_python": mock}), \
-             patch("ros2_component.output", side_effect=captured.append):
+             patch("ros2skill.ros.component.output", side_effect=captured.append):
             self.ros2_component.cmd_component_types(None)
         w = captured[0]["warnings"][0]
         self.assertIn("package", w)
@@ -1800,8 +1807,8 @@ class TestComponentListLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def _run_no_containers(self):
         from unittest.mock import MagicMock, patch
@@ -1811,9 +1818,9 @@ class TestComponentListLogic(unittest.TestCase):
         mock_srv = MagicMock()
         mock_srv.ListNodes = MagicMock()
         mock_srv.ListNodes.Request = MagicMock(return_value=MagicMock())
-        with patch("ros2_component.ros2_context") as ctx, \
-             patch("ros2_component.ROS2CLI", return_value=mock_node), \
-             patch("ros2_component.output", side_effect=captured.append), \
+        with patch("ros2skill.ros.component.ros2_context") as ctx, \
+             patch("ros2skill.ros.component.ROS2CLI", return_value=mock_node), \
+             patch("ros2skill.ros.component.output", side_effect=captured.append), \
              patch.dict("sys.modules", {"composition_interfaces.srv": mock_srv}):
             ctx.return_value.__enter__ = MagicMock(return_value=None)
             ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -1834,7 +1841,7 @@ class TestComponentListLogic(unittest.TestCase):
         from unittest.mock import patch
         captured = []
         with patch.dict("sys.modules", {"composition_interfaces.srv": None}), \
-             patch("ros2_component.output", side_effect=captured.append):
+             patch("ros2skill.ros.component.output", side_effect=captured.append):
             args = MagicMock(timeout=5.0)
             self.ros2_component.cmd_component_list(args)
         self.assertEqual(len(captured), 1)
@@ -1849,8 +1856,8 @@ class TestComponentLoadLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def _make_args(self, container="/c", package="pkg", plugin="pkg::Node",
                    node_name="", node_namespace="", remap_rules=None,
@@ -1892,9 +1899,9 @@ class TestComponentLoadLogic(unittest.TestCase):
         mock_srv.LoadNode.Request = MagicMock(return_value=MagicMock())
 
         captured = []
-        with patch("ros2_component.ros2_context") as ctx, \
-             patch("ros2_component.ROS2CLI", return_value=mock_node), \
-             patch("ros2_component.output", side_effect=captured.append), \
+        with patch("ros2skill.ros.component.ros2_context") as ctx, \
+             patch("ros2skill.ros.component.ROS2CLI", return_value=mock_node), \
+             patch("ros2skill.ros.component.output", side_effect=captured.append), \
              patch.dict("sys.modules", {"composition_interfaces.srv": mock_srv}):
             ctx.return_value.__enter__ = MagicMock(return_value=None)
             ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -1917,7 +1924,7 @@ class TestComponentLoadLogic(unittest.TestCase):
         from unittest.mock import patch
         captured = []
         with patch.dict("sys.modules", {"composition_interfaces.srv": None}), \
-             patch("ros2_component.output", side_effect=captured.append):
+             patch("ros2skill.ros.component.output", side_effect=captured.append):
             self.ros2_component.cmd_component_load(self._make_args())
         self.assertIn("error", captured[0])
         self.assertIn("hint", captured[0])
@@ -1930,8 +1937,8 @@ class TestComponentUnloadLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def _make_args(self, container="/c", unique_id=1, timeout=5.0):
         from unittest.mock import MagicMock
@@ -1963,9 +1970,9 @@ class TestComponentUnloadLogic(unittest.TestCase):
         mock_srv.UnloadNode.Request = MagicMock(return_value=MagicMock())
 
         captured = []
-        with patch("ros2_component.ros2_context") as ctx, \
-             patch("ros2_component.ROS2CLI", return_value=mock_node), \
-             patch("ros2_component.output", side_effect=captured.append), \
+        with patch("ros2skill.ros.component.ros2_context") as ctx, \
+             patch("ros2skill.ros.component.ROS2CLI", return_value=mock_node), \
+             patch("ros2skill.ros.component.output", side_effect=captured.append), \
              patch.dict("sys.modules", {"composition_interfaces.srv": mock_srv}):
             ctx.return_value.__enter__ = MagicMock(return_value=None)
             ctx.return_value.__exit__ = MagicMock(return_value=False)
@@ -1987,7 +1994,7 @@ class TestComponentUnloadLogic(unittest.TestCase):
         from unittest.mock import patch
         captured = []
         with patch.dict("sys.modules", {"composition_interfaces.srv": None}), \
-             patch("ros2_component.output", side_effect=captured.append):
+             patch("ros2skill.ros.component.output", side_effect=captured.append):
             self.ros2_component.cmd_component_unload(self._make_args())
         self.assertIn("error", captured[0])
         self.assertIn("hint", captured[0])
@@ -2000,8 +2007,8 @@ class TestComponentStandaloneLogic(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_component
-        cls.ros2_component = ros2_component
+        from ros2skill.ros import component as component_cmds
+        cls.ros2_component = component_cmds
 
     def _make_args(self, package="demo_nodes_cpp", plugin="demo_nodes_cpp::Talker",
                    container_type="component_container", node_name="",
@@ -2072,16 +2079,16 @@ class TestComponentStandaloneLogic(unittest.TestCase):
 
         args = args_override if args_override is not None else self._make_args()
         captured = []
-        with patch("ros2_component.check_tmux",         return_value=True), \
-             patch("ros2_component.session_exists",      return_value=False), \
-             patch("ros2_component.source_local_ws",     return_value=(None, "not_found")), \
-             patch("ros2_component.run_cmd",             return_value=("", "", 0 if tmux_ok else 1)), \
-             patch("ros2_component.check_session_alive", return_value=session_alive), \
-             patch("ros2_component.save_session"), \
-             patch("ros2_component.ros2_context") as ctx, \
-             patch("ros2_component.ROS2CLI",             return_value=mock_node), \
+        with patch("ros2skill.ros.component.check_tmux",         return_value=True), \
+             patch("ros2skill.ros.component.session_exists",      return_value=False), \
+             patch("ros2skill.ros.component.source_local_ws",     return_value=(None, "not_found")), \
+             patch("ros2skill.ros.component.run_cmd",             return_value=("", "", 0 if tmux_ok else 1)), \
+             patch("ros2skill.ros.component.check_session_alive", return_value=session_alive), \
+             patch("ros2skill.ros.component.save_session"), \
+             patch("ros2skill.ros.component.ros2_context") as ctx, \
+             patch("ros2skill.ros.component.ROS2CLI",             return_value=mock_node), \
              patch("rclpy.spin_once"), \
-             patch("ros2_component.output",              side_effect=captured.append), \
+             patch("ros2skill.ros.component.output",              side_effect=captured.append), \
              patch.dict("sys.modules", {"composition_interfaces.srv": mock_srv}):
             ctx.return_value.__enter__ = MagicMock(return_value=None)
             ctx.return_value.__exit__  = MagicMock(return_value=False)
@@ -2098,15 +2105,15 @@ class TestComponentStandaloneLogic(unittest.TestCase):
         self.assertEqual(result["container"], "/standalone_talker")
         from unittest.mock import MagicMock, patch
         captured = []
-        with patch("ros2_component.check_tmux", return_value=False), \
-             patch("ros2_component.output", side_effect=captured.append):
+        with patch("ros2skill.ros.component.check_tmux", return_value=False), \
+             patch("ros2skill.ros.component.output", side_effect=captured.append):
             self.ros2_component.cmd_component_standalone(self._make_args())
         self.assertIn("error", captured[0])
         mock_srv = MagicMock()
         captured2 = []
-        with patch("ros2_component.check_tmux",    return_value=True), \
-             patch("ros2_component.session_exists", return_value=True), \
-             patch("ros2_component.output",         side_effect=captured2.append), \
+        with patch("ros2skill.ros.component.check_tmux",    return_value=True), \
+             patch("ros2skill.ros.component.session_exists", return_value=True), \
+             patch("ros2skill.ros.component.output",         side_effect=captured2.append), \
              patch.dict("sys.modules", {"composition_interfaces.srv": mock_srv}):
             self.ros2_component.cmd_component_standalone(self._make_args())
         self.assertIn("error", captured2[0])
@@ -2134,16 +2141,16 @@ class TestComponentStandaloneLogic(unittest.TestCase):
         mock_srv2.LoadNode.Request = MagicMock(return_value=MagicMock())
         mock_srv2.ListNodes        = MagicMock()
         captured3 = []
-        with patch("ros2_component.check_tmux",         return_value=True), \
-             patch("ros2_component.session_exists",      return_value=False), \
-             patch("ros2_component.source_local_ws",     return_value=(None, "not_found")), \
-             patch("ros2_component.run_cmd",             return_value=("", "", 0)), \
-             patch("ros2_component.check_session_alive", return_value=True), \
-             patch("ros2_component.save_session"), \
-             patch("ros2_component.ros2_context") as ctx, \
-             patch("ros2_component.ROS2CLI",             return_value=mock_node), \
+        with patch("ros2skill.ros.component.check_tmux",         return_value=True), \
+             patch("ros2skill.ros.component.session_exists",      return_value=False), \
+             patch("ros2skill.ros.component.source_local_ws",     return_value=(None, "not_found")), \
+             patch("ros2skill.ros.component.run_cmd",             return_value=("", "", 0)), \
+             patch("ros2skill.ros.component.check_session_alive", return_value=True), \
+             patch("ros2skill.ros.component.save_session"), \
+             patch("ros2skill.ros.component.ros2_context") as ctx, \
+             patch("ros2skill.ros.component.ROS2CLI",             return_value=mock_node), \
              patch("rclpy.spin_once"), \
-             patch("ros2_component.output",              side_effect=captured3.append), \
+             patch("ros2skill.ros.component.output",              side_effect=captured3.append), \
              patch.dict("sys.modules", {"composition_interfaces.srv": mock_srv2}):
             ctx.return_value.__enter__ = MagicMock(return_value=None)
             ctx.return_value.__exit__  = MagicMock(return_value=False)
@@ -2176,16 +2183,16 @@ class TestComponentStandaloneLogic(unittest.TestCase):
         mock_srv.LoadNode.Request = MagicMock(return_value=MagicMock())
         mock_srv.ListNodes        = MagicMock()
         captured_iso = []
-        with patch("ros2_component.check_tmux",         return_value=True), \
-             patch("ros2_component.session_exists",      return_value=False), \
-             patch("ros2_component.source_local_ws",     return_value=(None, "not_found")), \
-             patch("ros2_component.run_cmd",             return_value=("", "", 0)), \
-             patch("ros2_component.check_session_alive", return_value=True), \
-             patch("ros2_component.save_session"), \
-             patch("ros2_component.ros2_context") as ctx, \
-             patch("ros2_component.ROS2CLI",             return_value=mock_node), \
+        with patch("ros2skill.ros.component.check_tmux",         return_value=True), \
+             patch("ros2skill.ros.component.session_exists",      return_value=False), \
+             patch("ros2skill.ros.component.source_local_ws",     return_value=(None, "not_found")), \
+             patch("ros2skill.ros.component.run_cmd",             return_value=("", "", 0)), \
+             patch("ros2skill.ros.component.check_session_alive", return_value=True), \
+             patch("ros2skill.ros.component.save_session"), \
+             patch("ros2skill.ros.component.ros2_context") as ctx, \
+             patch("ros2skill.ros.component.ROS2CLI",             return_value=mock_node), \
              patch("rclpy.spin_once"), \
-             patch("ros2_component.output",              side_effect=captured_iso.append), \
+             patch("ros2skill.ros.component.output",              side_effect=captured_iso.append), \
              patch.dict("sys.modules", {"composition_interfaces.srv": mock_srv}):
             ctx.return_value.__enter__ = MagicMock(return_value=None)
             ctx.return_value.__exit__  = MagicMock(return_value=False)
@@ -2197,16 +2204,16 @@ class TestComponentStandaloneLogic(unittest.TestCase):
         self.assertIn("error_message", r_fail)
         captured_imp = []
         with patch.dict("sys.modules", {"composition_interfaces.srv": None}), \
-             patch("ros2_component.check_tmux",     return_value=True), \
-             patch("ros2_component.session_exists",  return_value=False), \
-             patch("ros2_component.output",          side_effect=captured_imp.append):
+             patch("ros2skill.ros.component.check_tmux",     return_value=True), \
+             patch("ros2skill.ros.component.session_exists",  return_value=False), \
+             patch("ros2skill.ros.component.output",          side_effect=captured_imp.append):
             self.ros2_component.cmd_component_standalone(self._make_args())
         self.assertIn("error", captured_imp[0])
         self.assertIn("hint", captured_imp[0])
 
 
 class TestResolveField(unittest.TestCase):
-    """Tests for ros2_utils.resolve_field — the dot-path resolver used by
+    """Tests for utils.resolve_field — the dot-path resolver used by
     publish-until's condition monitor to read live odometry / sensor fields.
 
     Covers the 'motion commands with odometry monitoring (delta, threshold
@@ -2219,7 +2226,7 @@ class TestResolveField(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2_utils import resolve_field
+        from ros2skill.core.utils import resolve_field
         cls.resolve_field = staticmethod(resolve_field)
 
     def test_resolve_field(self):
@@ -2247,7 +2254,7 @@ class TestResolveField(unittest.TestCase):
 
 
 class TestFuzzyMatch(unittest.TestCase):
-    """Tests for ros2_launch._fuzzy_match — the ambiguity resolver used when
+    """Tests for launch_cmds._fuzzy_match — the ambiguity resolver used when
     launch arguments do not exactly match what the launch file declares.
 
     Covers the 'ambiguity handling' gap: the skill must never invent arg names.
@@ -2257,9 +2264,9 @@ class TestFuzzyMatch(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        # fuzzy_match lives in ros2_utils (public name, no underscore).
-        # ros2_launch re-exports it, but the canonical import is from ros2_utils.
-        from ros2_utils import fuzzy_match
+        # fuzzy_match lives in utils (public name, no underscore).
+        # launch_cmds re-exports it, but the canonical import is from utils.
+        from ros2skill.core.utils import fuzzy_match
         cls._fuzzy_match = staticmethod(fuzzy_match)
 
     def test_fuzzy_match(self):
@@ -2284,7 +2291,7 @@ class TestFuzzyMatch(unittest.TestCase):
 
 
 class TestValidateLaunchArgs(unittest.TestCase):
-    """Tests for ros2_launch._validate_launch_args — the argument validation
+    """Tests for launch_cmds._validate_launch_args — the argument validation
     layer that warns about unrecognised launch args but always passes them through.
 
     The function is warn-only: it never drops or renames arguments.  The ROS 2
@@ -2296,7 +2303,7 @@ class TestValidateLaunchArgs(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2_launch import _validate_launch_args
+        from ros2skill.process.launch import _validate_launch_args
         cls._validate_launch_args = staticmethod(_validate_launch_args)
 
     def test_validate_launch_args(self):
@@ -2339,7 +2346,7 @@ class TestValidateLaunchArgs(unittest.TestCase):
 
 
 class TestNanToNone(unittest.TestCase):
-    """Tests for ros2_topic._nan_to_none — used to sanitise sensor values
+    """Tests for topic_cmds._nan_to_none — used to sanitise sensor values
     before JSON serialisation (float NaN is not valid JSON).
 
     Covers the 'edge cases' gap for sensor data: battery, IMU, and other
@@ -2351,7 +2358,7 @@ class TestNanToNone(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2_topic import _nan_to_none
+        from ros2skill.ros.topic import _nan_to_none
         cls._nan_to_none = staticmethod(_nan_to_none)
 
     def test_nan_to_none(self):
@@ -2377,8 +2384,8 @@ class TestBagInfoEdgeCases(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_bag
-        cls.ros2_bag = ros2_bag
+        from ros2skill.ros import bag as bag_cmds
+        cls.ros2_bag = bag_cmds
 
     def _skip_if_no_yaml(self):
         try:
@@ -2392,7 +2399,7 @@ class TestBagInfoEdgeCases(unittest.TestCase):
             with open(pathlib.Path(tmpdir) / "metadata.yaml", "w") as fh:
                 yaml.dump(meta, fh)
             captured = []
-            with patch("ros2_bag.output", side_effect=captured.append):
+            with patch("ros2skill.ros.bag.output", side_effect=captured.append):
                 self.ros2_bag.cmd_bag_info(types.SimpleNamespace(bag_path=tmpdir))
         self.assertEqual(len(captured), 1)
         return captured[0]
@@ -2457,7 +2464,7 @@ class TestBagInfoEdgeCases(unittest.TestCase):
             db3_path = pathlib.Path(tmpdir) / "bag_0.db3"
             db3_path.touch()
             captured = []
-            with patch("ros2_bag.output", side_effect=captured.append):
+            with patch("ros2skill.ros.bag.output", side_effect=captured.append):
                 self.ros2_bag.cmd_bag_info(types.SimpleNamespace(bag_path=str(db3_path)))
         r5 = captured[0]
         self.assertNotIn("error", r5)
@@ -2515,10 +2522,10 @@ class TestArgumentIntrospectionExtended(unittest.TestCase):
 
 
 class TestDaemonHelpers(unittest.TestCase):
-    """Tests for ros2_daemon pure-Python helpers.
+    """Tests for ros_daemon pure-Python helpers.
 
-    No rclpy calls are made by the functions under test, but ros2_utils
-    (imported by ros2_daemon) calls sys.exit(1) when rclpy is absent, so
+    No rclpy calls are made by the functions under test, but utils
+    (imported by ros_daemon) calls sys.exit(1) when rclpy is absent, so
     the rclpy guard is still required to import the module safely.
     """
 
@@ -2526,8 +2533,8 @@ class TestDaemonHelpers(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_daemon
-        cls.ros2_daemon = ros2_daemon
+        from ros2skill.process import daemon as ros_daemon
+        cls.ros2_daemon = ros_daemon
 
     def test_domain_id_default_and_env(self):
         """ROS_DOMAIN_ID absent → 0; explicitly set → integer value."""
@@ -2545,7 +2552,7 @@ class TestDaemonCommands(unittest.TestCase):
     """End-to-end tests for cmd_daemon_status, cmd_daemon_start, cmd_daemon_stop.
 
     All three commands delegate to ``ros2 daemon <subcmd>`` via subprocess.
-    Tests mock ``ros2_daemon.subprocess.run`` — no real daemon is touched.
+    Tests mock ``ros_daemon.subprocess.run`` — no real daemon is touched.
     """
 
     @classmethod
@@ -2553,16 +2560,16 @@ class TestDaemonCommands(unittest.TestCase):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
         import subprocess as sp
-        import ros2_daemon
-        cls.ros2_daemon = ros2_daemon
+        from ros2skill.process import daemon as ros_daemon
+        cls.ros2_daemon = ros_daemon
         cls.CP = sp.CompletedProcess  # convenience alias
 
     def _run_cmd(self, func, proc):
         """Run *func* with subprocess.run mocked to return *proc*."""
         import types
         captured = []
-        with patch("ros2_daemon.subprocess.run", return_value=proc), \
-             patch("ros2_daemon.output", side_effect=captured.append):
+        with patch("ros2skill.process.daemon.subprocess.run", return_value=proc), \
+             patch("ros2skill.process.daemon.output", side_effect=captured.append):
             func(types.SimpleNamespace())
         self.assertEqual(len(captured), 1)
         return captured[0]
@@ -2580,9 +2587,9 @@ class TestDaemonCommands(unittest.TestCase):
             self.CP(args=[], returncode=0, stdout="The daemon is not running\n", stderr=""))
         self.assertEqual(result2["status"], "not_running")
         captured = []
-        with patch("ros2_daemon.subprocess.run",
+        with patch("ros2skill.process.daemon.subprocess.run",
                    side_effect=FileNotFoundError("ros2 not found")), \
-             patch("ros2_daemon.output", side_effect=captured.append):
+             patch("ros2skill.process.daemon.output", side_effect=captured.append):
             self.ros2_daemon.cmd_daemon_status(types.SimpleNamespace())
         self.assertIn("error", captured[0])
         r = self._run_cmd(self.ros2_daemon.cmd_daemon_start,
@@ -2600,7 +2607,7 @@ class TestDaemonCommands(unittest.TestCase):
         captured2 = []
         with patch.object(self.ros2_daemon, "_get_domain_id",
                           side_effect=RuntimeError("boom")), \
-             patch("ros2_daemon.output", side_effect=captured2.append):
+             patch("ros2skill.process.daemon.output", side_effect=captured2.append):
             self.ros2_daemon.cmd_daemon_start(types.SimpleNamespace())
         self.assertIn("error", captured2[0])
         r4 = self._run_cmd(self.ros2_daemon.cmd_daemon_stop,
@@ -2680,10 +2687,10 @@ class TestScaleTwistVelocity(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_topic
+        from ros2skill.ros import topic as topic_cmds
         # staticmethod prevents Python binding self as the first argument when
         # the function is stored as a class attribute and called via self.fn().
-        cls.fn = staticmethod(ros2_topic.scale_twist_velocity)
+        cls.fn = staticmethod(topic_cmds.scale_twist_velocity)
 
     def test_scale_twist_velocity(self):
         """Plain Twist: scale halves/zeroes/preserves-negatives, no mutation; TwistStamped: nested scaled, no top-level leak."""
@@ -2729,8 +2736,8 @@ class TestHasVelocityFields(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_topic
-        cls.fn = staticmethod(ros2_topic._has_velocity_fields)
+        from ros2skill.ros import topic as topic_cmds
+        cls.fn = staticmethod(topic_cmds._has_velocity_fields)
 
     def test_velocity_detection(self):
         """Twist/angular-only/TwistStamped → True; non-velocity dicts, non-dicts → False."""
@@ -2757,8 +2764,8 @@ class TestClampVelocity(unittest.TestCase):
     def setUpClass(cls):
         import sys, os
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'scripts'))
-        import ros2_topic
-        cls.fn = staticmethod(ros2_topic._clamp_velocity)
+        from ros2skill.ros import topic as topic_cmds
+        cls.fn = staticmethod(topic_cmds._clamp_velocity)
 
     # ------------------------------------------------------------------
     # Pass-through cases
@@ -2912,7 +2919,7 @@ class TestDecelZoneMath(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# H2 — Preset file I/O (ros2_param preset list / delete)
+# H2 — Preset file I/O (param_cmds preset list / delete)
 # ---------------------------------------------------------------------------
 
 class TestParamPresetIO(unittest.TestCase):
@@ -2922,8 +2929,8 @@ class TestParamPresetIO(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_param
-        cls.mod = ros2_param
+        from ros2skill.ros import param as param_cmds
+        cls.mod = param_cmds
 
     def _stdout(self):
         return patch("sys.stdout", new_callable=StringIO)
@@ -2966,23 +2973,23 @@ class TestParamPresetIO(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# H2 — Tmux path tests (ros2_launch / ros2_run no-tmux and empty session list)
+# H2 — Tmux path tests (launch_cmds / run_cmds no-tmux and empty session list)
 # ---------------------------------------------------------------------------
 
 class TestLaunchTmuxPath(unittest.TestCase):
     """Unit tests for the tmux-absent error path and empty session list
-    in ros2_launch and ros2_run commands."""
+    in launch_cmds and run_cmds commands."""
 
     @classmethod
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_launch
-        import ros2_run
-        cls.launch = ros2_launch
+        from ros2skill.process import launch as launch_cmds
+        from ros2skill.process import run as run_cmds
+        cls.launch = launch_cmds
         # Stored as ros2_run_mod (not cls.run) to avoid shadowing
         # unittest.TestCase.run(), which the test runner calls on every test.
-        cls.ros2_run_mod = ros2_run
+        cls.ros2_run_mod = run_cmds
 
     def _stdout(self):
         return patch("sys.stdout", new_callable=StringIO)
@@ -3044,8 +3051,8 @@ class TestConditionMonitorCallback(unittest.TestCase):
         # a dynamic subclass of MagicMock, which object.__new__ cannot allocate.
         if not _ROS_AVAILABLE:
             raise unittest.SkipTest("live rclpy required — ConditionMonitor must be a real class")
-        import ros2_topic
-        cls.ros2_topic = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.ros2_topic = topic_cmds
 
     def _make_monitor(self, *, euclidean=False, rotate=None,
                       field='x', fields=None, operator='delta', threshold=1.0):
@@ -3154,7 +3161,7 @@ class TestConditionMonitorCallback(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# H2 — _get_managed_nodes filtering logic (ros2_lifecycle)
+# H2 — _get_managed_nodes filtering logic (lifecycle_cmds)
 # ---------------------------------------------------------------------------
 
 class TestGetManagedNodes(unittest.TestCase):
@@ -3164,8 +3171,8 @@ class TestGetManagedNodes(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_lifecycle
-        cls.mod = ros2_lifecycle
+        from ros2skill.ros import lifecycle as lifecycle_cmds
+        cls.mod = lifecycle_cmds
 
     def test_sorted_and_excludes_non_lifecycle(self):
         """Results are sorted; non-lifecycle excluded; empty graph → []; bare /get_state excluded."""
@@ -3194,8 +3201,8 @@ class TestControlCommandPaths(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_control
-        cls.mod = ros2_control
+        from ros2skill.ros import control as control_cmds
+        cls.mod = control_cmds
 
     def _stdout(self):
         return patch("sys.stdout", new_callable=StringIO)
@@ -3268,18 +3275,18 @@ class TestControlCommandPaths(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# H2 — Lifecycle command paths (ros2_lifecycle)
+# H2 — Lifecycle command paths (lifecycle_cmds)
 # ---------------------------------------------------------------------------
 
 class TestLifecycleCommandPaths(unittest.TestCase):
-    """Unit tests for ros2_lifecycle commands with mocked context and node."""
+    """Unit tests for lifecycle_cmds commands with mocked context and node."""
 
     @classmethod
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_lifecycle
-        cls.mod = ros2_lifecycle
+        from ros2skill.ros import lifecycle as lifecycle_cmds
+        cls.mod = lifecycle_cmds
 
     def _stdout(self):
         return patch("sys.stdout", new_callable=StringIO)
@@ -3335,8 +3342,8 @@ class TestEstopBranching(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_topic
-        cls.mod = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.mod = topic_cmds
 
     def _run_estop(self, topics, msg_has_twist, explicit_topic=None, services=(), service_resp=None):
         """Run cmd_estop with a mocked ROS graph. Return (output_dict, msg_instance, call_service_mock)."""
@@ -3425,8 +3432,8 @@ class TestRos2ContextCleanup(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_utils
-        cls.mod = ros2_utils
+        from ros2skill.core import utils
+        cls.mod = utils
 
     def test_shutdown_always_called(self):
         """shutdown() called on normal exit, on RuntimeError, and exception propagates after cleanup."""
@@ -3462,8 +3469,8 @@ class TestConditionMonitorQoS(unittest.TestCase):
         # qos_profile_sensor_data / qos_profile_system_default identity.
         if not _ROS_AVAILABLE:
             raise unittest.SkipTest("live rclpy required — real QoS enum values needed")
-        import ros2_topic
-        cls.mod = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.mod = topic_cmds
 
     def _captured_qos(self, pub_infos):
         """Instantiate ConditionMonitor with mocked Node; return QoS passed to create_subscription."""
@@ -3524,8 +3531,8 @@ class TestTFMonitorMissingFrame(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_tf
-        cls.mod = ros2_tf
+        from ros2skill.nav import tf as tf_cmds
+        cls.mod = tf_cmds
 
     def _run(self, reference_frame=None, frames_yaml='', frames_raise=None):
         import types, sys
@@ -3645,13 +3652,13 @@ class TestQosCheckParsing(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestApplyParams(unittest.TestCase):
-    """Unit tests for ros2_run._apply_params — inline param string parser."""
+    """Unit tests for run_cmds._apply_params — inline param string parser."""
 
     @classmethod
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        from ros2_run import _apply_params
+        from ros2skill.process.run import _apply_params
         cls.fn = staticmethod(_apply_params)
 
     def test_apply_params(self):
@@ -3676,7 +3683,7 @@ class TestApplyParams(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Robot type detection unit tests (ros2_profile helpers)
+# Robot type detection unit tests (robot_profile helpers)
 # ---------------------------------------------------------------------------
 
 class TestSensorMountExtraction(unittest.TestCase):
@@ -3688,12 +3695,12 @@ class TestSensorMountExtraction(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.fn = staticmethod(ros2_profile._extract_sensor_mounts_from_urdf)
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.fn = staticmethod(robot_profile._extract_sensor_mounts_from_urdf)
 
     def _write_urdf(self, tmpdir, content):
         import pathlib
@@ -3781,12 +3788,12 @@ class TestLoadProfileSummary(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.mod = ros2_profile
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def test_load_profile_summary(self):
         """Non-existent/corrupt → None; valid profile returns summary dict with robot_type."""
@@ -3823,12 +3830,12 @@ class TestProfileAnnotate(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.mod = ros2_profile
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _make_profile(self, tmp_dir, robot_name="mybot"):
         """Write a minimal profile JSON to tmp_dir and return the path."""
@@ -3922,7 +3929,7 @@ class TestNewProfileExtractors(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import importlib
-        cls.mod = importlib.import_module("ros2_profile")
+        cls.mod = importlib.import_module("ros2skill.profile.profile")
 
     # ------------------------------------------------------------------ helpers
 
@@ -4231,12 +4238,12 @@ class TestStripNulls(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.fn = staticmethod(ros2_profile._strip_nulls)
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.fn = staticmethod(robot_profile._strip_nulls)
 
     def test_strip_nulls(self):
         """None/[]/{}  stripped; nested cascade; False/0 kept; lists/scalars pass through; safety_limits collapse."""
@@ -4278,12 +4285,12 @@ class TestExtractMaps(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.mod = ros2_profile
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _write_yaml(self, tmpdir, name, content):
         import tempfile, pathlib
@@ -4330,12 +4337,12 @@ class TestExtractSensorFilterPipeline(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.mod = ros2_profile
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _write_yaml(self, tmpdir, name, content):
         import pathlib
@@ -4383,12 +4390,12 @@ class TestExtractImuConfig(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.mod = ros2_profile
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _write_yaml(self, tmpdir, name, content):
         import pathlib
@@ -4450,12 +4457,12 @@ class TestExtractPackageDependencies(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.mod = ros2_profile
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def test_package_dependencies(self):
         """Primary packages included with deps; missing role defaults; dependency-role excluded; empty/no-primary → None."""
@@ -4496,12 +4503,12 @@ class TestMockHardwareAvailable(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.mod = ros2_profile
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _mock_hw_available(self, hardware_interfaces, launch_configurations):
         """Reproduce the mock_hardware_available derivation from _run_static_scan."""
@@ -4545,12 +4552,12 @@ class TestControllerPlugins(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.mod = ros2_profile
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _write_yaml(self, tmpdir, name, content):
         import pathlib
@@ -4591,13 +4598,13 @@ class TestPkgMatchHints(unittest.TestCase):
             sys.path.insert(0, scripts)
         # Import only the pure helper — no ROS 2 dependency.
         import importlib, types
-        # Provide a stub for ros2_utils so the import doesn't fail without ROS.
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        # Provide a stub for utils so the import doesn't fail without ROS.
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.mod = ros2_profile
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.mod = robot_profile
 
     def _match(self, hints, pkgs):
         return self.mod._pkg_match_hints(hints, pkgs)
@@ -4621,12 +4628,12 @@ class TestUrdfHumanoidEvidence(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.fn = staticmethod(ros2_profile._urdf_humanoid_evidence)
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.fn = staticmethod(robot_profile._urdf_humanoid_evidence)
 
     def test_humanoid_evidence_thresholds(self):
         """≥4 humanoid joints → evidence with 'urdf-joint:' prefix; empty/<4/non-humanoid → []."""
@@ -4648,12 +4655,12 @@ class TestUrdfLeggedEvidence(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.fn = staticmethod(ros2_profile._urdf_legged_evidence)
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.fn = staticmethod(robot_profile._urdf_legged_evidence)
 
     def test_evidence_threshold_and_hip_knee_matches(self):
         """≥4 leg-pattern joints → evidence; <4 → empty; hip/knee substrings match."""
@@ -4672,12 +4679,12 @@ class TestDetectRobotType(unittest.TestCase):
         scripts = str(pathlib.Path(__file__).parent.parent / "scripts")
         if scripts not in sys.path:
             sys.path.insert(0, scripts)
-        if "ros2_utils" not in sys.modules:
-            stub = types.ModuleType("ros2_utils")
+        if "ros2skill.core.utils" not in sys.modules:
+            stub = types.ModuleType("ros2skill.core.utils")
             stub.output = lambda d: None
-            sys.modules["ros2_utils"] = stub
-        import ros2_profile
-        cls.fn = staticmethod(ros2_profile._detect_robot_type)
+            sys.modules["ros2skill.core.utils"] = stub
+        from ros2skill.profile import profile as robot_profile
+        cls.fn = staticmethod(robot_profile._detect_robot_type)
 
     def _detect(self, pkg_names=None, src_files=None, vel_topics=None,
                 joints=None, nav2=False, override=None):
@@ -4786,8 +4793,8 @@ class TestGetVelocityTypes(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        import ros2_profile
-        self.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        self.mod = robot_profile
 
     def test_baseline_and_custom_types(self):
         """Baseline always present; custom velocity_topics types added with /msg/ stripped; missing type key safe."""
@@ -4820,8 +4827,8 @@ class TestGetEstopTypes(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        import ros2_profile
-        self.mod = ros2_profile
+        from ros2skill.profile import profile as robot_profile
+        self.mod = robot_profile
 
     def test_baseline_and_custom_type(self):
         """std_srvs/SetBool always present; custom service_type added with /srv/ stripped; empty config returns baseline only."""
@@ -4845,8 +4852,8 @@ class TestCheckTopicsFindPathA(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        import ros2_profile
-        self.fn = ros2_profile.check_topics_find_path_a
+        from ros2skill.profile import profile as robot_profile
+        self.fn = robot_profile.check_topics_find_path_a
 
     def test_blocked_types_and_safe_cases(self):
         """Velocity and odometry types blocked with correct violation structure; safe cases → None."""
@@ -4898,8 +4905,8 @@ class TestCheckServicesFindPathA(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        import ros2_profile
-        self.fn = ros2_profile.check_services_find_path_a
+        from ros2skill.profile import profile as robot_profile
+        self.fn = robot_profile.check_services_find_path_a
 
     def test_guard_fires_and_safe_cases(self):
         """Guard fires for estop types (violation structure correct); does not fire when safe."""
@@ -4989,8 +4996,8 @@ class TestNav2YawToQuaternion(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        import ros2_nav2
-        self.fn = ros2_nav2._yaw_to_quaternion
+        from ros2skill.nav import nav2 as nav2_cmds
+        self.fn = nav2_cmds._yaw_to_quaternion
 
     def test_yaw_to_quaternion(self):
         """Specific yaw values produce correct z/w; x/y always 0; ||q||==1; 360° wraps like 0°."""
@@ -5022,8 +5029,8 @@ class TestNav2ParseWaypoints(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        import ros2_nav2
-        self.fn = ros2_nav2._parse_waypoints
+        from ros2skill.nav import nav2 as nav2_cmds
+        self.fn = nav2_cmds._parse_waypoints
 
     def test_waypoints_valid_and_invalid(self):
         """Valid: single/multi/negative/int → list of 2-tuples; invalid formats raise ValueError."""
@@ -5048,8 +5055,8 @@ class TestNav2BuildGoal(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        import ros2_nav2
-        self.fn = ros2_nav2._build_nav2_goal
+        from ros2skill.nav import nav2 as nav2_cmds
+        self.fn = nav2_cmds._build_nav2_goal
 
     def test_build_goal(self):
         """position/frame_id correct; no yaw → identity quaternion; yaw 90° → z≈sin(π/4)."""
@@ -5078,14 +5085,19 @@ class TestNav2CmdValidation(unittest.TestCase):
 
     def setUp(self):
         _setup_ros_mocks()
-        import ros2_nav2
-        self.mod = ros2_nav2
+        from ros2skill.nav import nav2 as nav2_cmds
+        self.mod = nav2_cmds
+        # the twist-switch and battery guards read the real robot when a stack is running: these tests are about the
+        # error paths, so they must not depend on one
+        patcher = patch.object(nav2_cmds, "_motion_blocker", lambda node=None: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _capture(self, fn, **kw):
         import argparse
-        import ros2_utils
+        from ros2skill.core import utils
         captured = []
-        with patch.object(ros2_utils, "output", side_effect=captured.append), \
+        with patch.object(utils, "output", side_effect=captured.append), \
              patch.object(self.mod, "output", side_effect=captured.append):
             fn(argparse.Namespace(**kw))
         return captured[0] if captured else {}
@@ -5165,10 +5177,10 @@ class TestRecentFeatureOutput(unittest.TestCase):
 
     def _capture(self, fn, args_ns):
         import sys as _sys
-        import ros2_utils
+        from ros2skill.core import utils
         target_mod = _sys.modules[fn.__module__]
         captured = []
-        with patch.object(ros2_utils, "output", side_effect=captured.append), \
+        with patch.object(utils, "output", side_effect=captured.append), \
              patch.object(target_mod, "output", side_effect=captured.append):
             fn(args_ns)
         return captured[0] if captured else {}
@@ -5179,39 +5191,40 @@ class TestRecentFeatureOutput(unittest.TestCase):
 
     def test_recent_feature_output(self):
         """Subscribe→capped/dropped; actions list→has_active_goals; params_exists valid/bad; actions_status None→error."""
-        import ros2_topic, ros2_action, ros2_param, argparse
-        r_sub = self._capture(ros2_topic.cmd_topics_subscribe,
+        import argparse
+        from ros2skill.ros import action as action_cmds, param as param_cmds, topic as topic_cmds
+        r_sub = self._capture(topic_cmds.cmd_topics_subscribe,
                               self._ns(topic="/t", msg_type=None, duration=0.05,
                                        max_messages=3, timeout=5.0, throttle_rate_ms=None))
         self.assertIsInstance(r_sub, dict)
         if "error" not in r_sub:
             self.assertIn("capped", r_sub)
             self.assertIn("messages_dropped", r_sub)
-        r_list = self._capture(ros2_action.cmd_actions_list, self._ns(timeout=0.1))
+        r_list = self._capture(action_cmds.cmd_actions_list, self._ns(timeout=0.1))
         self.assertIsInstance(r_list, dict)
         if "error" not in r_list:
             self.assertIn("has_active_goals", r_list)
             self.assertIsInstance(r_list["has_active_goals"], dict)
-        r = self._capture(ros2_param.cmd_params_exists, self._ns(name="/n:p", timeout=0.1))
+        r = self._capture(param_cmds.cmd_params_exists, self._ns(name="/n:p", timeout=0.1))
         self.assertIsInstance(r, dict)
         self.assertTrue("exists" in r or "error" in r)
-        self.assertIn("error", self._capture(ros2_param.cmd_params_exists,
+        self.assertIn("error", self._capture(param_cmds.cmd_params_exists,
                                              self._ns(name="/nocolon", timeout=0.1)))
-        self.assertIn("error", self._capture(ros2_action.cmd_actions_status,
+        self.assertIn("error", self._capture(action_cmds.cmd_actions_status,
                                              argparse.Namespace(action=None, timeout=0.1)))
-        r2 = self._capture(ros2_action.cmd_actions_status,
+        r2 = self._capture(action_cmds.cmd_actions_status,
                            argparse.Namespace(action="/a", timeout=0.1))
         self.assertIsInstance(r2, dict)
         self.assertTrue("action" in r2 or "error" in r2)
 
 
 class TestFoxglove(unittest.TestCase):
-    """Unit tests for ros2_foxglove: cmd_foxglove_start/stop/status."""
+    """Unit tests for foxglove_cmds: cmd_foxglove_start/stop/status."""
 
     def setUp(self):
         _setup_ros_mocks()
-        import ros2_foxglove
-        self.mod = ros2_foxglove
+        from ros2skill.process import foxglove as foxglove_cmds
+        self.mod = foxglove_cmds
 
     # ------------------------------------------------------------------ helpers
 
@@ -5220,9 +5233,9 @@ class TestFoxglove(unittest.TestCase):
         return argparse.Namespace(**kw)
 
     def _capture(self, fn, ns):
-        import ros2_utils
+        from ros2skill.core import utils
         captured = []
-        with patch.object(ros2_utils, "output", side_effect=captured.append), \
+        with patch.object(utils, "output", side_effect=captured.append), \
              patch.object(self.mod, "output", side_effect=captured.append):
             fn(ns)
         return captured[0] if captured else {}
@@ -5532,21 +5545,21 @@ class TestProfileContext(unittest.TestCase):
 
 
 class TestSystem(unittest.TestCase):
-    """Unit tests for ros2_system: cmd_system_battery/shutdown/reboot."""
+    """Unit tests for system_cmds: cmd_system_battery/shutdown/reboot."""
 
     @classmethod
     def setUpClass(cls):
-        import ros2_system
-        cls.mod = ros2_system
+        from ros2skill.core import system as system_cmds
+        cls.mod = system_cmds
 
     # ---- helpers -----------------------------------------------------------
 
     def _capture(self, fn, args):
-        import ros2_utils
+        from ros2skill.core import utils
         buf = StringIO()
         side = lambda d: buf.write(json.dumps(d))  # noqa: E731
         with (
-            patch.object(ros2_utils, "output", side_effect=side),
+            patch.object(utils, "output", side_effect=side),
             patch.object(self.mod, "output", side_effect=side),
         ):
             fn(args)
@@ -5648,7 +5661,7 @@ class TestSystem(unittest.TestCase):
                          return_value=[{"topic": "/battery_state", "type": "sensor_msgs/msg/BatteryState"}]),
             patch.object(self.mod, "get_msg_type", return_value=MagicMock()),
             patch.object(self.mod, "TopicSubscriber", return_value=fake_sub),
-            patch.object(self.mod, "_parse_battery_state", return_value=parsed_data),
+            patch("ros2skill.core.battery.parse_battery_state", return_value=parsed_data),
             patch("rclpy.executors.SingleThreadedExecutor", return_value=executor),
         ):
             r = self._capture(self.mod.cmd_system_battery, self._ns())
@@ -5681,7 +5694,7 @@ class TestSystem(unittest.TestCase):
                          return_value=[{"topic": "/battery_state", "type": "sensor_msgs/msg/BatteryState"}]),
             patch.object(self.mod, "get_msg_type", return_value=MagicMock()),
             patch.object(self.mod, "TopicSubscriber", return_value=fake_sub),
-            patch.object(self.mod, "_parse_battery_state", return_value=parsed_data),
+            patch("ros2skill.core.battery.parse_battery_state", return_value=parsed_data),
             patch("rclpy.executors.SingleThreadedExecutor", return_value=executor),
         ):
             r = self._capture(self.mod.cmd_system_battery, self._ns())
@@ -5714,7 +5727,7 @@ class TestSystem(unittest.TestCase):
                          return_value=[{"topic": "/battery_state", "type": "sensor_msgs/msg/BatteryState"}]),
             patch.object(self.mod, "get_msg_type", return_value=MagicMock()),
             patch.object(self.mod, "TopicSubscriber", return_value=fake_sub),
-            patch.object(self.mod, "_parse_battery_state", return_value=parsed_data),
+            patch("ros2skill.core.battery.parse_battery_state", return_value=parsed_data),
             patch("rclpy.executors.SingleThreadedExecutor", return_value=executor),
         ):
             r = self._capture(self.mod.cmd_system_battery, self._ns())
@@ -5747,7 +5760,7 @@ class TestSystem(unittest.TestCase):
                          return_value=[{"topic": "/battery_state", "type": "sensor_msgs/msg/BatteryState"}]),
             patch.object(self.mod, "get_msg_type", return_value=MagicMock()),
             patch.object(self.mod, "TopicSubscriber", return_value=fake_sub),
-            patch.object(self.mod, "_parse_battery_state", return_value=parsed_data),
+            patch("ros2skill.core.battery.parse_battery_state", return_value=parsed_data),
             patch("rclpy.executors.SingleThreadedExecutor", return_value=executor),
         ):
             r = self._capture(self.mod.cmd_system_battery,
@@ -5875,15 +5888,15 @@ class TestNav2MapMode(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        import ros2_nav2
-        cls.mod = ros2_nav2
+        from ros2skill.nav import nav2 as nav2_cmds
+        cls.mod = nav2_cmds
 
     def _capture(self, fn, args):
-        import ros2_utils
+        from ros2skill.core import utils
         buf = StringIO()
         side = lambda d: buf.write(json.dumps(d))  # noqa: E731
         with (
-            patch.object(ros2_utils, "output", side_effect=side),
+            patch.object(utils, "output", side_effect=side),
             patch.object(self.mod, "output", side_effect=side),
         ):
             fn(args)
@@ -6112,15 +6125,15 @@ class TestNav2Localize(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        import ros2_nav2
-        cls.mod = ros2_nav2
+        from ros2skill.nav import nav2 as nav2_cmds
+        cls.mod = nav2_cmds
 
     def _capture(self, fn, args):
-        import ros2_utils
+        from ros2skill.core import utils
         buf = StringIO()
         side = lambda d: buf.write(json.dumps(d))  # noqa: E731
         with (
-            patch.object(ros2_utils, "output", side_effect=side),
+            patch.object(utils, "output", side_effect=side),
             patch.object(self.mod, "output", side_effect=side),
         ):
             fn(args)
@@ -6173,8 +6186,8 @@ class TestMaxBytesSubscribe(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_topic
-        cls.mod = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.mod = topic_cmds
 
     # ------------------------------------------------------------------
     # Unit: _bytes_seen via _count_msg_bytes helper
@@ -6226,8 +6239,7 @@ class TestMaxBytesSubscribe(unittest.TestCase):
     def _run_subscribe_with_mock_messages(self, messages, max_bytes=None, duration=1.0):
         """Run cmd_topics_subscribe with mock subscriber that returns pre-canned msgs."""
         import json, threading
-        import ros2_utils
-
+        from ros2skill.core import utils
         captured = []
         mock_node = MagicMock()
         mock_node.get_topic_names_and_types.return_value = [("/t", ["std_msgs/msg/String"])]
@@ -6262,7 +6274,7 @@ class TestMaxBytesSubscribe(unittest.TestCase):
             patch.object(self.mod, "resolve_topic_type", return_value="std_msgs/msg/String"),
             patch.object(self.mod, "TopicSubscriber", return_value=mock_sub),
             patch("rclpy.executors.SingleThreadedExecutor", return_value=mock_executor),
-            patch.object(ros2_utils, "output", side_effect=captured.append),
+            patch.object(utils, "output", side_effect=captured.append),
             patch.object(self.mod, "output", side_effect=captured.append),
             patch("time.time", side_effect=[0.0, 0.0, 10.0]),  # immediate timeout
         ):
@@ -6308,17 +6320,17 @@ class TestInterfaceShowDepth(unittest.TestCase):
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_interface
-        cls.mod = ros2_interface
+        from ros2skill.ros import interface as interface_cmds
+        cls.mod = interface_cmds
 
     def _expand(self, fields, depth, visited=None):
         return self.mod._expand_fields(fields, depth, visited or set())
 
     def _capture(self, fn, args):
-        import ros2_utils
+        from ros2skill.core import utils
         captured = []
         with (
-            patch.object(ros2_utils, "output", side_effect=captured.append),
+            patch.object(utils, "output", side_effect=captured.append),
             patch.object(self.mod,     "output", side_effect=captured.append),
         ):
             fn(args)
@@ -6491,15 +6503,15 @@ class TestTopicsClassify(unittest.TestCase):
 
     _classify_topics is a pure Python function (no rclpy calls), so these
     tests run without a live ROS 2 environment — the rclpy guard is only
-    needed to import ros2_topic safely.
+    needed to import topic_cmds safely.
     """
 
     @classmethod
     def setUpClass(cls):
         if not check_rclpy_available():
             raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_topic
-        cls.mod = ros2_topic
+        from ros2skill.ros import topic as topic_cmds
+        cls.mod = topic_cmds
 
     def _classify(self, topics_and_types):
         return self.mod._classify_topics(topics_and_types)
@@ -6799,7 +6811,7 @@ class TestTopicsClassify(unittest.TestCase):
         with patch("ros2_cli.ros2_context"), \
              patch("ros2_cli.ROS2CLI", return_value=mock_node), \
              patch("ros2_cli.output", side_effect=lambda d: captured.update(d)), \
-             patch("ros2_interface._expand_fields", side_effect=fake_expand):
+             patch("ros2skill.ros.interface._expand_fields", side_effect=fake_expand):
             cmd_context(args)
 
         self.assertIn("std_msgs/msg/String", captured.get("schemas", {}))
@@ -6839,7 +6851,7 @@ class TestNav2Diagnose(unittest.TestCase):
         """cmd_nav2_diagnose output contains nav2_ready, localized, costmaps_ok, active_goals."""
         import argparse
         from unittest.mock import patch, MagicMock
-        from ros2_nav2 import cmd_nav2_diagnose
+        from ros2skill.nav.nav2 import cmd_nav2_diagnose
 
         args = argparse.Namespace(timeout=5.0)
         captured = {}
@@ -6848,9 +6860,9 @@ class TestNav2Diagnose(unittest.TestCase):
         mock_node.get_topic_names_and_types.return_value = []
         mock_node.get_node_names_and_namespaces.return_value = []
 
-        with patch("ros2_nav2.ros2_context"), \
-             patch("ros2_nav2.ROS2CLI", return_value=mock_node), \
-             patch("ros2_nav2.output", side_effect=lambda d: captured.update(d)):
+        with patch("ros2skill.nav.nav2.ros2_context"), \
+             patch("ros2skill.nav.nav2.ROS2CLI", return_value=mock_node), \
+             patch("ros2skill.nav.nav2.output", side_effect=lambda d: captured.update(d)):
             cmd_nav2_diagnose(args)
 
         for key in ("nav2_ready", "localized", "costmaps_ok", "active_goals"):
@@ -6860,7 +6872,7 @@ class TestNav2Diagnose(unittest.TestCase):
         """nav2_ready is False when the NavigateToPose feedback topic is absent."""
         import argparse
         from unittest.mock import patch, MagicMock
-        from ros2_nav2 import cmd_nav2_diagnose
+        from ros2skill.nav.nav2 import cmd_nav2_diagnose
 
         args = argparse.Namespace(timeout=5.0)
         captured = {}
@@ -6869,9 +6881,9 @@ class TestNav2Diagnose(unittest.TestCase):
         mock_node.get_topic_names_and_types.return_value = []
         mock_node.get_node_names_and_namespaces.return_value = []
 
-        with patch("ros2_nav2.ros2_context"), \
-             patch("ros2_nav2.ROS2CLI", return_value=mock_node), \
-             patch("ros2_nav2.output", side_effect=lambda d: captured.update(d)):
+        with patch("ros2skill.nav.nav2.ros2_context"), \
+             patch("ros2skill.nav.nav2.ROS2CLI", return_value=mock_node), \
+             patch("ros2skill.nav.nav2.output", side_effect=lambda d: captured.update(d)):
             cmd_nav2_diagnose(args)
 
         self.assertFalse(captured["nav2_ready"])
@@ -6880,7 +6892,7 @@ class TestNav2Diagnose(unittest.TestCase):
         """nav2_ready is True when /_action/feedback topic is present."""
         import argparse
         from unittest.mock import patch, MagicMock
-        from ros2_nav2 import cmd_nav2_diagnose
+        from ros2skill.nav.nav2 import cmd_nav2_diagnose
 
         args = argparse.Namespace(timeout=5.0)
         captured = {}
@@ -6891,9 +6903,9 @@ class TestNav2Diagnose(unittest.TestCase):
         ]
         mock_node.get_node_names_and_namespaces.return_value = []
 
-        with patch("ros2_nav2.ros2_context"), \
-             patch("ros2_nav2.ROS2CLI", return_value=mock_node), \
-             patch("ros2_nav2.output", side_effect=lambda d: captured.update(d)):
+        with patch("ros2skill.nav.nav2.ros2_context"), \
+             patch("ros2skill.nav.nav2.ROS2CLI", return_value=mock_node), \
+             patch("ros2skill.nav.nav2.output", side_effect=lambda d: captured.update(d)):
             cmd_nav2_diagnose(args)
 
         self.assertTrue(captured["nav2_ready"])
@@ -6902,7 +6914,7 @@ class TestNav2Diagnose(unittest.TestCase):
         """costmaps_ok is True when costmap nodes appear in the node list."""
         import argparse
         from unittest.mock import patch, MagicMock
-        from ros2_nav2 import cmd_nav2_diagnose
+        from ros2skill.nav.nav2 import cmd_nav2_diagnose
 
         args = argparse.Namespace(timeout=5.0)
         captured = {}
@@ -6914,9 +6926,9 @@ class TestNav2Diagnose(unittest.TestCase):
             ("global_costmap", "/global_costmap"),
         ]
 
-        with patch("ros2_nav2.ros2_context"), \
-             patch("ros2_nav2.ROS2CLI", return_value=mock_node), \
-             patch("ros2_nav2.output", side_effect=lambda d: captured.update(d)):
+        with patch("ros2skill.nav.nav2.ros2_context"), \
+             patch("ros2skill.nav.nav2.ROS2CLI", return_value=mock_node), \
+             patch("ros2skill.nav.nav2.output", side_effect=lambda d: captured.update(d)):
             cmd_nav2_diagnose(args)
 
         self.assertTrue(captured["costmaps_ok"])
@@ -6925,7 +6937,7 @@ class TestNav2Diagnose(unittest.TestCase):
         """costmaps_ok is False when no costmap nodes are running."""
         import argparse
         from unittest.mock import patch, MagicMock
-        from ros2_nav2 import cmd_nav2_diagnose
+        from ros2skill.nav.nav2 import cmd_nav2_diagnose
 
         args = argparse.Namespace(timeout=5.0)
         captured = {}
@@ -6936,9 +6948,9 @@ class TestNav2Diagnose(unittest.TestCase):
             ("bt_navigator", "/bt_navigator"),
         ]
 
-        with patch("ros2_nav2.ros2_context"), \
-             patch("ros2_nav2.ROS2CLI", return_value=mock_node), \
-             patch("ros2_nav2.output", side_effect=lambda d: captured.update(d)):
+        with patch("ros2skill.nav.nav2.ros2_context"), \
+             patch("ros2skill.nav.nav2.ROS2CLI", return_value=mock_node), \
+             patch("ros2skill.nav.nav2.output", side_effect=lambda d: captured.update(d)):
             cmd_nav2_diagnose(args)
 
         self.assertFalse(captured["costmaps_ok"])
@@ -6947,7 +6959,7 @@ class TestNav2Diagnose(unittest.TestCase):
         """active_goals is 0 when no action status topic exists."""
         import argparse
         from unittest.mock import patch, MagicMock
-        from ros2_nav2 import cmd_nav2_diagnose
+        from ros2skill.nav.nav2 import cmd_nav2_diagnose
 
         args = argparse.Namespace(timeout=5.0)
         captured = {}
@@ -6956,9 +6968,9 @@ class TestNav2Diagnose(unittest.TestCase):
         mock_node.get_topic_names_and_types.return_value = []
         mock_node.get_node_names_and_namespaces.return_value = []
 
-        with patch("ros2_nav2.ros2_context"), \
-             patch("ros2_nav2.ROS2CLI", return_value=mock_node), \
-             patch("ros2_nav2.output", side_effect=lambda d: captured.update(d)):
+        with patch("ros2skill.nav.nav2.ros2_context"), \
+             patch("ros2skill.nav.nav2.ROS2CLI", return_value=mock_node), \
+             patch("ros2skill.nav.nav2.output", side_effect=lambda d: captured.update(d)):
             cmd_nav2_diagnose(args)
 
         self.assertEqual(captured["active_goals"], 0)
@@ -6966,3 +6978,33 @@ class TestNav2Diagnose(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLaunchPurpose(unittest.TestCase):
+    """The skill may start a stack: a test stack is cleaned up, a stack to operate the robot is left alone."""
+
+    def setUp(self):
+        from ros2skill.process import launch
+        self.launch, self.out, self.killed = launch, [], []
+        sessions = {"launch_test_a": {"started_by": "skill", "purpose": "test"},
+                    "launch_live_b": {"started_by": "skill", "purpose": "operate"}}
+        for name, value in (("output", self.out.append), ("load_sessions", lambda: sessions),
+                            ("list_sessions", lambda prefix: {"launch_sessions": ["launch_test_a", "launch_live_b", "launch_users_c"]}),
+                            ("kill_session_cmd", lambda s, p: (self.killed.append(s), {"success": True, "session": s})[1])):
+            patcher = patch.object(launch, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_cleanup_kills_only_the_test_stacks_the_skill_started(self):
+        self.launch.cmd_launch_cleanup(argparse.Namespace())
+        self.assertEqual(self.killed, ["launch_test_a"])
+        kept = {k["session"]: k["why"] for k in self.out[-1]["kept"]}
+        self.assertEqual(kept, {"launch_live_b": "started to operate the robot", "launch_users_c": "not started by this skill"})
+
+    def test_list_says_who_started_each_session_and_why(self):
+        base = {"launch_sessions": ["launch_test_a", "launch_users_c"],
+                "launch_sessions_detail": [{"session": "launch_test_a"}, {"session": "launch_users_c"}]}
+        with patch.object(self.launch, "list_sessions", lambda prefix: base):
+            self.launch.cmd_launch_list(argparse.Namespace(keyword=None))
+        detail = {d["session"]: (d["started_by"], d["purpose"]) for d in self.out[-1]["launch_sessions_detail"]}
+        self.assertEqual(detail, {"launch_test_a": ("skill", "test"), "launch_users_c": ("user", "unknown")})

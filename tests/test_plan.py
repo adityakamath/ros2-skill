@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from ros2_plan import compile_plan  # pure module: no ROS needed
+from ros2skill.motion.plan import compile_plan  # pure module: no ROS needed
 
 SUMMARY = {
     "cmd_vel_topic": "/base_controller/cmd_vel",
@@ -34,6 +34,23 @@ class TestPlan(unittest.TestCase):
         self.assertIn("--timeout 30", cmd)           # ceil(2 * 3 / 0.2)
         self.assertIn("--max-vel 0.2 --max-ang 0.68", cmd)
         self.assertIn('"x":0.2', cmd)
+
+    def test_a_trailing_and_in_a_note_is_kept_but_and_then_still_separates_steps(self):
+        steps = plan("remember that the label ends in and")["steps"]
+        self.assertEqual(steps[0]["commands"], ["notes remember 'the label ends in and'"])
+        steps = plan("move forward 1 m and then stop")["steps"]
+        self.assertEqual(len(steps), 2)
+        self.assertTrue(steps[1]["commands"][0].startswith("stop"))
+        self.assertEqual(len(plan("drive forward till you encounter an obstacle and then stop")["steps"]), 2)
+
+    def test_the_warnings_of_executed_steps_reach_the_top_level(self):
+        from ros2skill.motion.plan import step_warnings
+        report = {"steps": [{"step": 1, "text": "switch", "result": {"skipped": "already"}},
+                            {"step": 2, "text": "rotate 90 degrees",
+                             "result": {"success": True, "warning": "turned 106.2° for a 90.0° request: 16.2° off"}}]}
+        self.assertEqual(step_warnings(report),
+                         ["step 2 (rotate 90 degrees): turned 106.2° for a 90.0° request: 16.2° off"])
+        self.assertEqual(step_warnings({"steps": []}), [])
 
     def test_backward_and_cm_units(self):
         cmd = plan("move back 50 cm")["steps"][0]["commands"][0]
@@ -196,9 +213,54 @@ MOVED = ({"success": True, "condition_met": True, "euclidean_distance": 1.002, "
 STOPPED = ({"verified_stationary": True, "final_position": {"x": 2.05, "y": 0.0}}, 0)
 
 
+class TestFollowGoals(unittest.TestCase):
+    def cmds(self, goal):
+        return [c for s in plan(goal)["steps"] for c in s["commands"]]
+
+    def test_the_target_is_a_colour_a_shape_or_a_marker(self):
+        self.assertEqual(self.cmds("follow the purple box at 0.25 m for 30 s"), ["follow --distance 0.25 --duration 30 --color purple"])
+        self.assertEqual(self.cmds("chase the red ball"), ["follow --color red --shape circle"])
+        self.assertEqual(self.cmds("follow the aruco marker 7"), ["follow --marker aruco --marker-id 7"])
+        self.assertEqual(self.cmds("follow an apriltag"), ["follow --marker apriltag"])
+
+    def test_a_follow_without_a_target_is_refused_not_guessed(self):
+        result = plan("follow the thing")
+        self.assertEqual(result["steps"], [])
+        self.assertTrue(result["warnings"])
+
+    def test_follow_is_teleop_motion_so_it_gets_the_pre_motion_check_and_mode_switch(self):
+        step = plan("follow the purple box")["steps"][0]
+        self.assertTrue(step["_motion"])
+        self.assertEqual(step["_source"], "teleop")
+
+    def test_tracking_turns_the_camera_onto_the_target_and_following_also_drives(self):
+        self.assertEqual(self.cmds("track the purple box"), ["track --color purple"])
+        self.assertEqual(self.cmds("point the camera at the aruco marker 7"), ["track --marker aruco --marker-id 7"])
+        self.assertEqual(self.cmds("follow the purple box at 0.3 m"), ["follow --distance 0.3 --color purple"])
+        self.assertNotIn("--distance", self.cmds("track the purple box at 0.3 m")[0])      # tracking never drives
+
+    def test_tracking_until_told_to_stop_keeps_the_target_centred(self):
+        self.assertEqual(self.cmds("find the purple box and track it until I tell you to stop"),
+                         ["track --color purple", "track --duration 1800 --hold --color purple"])
+
+    def test_find_then_follow_with_no_end_time_runs_until_told_to_stop(self):
+        self.assertEqual(self.cmds("find the purple box and follow it at 0.3 m until I tell you to stop"),
+                         ["track --color purple", "follow --distance 0.3 --duration 1800 --color purple"])
+        self.assertEqual(plan("follow it")["steps"], [])                                    # nothing to refer back to
+
+    def test_approach_and_keep_distance_are_follows_that_end_or_reverse(self):
+        self.assertEqual(self.cmds("go to the purple box and stop 0.3 m away"), ["follow --distance 0.3 --until-reached --color purple"])
+        self.assertEqual(self.cmds("keep 0.5 m from the purple box"), ["follow --distance 0.5 --reverse --color purple"])
+        self.assertEqual(self.cmds("back away from the purple box to 1 m"), ["follow --distance 1 --reverse --until-reached --color purple"])
+        self.assertEqual(self.cmds("go to the kitchen"), ["nav2 place go kitchen"])                      # a place is still a place
+
+    def test_follow_chains_with_a_stop(self):
+        self.assertEqual(len(plan("follow the purple box and then stop")["steps"]), 2)
+
+
 class TestRunPlan(unittest.TestCase):
     def setUp(self):
-        from ros2_plan import run_plan
+        from ros2skill.motion.plan import run_plan
         self.run_plan = run_plan
 
     def test_runs_check_then_move_then_stop_and_reports_the_distance(self):
@@ -240,14 +302,28 @@ class TestRunPlan(unittest.TestCase):
         self.assertEqual(log[-1][0], "stop")
         self.assertNotIn("estop", [a[0] for a in log])
 
-    def test_failed_motion_latches_the_estop_and_stops_the_run(self):
+    def test_a_failed_step_stops_normally_without_the_estop_and_ends_the_run(self):
         log = []
         timeout = ({"success": True, "condition_met": False}, 0)
         result = compile_plan("move forward 1 m then turn left 90", LEKIWI, [])
-        report = self.run_plan(result, fake_cli({("preflight",): READY, ("topics", "publish-until"): timeout}, log), "/odom")
+        report = self.run_plan(result, fake_cli({("preflight",): READY, ("topics", "publish-until"): timeout,
+                                                 ("stop",): STOPPED}, log), "/odom")
         self.assertFalse(report["ok"])
-        self.assertEqual(log[-1][0], "estop")
+        self.assertEqual(log[-1][0], "stop")
+        self.assertNotIn("estop", [a[0] for a in log])
+        self.assertTrue(report["stop"].startswith("stopped with zero velocity"))
         self.assertNotIn(["nav2", "rotate", "90"], log)           # the second step never ran
+
+    def test_a_robot_that_will_not_settle_gets_zero_velocity_again_never_the_estop(self):
+        log = []
+        timeout = ({"success": True, "condition_met": False}, 0)
+        moving = ({"verified_stationary": False, "verify_error": "still moving"}, 0)
+        result = compile_plan("move forward 1 m", LEKIWI, [])
+        report = self.run_plan(result, fake_cli({("preflight",): READY, ("topics", "publish-until"): timeout,
+                                                 ("stop",): moving}, log), "/odom")
+        self.assertNotIn("estop", [a[0] for a in log])
+        self.assertEqual([a[0] for a in log].count("stop"), 2)
+        self.assertIn("not confirmed stationary", report["stop"])
 
     def test_empty_plan_is_not_executed(self):
         report = self.run_plan(compile_plan("dance", LEKIWI, []), fake_cli({}, []), "/odom")
@@ -256,7 +332,7 @@ class TestRunPlan(unittest.TestCase):
 
 class TestGist(unittest.TestCase):
     def test_service_reply_message_is_kept(self):
-        from ros2_plan import _gist
+        from ros2skill.motion.plan import _gist
         out = {"service": "/record_waypoint", "success": True, "result": {"success": True, "message": "Waypoint 0 recorded at (1, 2)"}}
         self.assertEqual(_gist(out)["message"], "Waypoint 0 recorded at (1, 2)")
 

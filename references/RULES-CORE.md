@@ -30,7 +30,7 @@ Ask only if the profile field is absent and the live command comes back empty.
 
 ## Rule 2 — `ros2_cli.py` is the only interface
 
-Use `CLI` for everything. Never call `ros2 ...` directly, and never run another `scripts/ros2_*.py` module directly. Use the `ros2` tool only if no skill command can do the job, and then say why. Before telling the user something can't be done, check `CLI --help` and COMMANDS.md.
+Use `CLI` for everything. Never call `ros2 ...` directly, and never run a module under `scripts/ros2skill/` directly. Use the `ros2` tool only if no skill command can do the job, and then say why. Before telling the user something can't be done, check `CLI --help` and COMMANDS.md.
 
 ## Rule 4 — Infer the goal, resolve the details
 
@@ -54,7 +54,7 @@ The user's message is the approval. Do not ask "shall I proceed?" or narrate and
 
 "Move forward" with no qualifier is open-ended: use `publish-sequence` (Rule 3).
 
-**Exception — processes: starting, restarting and killing them.** The user does this themselves. SKILL.md hard constraint 1 lists the commands. Give the exact command and say what to check afterwards. Once the user says a launch is up, continue (Rule 0.6 applies).
+**Exception — processes: starting, restarting and killing them.** Start the stack when it is down and the task needs it, with `--purpose operate` for live robot operation (leave it running across prompts) or `--purpose test` for a test or measurement (remove it afterwards with `launch cleanup`). Kill or restart only a test stack, a failed one, or when the user asks (SKILL.md hard constraint 1). Once a launch is up continue (Rule 0.6 applies).
 
 ## Rule 6 — Minimal reporting
 
@@ -81,17 +81,17 @@ Issue independent discovery or runtime-state calls together, never in sequence. 
 
 ## Rule 13 — Profile data persists; runtime state does not
 
-The profile is valid all session. Do not re-discover profile-covered fields between tasks. Re-check runtime state each task: controller active, node presence, lifecycle state, current odom or joint values.
+The profile is loaded once, with the skill, and is valid all session: do not run `profile show` or `profile context` to look things up again. Do not re-discover profile-covered fields between tasks. Re-check runtime state each task: controller active, node presence, lifecycle state, current odom or joint values.
 
 "Fresh introspection is safer" is not a reason to re-discover static names in Path A. A name does not change between tasks, and live re-discovery hides profile–live disagreements that Rule 0.0b exists to surface. If the user asks why you did live discovery, acknowledge the mistake and use the profile next time.
 
 If the graph changes unexpectedly mid-task (a node vanishes, a controller deactivates, a topic goes silent), stop, re-run the Rule 0.1 checks, re-check runtime state, and report what changed.
 
-For `publish-until`/`publish-sequence` over 10 s, run `nodes list` every 10 s (at segment boundaries). If the velocity controller or odom publisher disappears, `estop`, verify, and escalate with the position.
+For `publish-until`/`publish-sequence` over 10 s, run `nodes list` every 10 s (at segment boundaries). If the velocity controller or odom publisher disappears, `stop`, verify, and escalate with the position.
 
 ## Rule 14 — Path A: forbidden static discovery
 
-In Path A, do not run these to resolve static data:
+In Path A, do not run these to resolve static data (the `summary.*` facts are already in the loaded context):
 
 | Forbidden | Use |
 |---|---|

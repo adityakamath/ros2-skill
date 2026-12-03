@@ -10,7 +10,7 @@ import sys
 # Shared infrastructure (re-exported for backward compatibility with tests
 # and callers that do: import ros2_cli; ros2_cli.output(...)
 # ---------------------------------------------------------------------------
-from ros2_utils import (  # noqa: F401 – intentional re-exports
+from ros2skill.core.utils import (  # noqa: F401 – intentional re-exports
     get_msg_type,
     get_action_type,
     get_srv_type,
@@ -107,7 +107,7 @@ def cmd_context(args):
                 for type_str in types:
                     if type_str and type_str not in schemas:
                         try:
-                            from ros2_interface import _expand_fields
+                            from ros2skill.ros.interface import _expand_fields
                             cls = get_msg_type(type_str)
                             if cls is not None:
                                 fields = dict(cls.get_fields_and_field_types())
@@ -126,7 +126,7 @@ def cmd_context(args):
 
 def cmd_nav2_map(args):
     """Route ``nav2 map`` to the correct map lifecycle handler."""
-    from ros2_nav2 import (
+    from ros2skill.nav.nav2 import (
         cmd_nav2_map_list, cmd_nav2_map_save, cmd_nav2_map_load, cmd_nav2_map_delete,
     )
     sub = getattr(args, "map_subcommand", None)
@@ -144,7 +144,7 @@ def cmd_nav2_map(args):
 
 def cmd_nav2_mode(args):
     """Route ``nav2 mode`` to the correct mode handler."""
-    from ros2_nav2 import cmd_nav2_mode_get, cmd_nav2_mode_set
+    from ros2skill.nav.nav2 import cmd_nav2_mode_get, cmd_nav2_mode_set
     sub = getattr(args, "mode_subcommand", None)
     handlers = {
         "get": cmd_nav2_mode_get,
@@ -158,7 +158,7 @@ def cmd_nav2_mode(args):
 
 def cmd_nav2_mission(args):
     """Route ``nav2 mission`` to the correct mission handler."""
-    from ros2_nav2 import (
+    from ros2skill.nav.nav2 import (
         cmd_nav2_mission_run, cmd_nav2_mission_pause,
         cmd_nav2_mission_resume, cmd_nav2_mission_cancel,
         cmd_nav2_mission_status,
@@ -179,7 +179,7 @@ def cmd_nav2_mission(args):
 
 def cmd_nav2_place(args):
     """Route ``nav2 place`` to the correct place-memory handler."""
-    from ros2_nav2 import (
+    from ros2skill.nav.nav2 import (
         cmd_nav2_place_save, cmd_nav2_place_list,
         cmd_nav2_place_go, cmd_nav2_place_delete,
     )
@@ -198,7 +198,7 @@ def cmd_nav2_place(args):
 
 def cmd_safety_geofence(args):
     """Route safety geofence subcommands."""
-    from ros2_safety import cmd_safety_geofence_enable, cmd_safety_geofence_disable
+    from ros2skill.core.safety import cmd_safety_geofence_enable, cmd_safety_geofence_disable
     sub = getattr(args, "geofence_subcommand", None)
     handlers = {
         "enable": cmd_safety_geofence_enable,
@@ -212,7 +212,7 @@ def cmd_safety_geofence(args):
 
 def cmd_safety_heartbeat(args):
     """Route safety heartbeat subcommands."""
-    from ros2_safety import (
+    from ros2skill.core.safety import (
         cmd_safety_heartbeat_start, cmd_safety_heartbeat_stop,
         cmd_safety_heartbeat_ping, cmd_safety_heartbeat_status,
     )
@@ -249,6 +249,31 @@ def _add_subscribe_args(p):
                         "100 Hz topic). Useful to reduce output size on high-frequency topics.")
     p.add_argument("--max-bytes", dest="max_bytes", type=int, default=None,
                    help="Stop collecting when total JSON-serialised output exceeds N bytes")
+
+
+def _add_wait_flags(p):
+    p.add_argument("--wait-clear", dest="wait_clear", type=float, default=None, metavar="SECONDS",
+                   help="When an obstacle stops a move part way, wait this long for it to go, then carry on (default 10; 0 ends the move at once)")
+    p.add_argument("--clear-for", dest="clear_for", type=float, default=None, metavar="SECONDS",
+                   help="The path must stay free this long before the move resumes (default 1)")
+
+
+def _add_obstacle_flags(p, until=False):
+    """The obstacle-stop options shared by every command that drives the base with a velocity."""
+    g = p.add_argument_group("obstacle stop (on by default for base velocity commands with linear motion)")
+    g.add_argument("--obstacle-stop", dest="obstacle_stop", type=float, default=None, metavar="CLEARANCE",
+                   help="Free distance in metres to keep from an obstacle (default 0.15); also refuses to run "
+                        "if the move cannot be guarded")
+    if until:
+        g.add_argument("--until-obstacle", dest="until_obstacle", action="store_true", default=False,
+                       help="Drive until an obstacle: stopping for one is success. The distance condition "
+                            "(--euclidean --delta N) is the longest the robot may travel looking for it")
+    if until:
+        _add_wait_flags(g)
+    g.add_argument("--no-obstacle-stop", dest="no_obstacle_stop", action="store_true", default=False,
+                   help="Drive without obstacle detection. Only when the user asks for that")
+    g.add_argument("--robot-radius", dest="robot_radius", type=float, default=None,
+                   help="Footprint radius in metres, when the profile has none")
 
 
 def build_parser():
@@ -290,7 +315,8 @@ def build_parser():
     p = sub.add_parser("plan", help="Compile a goal (e.g. 'move forward 1 m then turn left 90') into CLI commands; executes nothing")
     p.add_argument("goal", nargs="+", help="Goal text; steps separated by 'then' or ';'")
     p.add_argument("--run", action="store_true", default=False,
-                   help="Execute the plan in one process: mode switch, pre-motion check, command, stop and verify (stops and latches the e-stop on any failure)")
+                   help="Execute the plan in one process: mode switch, pre-motion check, command, stop and verify (a failed step ends the run with zero velocity; the e-stop is never engaged)")
+    _add_wait_flags(p)
 
     p = sub.add_parser("notes", help="Free-form robot memory that persists across sessions and profiles: remember / recall / forget")
     nsub = p.add_subparsers(dest="subcommand", required=True)
@@ -325,6 +351,54 @@ def build_parser():
     p.add_argument("--timeout", type=float, default=5.0, help="Seconds to wait for each frame")
     p.add_argument("--no-profile", dest="no_profile", action="store_true", default=False, help="Skip profile camera rotation")
 
+    def _pursuit_args(p, what):
+        g = p.add_argument_group("target (one kind)")
+        g.add_argument("--color", default=None, help="red, orange, yellow, green, cyan, blue, purple, pink (combine with --shape to need both)")
+        g.add_argument("--hsv", default=None, help="Custom colour range h_lo,h_hi,s_min,v_min (OpenCV hue 0-179)")
+        g.add_argument("--shape", default=None, choices=["circle", "triangle", "square", "rectangle"], help="Outline shape (inside the colour when --color is given, else from image edges)")
+        g.add_argument("--marker", default=None, metavar="FAMILY[:DICT]", help="Fiducial marker: aruco[:4x4_50|5x5_100|6x6_250|...] or apriltag[:36h11|25h9|16h5]")
+        g.add_argument("--marker-id", dest="marker_id", type=int, default=None, help="Only the marker with this id")
+        g.add_argument("--template", default=None, help="Reference image of the target (matched at several scales)")
+        g.add_argument("--detector", default=None, metavar="FILE.py:FUNC", help="Your own detector: FUNC(bgr_image) -> None or (u, v, bottom_row, width_px)")
+        p.add_argument("--duration", type=float, default=60.0, help=f"{what} for at most this many seconds (default 60)")
+        p.add_argument("--topic", default=None, help="Velocity topic (default: the profile's)")
+        p.add_argument("--max-vel", dest="max_vel", type=float, default=None)
+        p.add_argument("--max-ang", dest="max_ang", type=float, default=None)
+        p.add_argument("--image-topic", dest="image_topic", default=None, help="Colour image topic (default: the colour camera)")
+        p.add_argument("--info-topic", dest="info_topic", default=None, help="camera_info topic (default: next to the image)")
+        p.add_argument("--trace", action="store_true", default=False,
+                       help="Include what the controller saw and commanded every quarter second (bearing, turn rate, target width) in the result")
+        p.add_argument("--no-search", dest="no_search", action="store_true", default=False,
+                       help="Do not turn to look for the target when it is not in view (default: turn towards where it was last seen, up to one full turn, then stop)")
+        p.add_argument("--search-turns", dest="search_turns", type=float, default=1.0,
+                       help="Give up and stop after searching this many full turns (default 1)")
+        p.add_argument("--search-speed", dest="search_speed", type=float, default=0.4, help="Turning speed while searching, rad/s (default 0.4)")
+        p.add_argument("--no-obstacle-stop", dest="no_obstacle_stop", action="store_true", default=False, help="Drive without obstacle detection. Only when the user asks for that")
+
+    p = sub.add_parser("track", help="Track a visual target: find it (turning on the spot to search) and point the camera at it until it is centred "
+                       "within a tolerance. Does not drive; `follow` is track plus driving to a distance")
+    _pursuit_args(p, "Track")
+    p.add_argument("--tolerance", type=float, default=3.0, help="Centred when the target is within this many degrees of the image centre (default 3)")
+    p.add_argument("--hold", action="store_true", default=False, help="Keep it centred as it moves, until --duration (default: finish once aligned)")
+
+    p = sub.add_parser("follow", help="Follow a visual target: track it and drive towards it until it is --distance away (forward, sideways and turn together), "
+                       "then keep that distance. Target: --color, --hsv, --shape, --marker, --template or --detector")
+    _pursuit_args(p, "Follow")
+    p.add_argument("--distance", type=float, default=0.5, help="Safe distance to keep from the target, metres (default 0.5)")
+    p.add_argument("--until-reached", dest="until_reached", action="store_true", default=False,
+                   help="Approach: end (success) once the target is at --distance and centred for a second, instead of keeping the distance until --duration")
+    p.add_argument("--reverse", action="store_true", default=True,
+                   help="Back away when closer than --distance (guarded like any driving; the default)")
+    p.add_argument("--no-reverse", dest="no_reverse", action="store_true", default=False,
+                   help="Never back away: only drive towards the target")
+    p.add_argument("--size", type=float, default=None, help="Real width of the target in metres: distance from its apparent size when depth is unusable")
+    p.add_argument("--camera-height", dest="camera_height", type=float, default=None, help="Camera height above the floor, metres: distance from the floor line under the target")
+    p.add_argument("--speed", type=float, default=0.15, help="Linear speed cap, m/s (default 0.15; the profile limit still applies)")
+    p.add_argument("--drive", choices=["auto", "holonomic", "differential"], default="auto", help="Whether the base can strafe (default: from the profile)")
+    p.add_argument("--depth-topic", dest="depth_topic", default=None,
+                   help="Depth image topic, registered to the colour image: a pixel of one must be the same scene point in the other (default: the profile's depth source)")
+    p.add_argument("--no-depth", dest="no_depth", action="store_true", default=False)
+
     stop = sub.add_parser("stop", help="Routine stop: publish zero velocity on every velocity topic and optionally verify; does not latch the e-stop service")
     stop.add_argument("--topic", dest="topic", default=None, help="Zero only this velocity topic (default: every velocity topic)")
     stop.add_argument("--verify-odom-topic", dest="verify_odom_topic", default=None,
@@ -337,6 +411,10 @@ def build_parser():
     estop = sub.add_parser("estop", help="Emergency stop: engage the SetBool e-stop service if present, then publish zero velocity on every velocity topic")
     estop.add_argument("--topic", dest="topic", default=None,
                        help="Zero only this velocity topic (default: every velocity topic)")
+    estop.add_argument("--release", action="store_true", default=False,
+                       help="Release an engaged e-stop service once the emergency is over: refused while a motion command "
+                            "runs or the robot is not confirmed stationary (zero velocity is sent and verified first)")
+    estop.add_argument("--service", default=None, help="E-stop SetBool service for --release (default: the profile's)")
     estop.add_argument("--no-service", dest="no_service", action="store_true", default=False,
                        help="Skip the e-stop service; only publish zero velocity")
     estop.add_argument("--verify-odom-topic", dest="verify_odom_topic", default=None,
@@ -484,6 +562,7 @@ def build_parser():
                             "(Twist / TwistStamped only; other message types unaffected)")
         p.add_argument("--dry-run", dest="dry_run", action="store_true", default=False,
                        help="Validate topic type and payload without publishing")
+        _add_obstacle_flags(p)
     p = tsub.add_parser("publish-sequence", help="Publish message sequence with delays")
     p.add_argument("topic", nargs="?", help="Topic name to publish to (e.g. /cmd_vel)")
     p.add_argument("messages", nargs="?", help="JSON array of messages")
@@ -501,6 +580,19 @@ def build_parser():
                         "(Twist / TwistStamped only; other message types unaffected)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true", default=False,
                    help="Validate topic type and payload without publishing")
+    _add_obstacle_flags(p)
+    p = tsub.add_parser("publish-stream", help="Publish velocity commands read from stdin (JSON lines {vx, vy, wz}) at a steady "
+                        "rate, with limits, the obstacle stop and a dead-man timeout: smooth control from an outside loop")
+    p.add_argument("topic", nargs="?", help="Velocity topic (Twist or TwistStamped)")
+    p.add_argument("--msg-type", dest="msg_type", default=None, help="Message type (auto-detected if not provided)")
+    p.add_argument("--rate", type=float, default=20.0,
+                   help="Publish rate in Hz (default: 20); a slow rate is raised so the idle timeout and the obstacle stop are still checked in time")
+    p.add_argument("--max-vel", dest="max_vel", type=float, default=None, help="Required. Clamp linear velocity to ±N m/s")
+    p.add_argument("--max-ang", dest="max_ang", type=float, default=None, help="Required. Clamp angular.z to ±N rad/s")
+    p.add_argument("--idle-timeout", dest="idle_timeout", type=float, default=0.4,
+                   help="Seconds without a new command after which the robot is commanded to stop (default 0.4)")
+    p.add_argument("--duration", type=float, default=60.0, help="Longest the stream may run, seconds (default 60)")
+    _add_obstacle_flags(p)
     p = tsub.add_parser("publish-until",
                         help="Publish until a monitor-topic condition is met")
     p.add_argument("topic", nargs="?", help="Topic name to publish to (e.g. /cmd_vel)")
@@ -562,6 +654,7 @@ def build_parser():
                         "(Twist / TwistStamped only; other message types unaffected)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true", default=False,
                    help="Validate topic type and payload without publishing")
+    _add_obstacle_flags(p, until=True)
     # ------------------------------------------------------------------
     # services
     # ------------------------------------------------------------------
@@ -787,7 +880,7 @@ def build_parser():
     p.add_argument("--velocity-threshold", dest="velocity_threshold", type=float, default=0.01,
                    help="Max |linear| (m/s) and |angular.z| (rad/s) to call the robot stationary (default: 0.01)")
     p.add_argument("--source", choices=["teleop", "nav2"], default="teleop",
-                   help="Velocity input the motion will use: teleop (topics publish*) or nav2 (nav2 go/rotate/mission). "
+                   help="Velocity input the motion will use: teleop (topics publish*, track, follow) or nav2 (nav2 go/rotate/mission). "
                         "With a twist switch, a command on the unselected input is ignored (default: teleop)")
     p.add_argument("--verbose", action="store_true", default=False,
                    help="Include the full controller description and odometry covariances")
@@ -1147,6 +1240,9 @@ def build_parser():
                    help="Parameter preset name to apply (saved via 'params preset-save'); "
                         "preset values have lower priority than explicit args and --param")
     p.add_argument("--timeout", type=float, default=30.0, help="Timeout for launch to start (default: 30)")
+    p.add_argument("--purpose", choices=["operate", "test"], default="operate",
+                   help="Why the stack is started: `operate` (the robot is to be used: leave it running) or `test` (a test or "
+                        "measurement: `launch cleanup` kills it when done). Default: operate")
 
     p = lsub.add_parser("list", help="List running launch sessions, or search for launch files by keyword")
     p.add_argument("keyword", nargs="?", default=None,
@@ -1158,6 +1254,9 @@ def build_parser():
 
     p = lsub.add_parser("kill", help="Kill a running launch session")
     p.add_argument("session", help="Session name to kill")
+
+    p = lsub.add_parser("cleanup", help="Kill the launch sessions that were started with --purpose test (never one started to operate the robot, "
+                        "and never one this skill did not start)")
 
     p = lsub.add_parser("restart", help="Restart a launch session (kill and re-launch)")
     p.add_argument("session", help="Session name to restart")
@@ -1316,7 +1415,7 @@ def build_parser():
     daemonfastsub = daemonfast.add_subparsers(dest="subcommand")
     dfs = daemonfastsub.add_parser("start",  help="Start the fast daemon in a tmux session (it also starts itself on the first command that benefits)")
     dfs.add_argument("--idle-minutes", dest="idle_minutes", type=float, default=0.0,
-                     help="Exit after this long without a request (default 0: run until `daemon-fast stop`; auto-started daemons use 30)")
+                     help="Exit after this long without a request (default 0: run until `daemon-fast stop`; auto-started daemons use 120)")
     daemonfastsub.add_parser("stop",   help="Stop the fast daemon")
     daemonfastsub.add_parser("status", help="Check whether the fast daemon is running and reachable")
 
@@ -1499,6 +1598,23 @@ def build_parser():
     p.add_argument("--transport", default=None, metavar="TRANSPORT",
                    help="Persist the active transport profile (e.g. dds, zenoh, rosbridge)")
 
+    pc = psub.add_parser("context",
+                         help="The whole robot stack in one compact answer; creates or updates the profile if needed")
+    pc.add_argument("--wait", action="store_true", default=False,
+                    help="Wait for a scan that is needed (minutes on a big workspace) instead of answering at once "
+                         "from the existing profile while it runs in the background")
+    p = psub.add_parser("set-obstacle", help="Store what the obstacle stop needs and the scan cannot know")
+    p.add_argument("--radius", type=float, default=None, help="Metres from the base centre to the robot's furthest part")
+    p.add_argument("--max-height", dest="max_height", type=float, default=None,
+                   help="3D points above this height (m) are overhead, not obstacles (default 0.5)")
+    p.add_argument("--ignore-source", dest="ignore_source", action="append", default=None, metavar="TOPIC",
+                   help="Range topic the obstacle stop must not use (repeatable)")
+    p.add_argument("--add-source", dest="add_source", action="append", default=None, metavar="TYPE:TOPIC",
+                   help="Range topic the scan missed: scan:TOPIC, pointcloud:TOPIC or depth:TOPIC (repeatable)")
+    p.add_argument("--no-sensors", dest="no_sensors", action="store_true",
+                   help="Declare that the robot has no range sensor, so it moves without an obstacle stop")
+    p.add_argument("--clear", action="store_true", help="Drop the stored obstacle settings first")
+    p.add_argument("--name", default=None, help="Robot profile name")
     # show
     p = psub.add_parser("show",
                         help="Show the current robot profile (or a specific section)")
@@ -1668,6 +1784,8 @@ def build_parser():
                    help="Staleness timeout in seconds")
     p.add_argument("--poll", type=int, default=None,
                    help="Polling interval in seconds")
+    p.add_argument("--on-timeout", dest="on_timeout", choices=["stop", "estop"], default=None,
+                   help="What the watchdog does when the heartbeat goes stale: zero velocity (default) or engage the e-stop")
     hsub.add_parser("stop", help="Stop the heartbeat watchdog")
     hsub.add_parser("ping", help="Touch the heartbeat sentinel")
     hsub.add_parser("status", help="Show heartbeat watchdog status")
@@ -1694,8 +1812,13 @@ def build_parser():
                    help=f"Seconds to wait for navigation to complete (default: {_NAV2_TIMEOUT_DEFAULT})")
     p.add_argument("--feedback", action="store_true",
                    help="Collect and return Nav2 feedback messages in the output")
+    p.add_argument("--tolerance", type=float, default=None, metavar="M",
+                   help="The goal must end within this many metres of the requested position (default: the profile's Nav2 xy_goal_tolerance, else 0.15); the result's `odometry` check reports it")
+    p.add_argument("--bt", default=None, metavar="FILE",
+                   help="Run this behavior tree (BehaviorTree.CPP v4 XML) instead of bt_navigator's default for this goal; checked first (`nav2 bt validate`), "
+                        "refused if it uses unknown nodes or unbounded loops/retries. Example: references/bt/retry_go.xml")
     p.add_argument("--action", default=_NAV2_ACTION_DEFAULT,
-                   help="Cancel only this action server (default: all Nav2 action servers)")
+                   help="NavigateToPose action server (default: /navigate_to_pose)")
 
     # cancel
     p = nav2sub.add_parser("cancel",
@@ -1738,6 +1861,8 @@ def build_parser():
                    help="Angle to rotate in degrees (positive = counter-clockwise)")
     p.add_argument("--timeout", type=float, default=30.0,
                    help="Seconds to wait for the spin to complete (default: 30)")
+    p.add_argument("--tolerance", type=float, default=None, metavar="DEG",
+                   help="The turn must end within this many degrees of the requested angle by odometry (default: the profile's Nav2 yaw_goal_tolerance, else 5); the result's `odometry` check reports it")
 
     # move-timed
     p = nav2sub.add_parser("move-timed",
@@ -1751,6 +1876,7 @@ def build_parser():
                    help="Movement direction (default: fwd)")
     p.add_argument("--topic", default=None,
                    help="cmd_vel topic override (default: auto-discover)")
+    _add_obstacle_flags(p)
 
     # costmap-clear
     p = nav2sub.add_parser("costmap-clear",
@@ -1888,13 +2014,19 @@ def build_parser():
         p = nav2missionsub.add_parser(_name, help=f"{_name.title()} a mission")
         p.add_argument("mission_id", help="Mission id")
 
+    # nav2 bt
+    p = nav2sub.add_parser("bt", help="Check a behavior tree XML before using it with `nav2 go --bt FILE`")
+    btsub = p.add_subparsers(dest="bt_subcommand")
+    p = btsub.add_parser("validate", help="Static check: XML structure, nodes bt_navigator loads, bounded retries/loops/waits and motion distances")
+    p.add_argument("file", help="Behavior tree XML file")
+
     # nav2 place
     nav2place = nav2sub.add_parser("place", help="Place memory: save / list / go / delete")
     nav2placesub = nav2place.add_subparsers(dest="place_subcommand")
 
     p = nav2placesub.add_parser("save", help="Save the current pose as a named place")
     p.add_argument("name", help="Place name")
-    p.add_argument("--topic", default=None, help="Pose topic to sample (default: /amcl_pose or /odom)")
+    p.add_argument("--topic", default=None, help="Pose topic to sample (default: /amcl_pose; without AMCL the SLAM map pose from TF, then /odometry/filtered)")
     p.add_argument("--frame", default="map", help="Reference frame for the place (default: map)")
     p.add_argument("--x", type=float, default=None, help="Explicit x position")
     p.add_argument("--y", type=float, default=None, help="Explicit y position")
@@ -1909,6 +2041,8 @@ def build_parser():
     p.add_argument("--action", default="/navigate_to_pose", help="NavigateToPose action name")
     p.add_argument("--timeout", type=float, default=120.0, help="Action timeout in seconds")
     p.add_argument("--feedback", action="store_true", default=False, help="Return feedback messages")
+    p.add_argument("--tolerance", type=float, default=None, metavar="M",
+                   help="The place must be reached within this many metres by odometry (default: the profile's Nav2 xy_goal_tolerance, else 0.15; map-frame places)")
 
     p = nav2placesub.add_parser("delete", help="Delete a stored place")
     p.add_argument("name", help="Place name")
@@ -1956,242 +2090,249 @@ def build_parser():
 DISPATCH = {
     ("version", None): cmd_version,
     ("context", None): cmd_context,
-    ("stop", None): ("ros2_topic", "cmd_stop"),
-    ("snapshot", None): ("ros2_snapshot", "cmd_snapshot"),
-    ("notes", "remember"): ("ros2_notes", "cmd_notes"),
-    ("notes", "recall"): ("ros2_notes", "cmd_notes"),
-    ("notes", "forget"): ("ros2_notes", "cmd_notes"),
-    ("braking", "measure"): ("ros2_braking", "cmd_braking"),
-    ("braking", "show"): ("ros2_braking", "cmd_braking"),
-    ("braking", "clear"): ("ros2_braking", "cmd_braking"),
-    ("look", None): ("ros2_snapshot", "cmd_look"),
-    ("plan", None): ("ros2_plan", "cmd_plan"),
-    ("estop", None): ("ros2_topic", "cmd_estop"),
+    ("stop", None): ("ros2skill.ros.topic", "cmd_stop"),
+    ("snapshot", None): ("ros2skill.core.snapshot", "cmd_snapshot"),
+    ("notes", "remember"): ("ros2skill.core.memory", "cmd_notes"),
+    ("notes", "recall"): ("ros2skill.core.memory", "cmd_notes"),
+    ("notes", "forget"): ("ros2skill.core.memory", "cmd_notes"),
+    ("braking", "measure"): ("ros2skill.motion.core", "cmd_braking"),
+    ("braking", "show"): ("ros2skill.motion.core", "cmd_braking"),
+    ("braking", "clear"): ("ros2skill.motion.core", "cmd_braking"),
+    ("look", None): ("ros2skill.core.snapshot", "cmd_look"),
+    ("follow", None): ("ros2skill.vision.follow", "cmd_follow"),
+    ("track", None): ("ros2skill.vision.follow", "cmd_track"),
+    ("plan", None): ("ros2skill.motion.plan", "cmd_plan"),
+    ("estop", None): ("ros2skill.ros.topic", "cmd_estop"),
     # topics — canonical
-    ("topics", "list"): ("ros2_topic", "cmd_topics_list"),
-    ("topics", "type"): ("ros2_topic", "cmd_topics_type"),
-    ("topics", "details"): ("ros2_topic", "cmd_topics_details"),
-    ("topics", "message"): ("ros2_topic", "cmd_topics_message"),
-    ("topics", "message-structure"): ("ros2_topic", "cmd_topics_message"),
-    ("topics", "message-struct"): ("ros2_topic", "cmd_topics_message"),
-    ("topics", "subscribe"): ("ros2_topic", "cmd_topics_subscribe"),
-    ("topics", "echo-once"): ("ros2_topic", "cmd_topics_echo_once"),
-    ("topics", "depth-point"): ("ros2_topic", "cmd_topics_depth_point"),
-    ("topics", "publish"): ("ros2_topic", "cmd_topics_publish"),
-    ("topics", "publish-sequence"): ("ros2_topic", "cmd_topics_publish_sequence"),
-    ("topics", "publish-until"): ("ros2_topic", "cmd_topics_publish_until"),
-    ("topics", "hz"): ("ros2_topic", "cmd_topics_hz"),
-    ("topics", "find"): ("ros2_topic", "cmd_topics_find"),
-    ("topics", "capture-image"): ("ros2_topic", "cmd_topics_capture_image"),
-    ("topics", "diag-list"): ("ros2_topic", "cmd_topics_diag_list"),
-    ("topics", "diag"): ("ros2_topic", "cmd_topics_diag"),
-    ("topics", "battery-list"): ("ros2_topic", "cmd_topics_battery_list"),
-    ("topics", "battery"): ("ros2_topic", "cmd_topics_battery"),
+    ("topics", "list"): ("ros2skill.ros.topic", "cmd_topics_list"),
+    ("topics", "type"): ("ros2skill.ros.topic", "cmd_topics_type"),
+    ("topics", "details"): ("ros2skill.ros.topic", "cmd_topics_details"),
+    ("topics", "message"): ("ros2skill.ros.topic", "cmd_topics_message"),
+    ("topics", "message-structure"): ("ros2skill.ros.topic", "cmd_topics_message"),
+    ("topics", "message-struct"): ("ros2skill.ros.topic", "cmd_topics_message"),
+    ("topics", "subscribe"): ("ros2skill.ros.topic", "cmd_topics_subscribe"),
+    ("topics", "echo-once"): ("ros2skill.ros.topic", "cmd_topics_echo_once"),
+    ("topics", "depth-point"): ("ros2skill.ros.topic", "cmd_topics_depth_point"),
+    ("topics", "publish"): ("ros2skill.ros.topic", "cmd_topics_publish"),
+    ("topics", "publish-sequence"): ("ros2skill.ros.topic", "cmd_topics_publish_sequence"),
+    ("topics", "publish-stream"): ("ros2skill.ros.topic", "cmd_topics_publish_stream"),
+    ("topics", "publish-until"): ("ros2skill.ros.topic", "cmd_topics_publish_until"),
+    ("topics", "hz"): ("ros2skill.ros.topic", "cmd_topics_hz"),
+    ("topics", "find"): ("ros2skill.ros.topic", "cmd_topics_find"),
+    ("topics", "capture-image"): ("ros2skill.ros.topic", "cmd_topics_capture_image"),
+    ("topics", "diag-list"): ("ros2skill.ros.topic", "cmd_topics_diag_list"),
+    ("topics", "diag"): ("ros2skill.ros.topic", "cmd_topics_diag"),
+    ("topics", "battery-list"): ("ros2skill.ros.topic", "cmd_topics_battery_list"),
+    ("topics", "battery"): ("ros2skill.ros.topic", "cmd_topics_battery"),
     # topics — aliases
-    ("topics", "echo"): ("ros2_topic", "cmd_topics_subscribe"),
-    ("topics", "pub"): ("ros2_topic", "cmd_topics_publish"),
-    ("topics", "ls"): ("ros2_topic", "cmd_topics_list"),
-    ("topics", "info"): ("ros2_topic", "cmd_topics_details"),
+    ("topics", "echo"): ("ros2skill.ros.topic", "cmd_topics_subscribe"),
+    ("topics", "pub"): ("ros2skill.ros.topic", "cmd_topics_publish"),
+    ("topics", "ls"): ("ros2skill.ros.topic", "cmd_topics_list"),
+    ("topics", "info"): ("ros2skill.ros.topic", "cmd_topics_details"),
     # topics — Phase 2
-    ("topics", "bw"): ("ros2_topic", "cmd_topics_bw"),
-    ("topics", "delay"): ("ros2_topic", "cmd_topics_delay"),
-    ("topics", "qos-check"): ("ros2_topic", "cmd_topics_qos_check"),
-    ("topics", "classify"): ("ros2_topic", "cmd_topics_classify"),
+    ("topics", "bw"): ("ros2skill.ros.topic", "cmd_topics_bw"),
+    ("topics", "delay"): ("ros2skill.ros.topic", "cmd_topics_delay"),
+    ("topics", "qos-check"): ("ros2skill.ros.topic", "cmd_topics_qos_check"),
+    ("topics", "classify"): ("ros2skill.ros.topic", "cmd_topics_classify"),
     # services — canonical
-    ("services", "list"): ("ros2_service", "cmd_services_list"),
-    ("services", "type"): ("ros2_service", "cmd_services_type"),
-    ("services", "details"): ("ros2_service", "cmd_services_details"),
-    ("services", "call"): ("ros2_service", "cmd_services_call"),
-    ("services", "find"): ("ros2_service", "cmd_services_find"),
+    ("services", "list"): ("ros2skill.ros.service", "cmd_services_list"),
+    ("services", "type"): ("ros2skill.ros.service", "cmd_services_type"),
+    ("services", "details"): ("ros2skill.ros.service", "cmd_services_details"),
+    ("services", "call"): ("ros2skill.ros.service", "cmd_services_call"),
+    ("services", "find"): ("ros2skill.ros.service", "cmd_services_find"),
     # services — aliases
-    ("services", "ls"): ("ros2_service", "cmd_services_list"),
-    ("services", "info"): ("ros2_service", "cmd_services_info"),
-    ("services", "echo"): ("ros2_service", "cmd_services_echo"),
-    ("services", "state"): ("ros2_robot_state", "cmd_services_state"),
+    ("services", "ls"): ("ros2skill.ros.service", "cmd_services_list"),
+    ("services", "info"): ("ros2skill.ros.service", "cmd_services_info"),
+    ("services", "echo"): ("ros2skill.ros.service", "cmd_services_echo"),
+    ("services", "state"): ("ros2skill.core.state", "cmd_services_state"),
     # nodes — canonical
-    ("nodes", "list"): ("ros2_node", "cmd_nodes_list"),
-    ("nodes", "details"): ("ros2_node", "cmd_nodes_details"),
-    ("nodes", "kill"): ("ros2_node", "cmd_nodes_kill"),
+    ("nodes", "list"): ("ros2skill.ros.node", "cmd_nodes_list"),
+    ("nodes", "details"): ("ros2skill.ros.node", "cmd_nodes_details"),
+    ("nodes", "kill"): ("ros2skill.ros.node", "cmd_nodes_kill"),
     # nodes — aliases
-    ("nodes", "info"): ("ros2_node", "cmd_nodes_details"),
-    ("nodes", "ls"): ("ros2_node", "cmd_nodes_list"),
+    ("nodes", "info"): ("ros2skill.ros.node", "cmd_nodes_details"),
+    ("nodes", "ls"): ("ros2skill.ros.node", "cmd_nodes_list"),
     # lifecycle — canonical
-    ("lifecycle", "nodes"): ("ros2_lifecycle", "cmd_lifecycle_nodes"),
-    ("lifecycle", "list"): ("ros2_lifecycle", "cmd_lifecycle_list"),
-    ("lifecycle", "get"): ("ros2_lifecycle", "cmd_lifecycle_get"),
-    ("lifecycle", "set"): ("ros2_lifecycle", "cmd_lifecycle_set"),
+    ("lifecycle", "nodes"): ("ros2skill.ros.lifecycle", "cmd_lifecycle_nodes"),
+    ("lifecycle", "list"): ("ros2skill.ros.lifecycle", "cmd_lifecycle_list"),
+    ("lifecycle", "get"): ("ros2skill.ros.lifecycle", "cmd_lifecycle_get"),
+    ("lifecycle", "set"): ("ros2skill.ros.lifecycle", "cmd_lifecycle_set"),
     # lifecycle — alias
-    ("lifecycle", "ls"): ("ros2_lifecycle", "cmd_lifecycle_list"),
+    ("lifecycle", "ls"): ("ros2skill.ros.lifecycle", "cmd_lifecycle_list"),
     # control — canonical
-    ("control", "list-controller-types"):        ("ros2_control", "cmd_control_list_controller_types"),
-    ("control", "list-controllers"):             ("ros2_control", "cmd_control_list_controllers"),
-    ("control", "list-hardware-components"):     ("ros2_control", "cmd_control_list_hardware_components"),
-    ("control", "list-hardware-interfaces"):     ("ros2_control", "cmd_control_list_hardware_interfaces"),
-    ("control", "load-controller"):              ("ros2_control", "cmd_control_load_controller"),
-    ("control", "unload-controller"):            ("ros2_control", "cmd_control_unload_controller"),
-    ("control", "configure-controller"):         ("ros2_control", "cmd_control_configure_controller"),
-    ("control", "reload-controller-libraries"):  ("ros2_control", "cmd_control_reload_controller_libraries"),
-    ("control", "set-controller-state"):         ("ros2_control", "cmd_control_set_controller_state"),
-    ("control", "set-hardware-component-state"): ("ros2_control", "cmd_control_set_hardware_component_state"),
-    ("control", "switch-controllers"):           ("ros2_control", "cmd_control_switch_controllers"),
-    ("control", "view-controller-chains"):       ("ros2_control", "cmd_control_view_controller_chains"),
+    ("control", "list-controller-types"):        ("ros2skill.ros.control", "cmd_control_list_controller_types"),
+    ("control", "list-controllers"):             ("ros2skill.ros.control", "cmd_control_list_controllers"),
+    ("control", "list-hardware-components"):     ("ros2skill.ros.control", "cmd_control_list_hardware_components"),
+    ("control", "list-hardware-interfaces"):     ("ros2skill.ros.control", "cmd_control_list_hardware_interfaces"),
+    ("control", "load-controller"):              ("ros2skill.ros.control", "cmd_control_load_controller"),
+    ("control", "unload-controller"):            ("ros2skill.ros.control", "cmd_control_unload_controller"),
+    ("control", "configure-controller"):         ("ros2skill.ros.control", "cmd_control_configure_controller"),
+    ("control", "reload-controller-libraries"):  ("ros2skill.ros.control", "cmd_control_reload_controller_libraries"),
+    ("control", "set-controller-state"):         ("ros2skill.ros.control", "cmd_control_set_controller_state"),
+    ("control", "set-hardware-component-state"): ("ros2skill.ros.control", "cmd_control_set_hardware_component_state"),
+    ("control", "switch-controllers"):           ("ros2skill.ros.control", "cmd_control_switch_controllers"),
+    ("control", "view-controller-chains"):       ("ros2skill.ros.control", "cmd_control_view_controller_chains"),
     # control — aliases
-    ("control", "load"):  ("ros2_control", "cmd_control_load_controller"),
-    ("control", "unload"): ("ros2_control", "cmd_control_unload_controller"),
+    ("control", "load"):  ("ros2skill.ros.control", "cmd_control_load_controller"),
+    ("control", "unload"): ("ros2skill.ros.control", "cmd_control_unload_controller"),
 
-    ("preflight", "motion"): ("ros2_preflight", "cmd_preflight_motion"),
-    ("preflight", "joint-command"): ("ros2_preflight", "cmd_preflight_joint_command"),
+    ("preflight", "motion"): ("ros2skill.core.preflight", "cmd_preflight_motion"),
+    ("preflight", "joint-command"): ("ros2skill.core.preflight", "cmd_preflight_joint_command"),
     # params — canonical
-    ("params", "list"): ("ros2_param", "cmd_params_list"),
-    ("params", "get"): ("ros2_param", "cmd_params_get"),
-    ("params", "set"): ("ros2_param", "cmd_params_set"),
-    ("params", "describe"): ("ros2_param", "cmd_params_describe"),
-    ("params", "dump"): ("ros2_param", "cmd_params_dump"),
-    ("params", "load"): ("ros2_param", "cmd_params_load"),
-    ("params", "delete"): ("ros2_param", "cmd_params_delete"),
-    ("params", "preset-save"):   ("ros2_param", "cmd_params_preset_save"),
-    ("params", "preset-load"):   ("ros2_param", "cmd_params_preset_load"),
-    ("params", "preset-list"):   ("ros2_param", "cmd_params_preset_list"),
-    ("params", "preset-delete"): ("ros2_param", "cmd_params_preset_delete"),
-    ("params", "find"): ("ros2_param", "cmd_params_find"),
-    ("params", "exists"): ("ros2_param", "cmd_params_exists"),
-    ("params", "get-all-nodes"): ("ros2_param", "cmd_params_get_all_nodes"),
+    ("params", "list"): ("ros2skill.ros.param", "cmd_params_list"),
+    ("params", "get"): ("ros2skill.ros.param", "cmd_params_get"),
+    ("params", "set"): ("ros2skill.ros.param", "cmd_params_set"),
+    ("params", "describe"): ("ros2skill.ros.param", "cmd_params_describe"),
+    ("params", "dump"): ("ros2skill.ros.param", "cmd_params_dump"),
+    ("params", "load"): ("ros2skill.ros.param", "cmd_params_load"),
+    ("params", "delete"): ("ros2skill.ros.param", "cmd_params_delete"),
+    ("params", "preset-save"):   ("ros2skill.ros.param", "cmd_params_preset_save"),
+    ("params", "preset-load"):   ("ros2skill.ros.param", "cmd_params_preset_load"),
+    ("params", "preset-list"):   ("ros2skill.ros.param", "cmd_params_preset_list"),
+    ("params", "preset-delete"): ("ros2skill.ros.param", "cmd_params_preset_delete"),
+    ("params", "find"): ("ros2skill.ros.param", "cmd_params_find"),
+    ("params", "exists"): ("ros2skill.ros.param", "cmd_params_exists"),
+    ("params", "get-all-nodes"): ("ros2skill.ros.param", "cmd_params_get_all_nodes"),
     # params — alias
-    ("params", "ls"): ("ros2_param", "cmd_params_list"),
+    ("params", "ls"): ("ros2skill.ros.param", "cmd_params_list"),
     # actions — canonical
-    ("actions", "list"): ("ros2_action", "cmd_actions_list"),
-    ("actions", "details"): ("ros2_action", "cmd_actions_details"),
-    ("actions", "send"): ("ros2_action", "cmd_actions_send"),
-    ("actions", "type"): ("ros2_action", "cmd_actions_type"),
-    ("actions", "cancel"): ("ros2_action", "cmd_actions_cancel"),
-    ("actions", "echo"): ("ros2_action", "cmd_actions_echo"),
-    ("actions", "find"): ("ros2_action", "cmd_actions_find"),
-    ("actions", "status"): ("ros2_action", "cmd_actions_status"),
+    ("actions", "list"): ("ros2skill.ros.action", "cmd_actions_list"),
+    ("actions", "details"): ("ros2skill.ros.action", "cmd_actions_details"),
+    ("actions", "send"): ("ros2skill.ros.action", "cmd_actions_send"),
+    ("actions", "type"): ("ros2skill.ros.action", "cmd_actions_type"),
+    ("actions", "cancel"): ("ros2skill.ros.action", "cmd_actions_cancel"),
+    ("actions", "echo"): ("ros2skill.ros.action", "cmd_actions_echo"),
+    ("actions", "find"): ("ros2skill.ros.action", "cmd_actions_find"),
+    ("actions", "status"): ("ros2skill.ros.action", "cmd_actions_status"),
     # actions — aliases
-    ("actions", "info"): ("ros2_action", "cmd_actions_details"),
-    ("actions", "ls"): ("ros2_action", "cmd_actions_list"),
+    ("actions", "info"): ("ros2skill.ros.action", "cmd_actions_details"),
+    ("actions", "ls"): ("ros2skill.ros.action", "cmd_actions_list"),
     # doctor — canonical
-    ("doctor", None):            ("ros2_doctor", "cmd_doctor_check"),
-    ("doctor", "hello"):         ("ros2_doctor", "cmd_doctor_hello"),
-    ("doctor", "diagnostics"):   ("ros2_doctor", "cmd_doctor_diagnostics"),
+    ("doctor", None):            ("ros2skill.core.doctor", "cmd_doctor_check"),
+    ("doctor", "hello"):         ("ros2skill.core.doctor", "cmd_doctor_hello"),
+    ("doctor", "diagnostics"):   ("ros2skill.core.doctor", "cmd_doctor_diagnostics"),
     # wtf — alias for doctor
-    ("wtf",    None):            ("ros2_doctor", "cmd_doctor_check"),
-    ("wtf",    "hello"):         ("ros2_doctor", "cmd_doctor_hello"),
-    ("wtf",    "diagnostics"):   ("ros2_doctor", "cmd_doctor_diagnostics"),
+    ("wtf",    None):            ("ros2skill.core.doctor", "cmd_doctor_check"),
+    ("wtf",    "hello"):         ("ros2skill.core.doctor", "cmd_doctor_hello"),
+    ("wtf",    "diagnostics"):   ("ros2skill.core.doctor", "cmd_doctor_diagnostics"),
     # multicast
-    ("multicast", "send"):    ("ros2_multicast", "cmd_multicast_send"),
-    ("multicast", "receive"): ("ros2_multicast", "cmd_multicast_receive"),
+    ("multicast", "send"):    ("ros2skill.process.multicast", "cmd_multicast_send"),
+    ("multicast", "receive"): ("ros2skill.process.multicast", "cmd_multicast_receive"),
     # tf
-    ("tf", "list"): ("ros2_tf", "cmd_tf_list"),
-    ("tf", "ls"): ("ros2_tf", "cmd_tf_list"),
-    ("tf", "lookup"): ("ros2_tf", "cmd_tf_lookup"),
-    ("tf", "get"): ("ros2_tf", "cmd_tf_lookup"),
-    ("tf", "echo"): ("ros2_tf", "cmd_tf_echo"),
-    ("tf", "monitor"): ("ros2_tf", "cmd_tf_monitor"),
-    ("tf", "static"): ("ros2_tf", "cmd_tf_static"),
-    ("tf", "euler-from-quaternion"): ("ros2_tf", "cmd_tf_euler_from_quaternion"),
-    ("tf", "quaternion-from-euler"): ("ros2_tf", "cmd_tf_quaternion_from_euler"),
-    ("tf", "euler-from-quaternion-deg"): ("ros2_tf", "cmd_tf_euler_from_quaternion_degrees"),
-    ("tf", "quaternion-from-euler-deg"): ("ros2_tf", "cmd_tf_quaternion_from_euler_degrees"),
-    ("tf", "transform-point"): ("ros2_tf", "cmd_tf_transform_point"),
-    ("tf", "transform-vector"): ("ros2_tf", "cmd_tf_transform_vector"),
-    ("tf", "tree"): ("ros2_tf", "cmd_tf_tree"),
-    ("tf", "validate"): ("ros2_tf", "cmd_tf_validate"),
+    ("tf", "list"): ("ros2skill.nav.tf", "cmd_tf_list"),
+    ("tf", "ls"): ("ros2skill.nav.tf", "cmd_tf_list"),
+    ("tf", "lookup"): ("ros2skill.nav.tf", "cmd_tf_lookup"),
+    ("tf", "get"): ("ros2skill.nav.tf", "cmd_tf_lookup"),
+    ("tf", "echo"): ("ros2skill.nav.tf", "cmd_tf_echo"),
+    ("tf", "monitor"): ("ros2skill.nav.tf", "cmd_tf_monitor"),
+    ("tf", "static"): ("ros2skill.nav.tf", "cmd_tf_static"),
+    ("tf", "euler-from-quaternion"): ("ros2skill.nav.tf", "cmd_tf_euler_from_quaternion"),
+    ("tf", "quaternion-from-euler"): ("ros2skill.nav.tf", "cmd_tf_quaternion_from_euler"),
+    ("tf", "euler-from-quaternion-deg"): ("ros2skill.nav.tf", "cmd_tf_euler_from_quaternion_degrees"),
+    ("tf", "quaternion-from-euler-deg"): ("ros2skill.nav.tf", "cmd_tf_quaternion_from_euler_degrees"),
+    ("tf", "transform-point"): ("ros2skill.nav.tf", "cmd_tf_transform_point"),
+    ("tf", "transform-vector"): ("ros2skill.nav.tf", "cmd_tf_transform_vector"),
+    ("tf", "tree"): ("ros2skill.nav.tf", "cmd_tf_tree"),
+    ("tf", "validate"): ("ros2skill.nav.tf", "cmd_tf_validate"),
     # launch
-    ("launch", "new"):   ("ros2_launch", "cmd_launch_run"),
-    ("launch", "list"):   ("ros2_launch", "cmd_launch_list"),
-    ("launch", "ls"):    ("ros2_launch", "cmd_launch_list"),
-    ("launch", "kill"):  ("ros2_launch", "cmd_launch_kill"),
-    ("launch", "restart"): ("ros2_launch", "cmd_launch_restart"),
-    ("launch", "foxglove"): ("ros2_launch", "cmd_launch_foxglove"),
+    ("launch", "new"):   ("ros2skill.process.launch", "cmd_launch_run"),
+    ("launch", "list"):   ("ros2skill.process.launch", "cmd_launch_list"),
+    ("launch", "ls"):    ("ros2skill.process.launch", "cmd_launch_list"),
+    ("launch", "kill"):  ("ros2skill.process.launch", "cmd_launch_kill"),
+    ("launch", "cleanup"): ("ros2skill.process.launch", "cmd_launch_cleanup"),
+    ("launch", "restart"): ("ros2skill.process.launch", "cmd_launch_restart"),
+    ("launch", "foxglove"): ("ros2skill.process.launch", "cmd_launch_foxglove"),
     # run
-    ("run", "new"):    ("ros2_run", "cmd_run"),
-    ("run", "list"):   ("ros2_run", "cmd_run_list"),
-    ("run", "ls"):    ("ros2_run", "cmd_run_list"),
-    ("run", "kill"):  ("ros2_run", "cmd_run_kill"),
-    ("run", "restart"): ("ros2_run", "cmd_run_restart"),
+    ("run", "new"):    ("ros2skill.process.run", "cmd_run"),
+    ("run", "list"):   ("ros2skill.process.run", "cmd_run_list"),
+    ("run", "ls"):    ("ros2skill.process.run", "cmd_run_list"),
+    ("run", "kill"):  ("ros2skill.process.run", "cmd_run_kill"),
+    ("run", "restart"): ("ros2skill.process.run", "cmd_run_restart"),
     # interface
-    ("interface", "list"):     ("ros2_interface", "cmd_interface_list"),
-    ("interface", "ls"):       ("ros2_interface", "cmd_interface_list"),
-    ("interface", "show"):     ("ros2_interface", "cmd_interface_show"),
-    ("interface", "proto"):    ("ros2_interface", "cmd_interface_proto"),
-    ("interface", "packages"): ("ros2_interface", "cmd_interface_packages"),
-    ("interface", "package"):  ("ros2_interface", "cmd_interface_package"),
+    ("interface", "list"):     ("ros2skill.ros.interface", "cmd_interface_list"),
+    ("interface", "ls"):       ("ros2skill.ros.interface", "cmd_interface_list"),
+    ("interface", "show"):     ("ros2skill.ros.interface", "cmd_interface_show"),
+    ("interface", "proto"):    ("ros2skill.ros.interface", "cmd_interface_proto"),
+    ("interface", "packages"): ("ros2skill.ros.interface", "cmd_interface_packages"),
+    ("interface", "package"):  ("ros2skill.ros.interface", "cmd_interface_package"),
     # bag
-    ("bag", "info"): ("ros2_bag", "cmd_bag_info"),
+    ("bag", "info"): ("ros2skill.ros.bag", "cmd_bag_info"),
     # component
-    ("component", "types"): ("ros2_component", "cmd_component_types"),
-    ("component", "list"):  ("ros2_component", "cmd_component_list"),
-    ("component", "ls"):    ("ros2_component", "cmd_component_list"),
-    ("component", "load"):   ("ros2_component", "cmd_component_load"),
-    ("component", "unload"): ("ros2_component", "cmd_component_unload"),
-    ("component", "kill"):      ("ros2_component", "cmd_component_kill"),
-    ("component", "standalone"): ("ros2_component", "cmd_component_standalone"),
+    ("component", "types"): ("ros2skill.ros.component", "cmd_component_types"),
+    ("component", "list"):  ("ros2skill.ros.component", "cmd_component_list"),
+    ("component", "ls"):    ("ros2skill.ros.component", "cmd_component_list"),
+    ("component", "load"):   ("ros2skill.ros.component", "cmd_component_load"),
+    ("component", "unload"): ("ros2skill.ros.component", "cmd_component_unload"),
+    ("component", "kill"):      ("ros2skill.ros.component", "cmd_component_kill"),
+    ("component", "standalone"): ("ros2skill.ros.component", "cmd_component_standalone"),
     # pkg
-    ("pkg", "list"):        ("ros2_pkg", "cmd_pkg_list"),
-    ("pkg", "ls"):          ("ros2_pkg", "cmd_pkg_list"),
-    ("pkg", "prefix"):      ("ros2_pkg", "cmd_pkg_prefix"),
-    ("pkg", "executables"): ("ros2_pkg", "cmd_pkg_executables"),
-    ("pkg", "xml"):         ("ros2_pkg", "cmd_pkg_xml"),
-    ("pkg", "create"):      ("ros2_pkg", "cmd_pkg_create"),
+    ("pkg", "list"):        ("ros2skill.ros.pkg", "cmd_pkg_list"),
+    ("pkg", "ls"):          ("ros2skill.ros.pkg", "cmd_pkg_list"),
+    ("pkg", "prefix"):      ("ros2skill.ros.pkg", "cmd_pkg_prefix"),
+    ("pkg", "executables"): ("ros2skill.ros.pkg", "cmd_pkg_executables"),
+    ("pkg", "xml"):         ("ros2skill.ros.pkg", "cmd_pkg_xml"),
+    ("pkg", "create"):      ("ros2skill.ros.pkg", "cmd_pkg_create"),
     # daemon
-    ("daemon", "status"): ("ros2_daemon", "cmd_daemon_status"),
-    ("daemon", "start"):  ("ros2_daemon", "cmd_daemon_start"),
-    ("daemon", "stop"):   ("ros2_daemon", "cmd_daemon_stop"),
+    ("daemon", "status"): ("ros2skill.process.daemon", "cmd_daemon_status"),
+    ("daemon", "start"):  ("ros2skill.process.daemon", "cmd_daemon_start"),
+    ("daemon", "stop"):   ("ros2skill.process.daemon", "cmd_daemon_stop"),
 
-    ("daemon-fast", "start"):  ("ros2_daemon", "cmd_daemon_fast_start"),
-    ("daemon-fast", "stop"):   ("ros2_daemon", "cmd_daemon_fast_stop"),
-    ("daemon-fast", "status"): ("ros2_daemon", "cmd_daemon_fast_status"),
+    ("daemon-fast", "start"):  ("ros2skill.process.daemon", "cmd_daemon_fast_start"),
+    ("daemon-fast", "stop"):   ("ros2skill.process.daemon", "cmd_daemon_fast_stop"),
+    ("daemon-fast", "status"): ("ros2skill.process.daemon", "cmd_daemon_fast_status"),
     # logs
-    ("logs", "list-runs"):    ("ros2_logs", "cmd_logs_list_runs"),
-    ("logs", "query"):        ("ros2_logs", "cmd_logs_query"),
-    ("logs", "tail"):         ("ros2_logs", "cmd_logs_tail"),
-    ("logs", "node-summary"): ("ros2_logs", "cmd_logs_node_summary"),
+    ("logs", "list-runs"):    ("ros2skill.ros.logs", "cmd_logs_list_runs"),
+    ("logs", "query"):        ("ros2skill.ros.logs", "cmd_logs_query"),
+    ("logs", "tail"):         ("ros2skill.ros.logs", "cmd_logs_tail"),
+    ("logs", "node-summary"): ("ros2skill.ros.logs", "cmd_logs_node_summary"),
     # profile
-    ("profile", "scan"):     ("ros2_profile", "cmd_profile_scan"),
-    ("profile", "show"):     ("ros2_profile", "cmd_profile_show"),
-    ("profile", "rescan"):   ("ros2_profile", "cmd_profile_rescan"),
-    ("profile", "list"):     ("ros2_profile", "cmd_profile_list"),
-    ("profile", "ls"):       ("ros2_profile", "cmd_profile_list"),
-    ("profile", "annotate"): ("ros2_profile", "cmd_profile_annotate"),
-    ("profile", "set-camera-rotation"): ("ros2_profile", "cmd_profile_set_camera_rotation"),
-    ("profile", "set-safety-overlay"): ("ros2_profile", "cmd_profile_set_safety_overlay"),
-    ("profile", "set-context"): ("ros2_profile", "cmd_profile_set_context"),
+    ("profile", "context"):  ("ros2skill.profile.context", "cmd_profile_context"),
+    ("profile", "set-obstacle"): ("ros2skill.profile.context", "cmd_profile_set_obstacle"),
+    ("profile", "scan"):     ("ros2skill.profile.profile", "cmd_profile_scan"),
+    ("profile", "show"):     ("ros2skill.profile.profile", "cmd_profile_show"),
+    ("profile", "rescan"):   ("ros2skill.profile.profile", "cmd_profile_rescan"),
+    ("profile", "list"):     ("ros2skill.profile.profile", "cmd_profile_list"),
+    ("profile", "ls"):       ("ros2skill.profile.profile", "cmd_profile_list"),
+    ("profile", "annotate"): ("ros2skill.profile.profile", "cmd_profile_annotate"),
+    ("profile", "set-camera-rotation"): ("ros2skill.profile.profile", "cmd_profile_set_camera_rotation"),
+    ("profile", "set-safety-overlay"): ("ros2skill.profile.profile", "cmd_profile_set_safety_overlay"),
+    ("profile", "set-context"): ("ros2skill.profile.profile", "cmd_profile_set_context"),
     # safety
-    ("safety", "show"):         ("ros2_safety", "cmd_safety_show"),
-    ("safety", "enable"):       ("ros2_safety", "cmd_safety_enable"),
-    ("safety", "disable"):      ("ros2_safety", "cmd_safety_disable"),
-    ("safety", "set-velocity"): ("ros2_safety", "cmd_safety_set_velocity"),
-    ("safety", "set-geofence"): ("ros2_safety", "cmd_safety_set_geofence"),
-    ("safety", "block"):        ("ros2_safety", "cmd_safety_block"),
-    ("safety", "unblock"):      ("ros2_safety", "cmd_safety_unblock"),
-    ("safety", "validate"):     ("ros2_safety", "cmd_safety_validate"),
-    ("safety", "reset"):        ("ros2_safety", "cmd_safety_reset"),
+    ("safety", "show"):         ("ros2skill.core.safety", "cmd_safety_show"),
+    ("safety", "enable"):       ("ros2skill.core.safety", "cmd_safety_enable"),
+    ("safety", "disable"):      ("ros2skill.core.safety", "cmd_safety_disable"),
+    ("safety", "set-velocity"): ("ros2skill.core.safety", "cmd_safety_set_velocity"),
+    ("safety", "set-geofence"): ("ros2skill.core.safety", "cmd_safety_set_geofence"),
+    ("safety", "block"):        ("ros2skill.core.safety", "cmd_safety_block"),
+    ("safety", "unblock"):      ("ros2skill.core.safety", "cmd_safety_unblock"),
+    ("safety", "validate"):     ("ros2skill.core.safety", "cmd_safety_validate"),
+    ("safety", "reset"):        ("ros2skill.core.safety", "cmd_safety_reset"),
     ("safety", "geofence"):      cmd_safety_geofence,
     ("safety", "heartbeat"):     cmd_safety_heartbeat,
     # foxglove
-    ("foxglove", "start"):  ("ros2_foxglove", "cmd_foxglove_start"),
-    ("foxglove", "stop"):   ("ros2_foxglove", "cmd_foxglove_stop"),
-    ("foxglove", "status"): ("ros2_foxglove", "cmd_foxglove_status"),
+    ("foxglove", "start"):  ("ros2skill.process.foxglove", "cmd_foxglove_start"),
+    ("foxglove", "stop"):   ("ros2skill.process.foxglove", "cmd_foxglove_stop"),
+    ("foxglove", "status"): ("ros2skill.process.foxglove", "cmd_foxglove_status"),
     # system
-    ("system", "battery"):  ("ros2_system", "cmd_system_battery"),
-    ("system", "shutdown"): ("ros2_system", "cmd_system_shutdown"),
-    ("system", "reboot"):   ("ros2_system", "cmd_system_reboot"),
+    ("system", "battery"):  ("ros2skill.core.system", "cmd_system_battery"),
+    ("system", "shutdown"): ("ros2skill.core.system", "cmd_system_shutdown"),
+    ("system", "reboot"):   ("ros2skill.core.system", "cmd_system_reboot"),
     # nav2
-    ("nav2", "go"):            ("ros2_nav2", "cmd_nav2_go"),
-    ("nav2", "rotate"):        ("ros2_nav2", "cmd_nav2_rotate"),
-    ("nav2", "cancel"):        ("ros2_nav2", "cmd_nav2_cancel"),
-    ("nav2", "status"):        ("ros2_nav2", "cmd_nav2_status"),
-    ("nav2", "go-waypoints"):  ("ros2_nav2", "cmd_nav2_go_waypoints"),
-    ("nav2", "initial-pose"):  ("ros2_nav2", "cmd_nav2_initial_pose"),
+    ("nav2", "go"):            ("ros2skill.nav.nav2", "cmd_nav2_go"),
+    ("nav2", "rotate"):        ("ros2skill.nav.nav2", "cmd_nav2_rotate"),
+    ("nav2", "cancel"):        ("ros2skill.nav.nav2", "cmd_nav2_cancel"),
+    ("nav2", "status"):        ("ros2skill.nav.nav2", "cmd_nav2_status"),
+    ("nav2", "bt"):            ("ros2skill.nav.nav2", "cmd_nav2_bt"),
+    ("nav2", "go-waypoints"):  ("ros2skill.nav.nav2", "cmd_nav2_go_waypoints"),
+    ("nav2", "initial-pose"):  ("ros2skill.nav.nav2", "cmd_nav2_initial_pose"),
     ("nav2", "map"):           cmd_nav2_map,
     ("nav2", "mode"):          cmd_nav2_mode,
     ("nav2", "mission"):       cmd_nav2_mission,
     ("nav2", "place"):         cmd_nav2_place,
-    ("nav2", "localize"):      ("ros2_nav2", "cmd_nav2_localize"),
-    ("nav2", "diagnose"):      ("ros2_nav2", "cmd_nav2_diagnose"),
-    ("nav2", "move-timed"):    ("ros2_nav2", "cmd_nav2_move_timed"),
-    ("nav2", "costmap-clear"): ("ros2_nav2", "cmd_nav2_costmap_clear"),
+    ("nav2", "localize"):      ("ros2skill.nav.nav2", "cmd_nav2_localize"),
+    ("nav2", "diagnose"):      ("ros2skill.nav.nav2", "cmd_nav2_diagnose"),
+    ("nav2", "move-timed"):    ("ros2skill.nav.nav2", "cmd_nav2_move_timed"),
+    ("nav2", "costmap-clear"): ("ros2skill.nav.nav2", "cmd_nav2_costmap_clear"),
 }
 
 
@@ -2256,7 +2397,7 @@ def _join_relative_times(argv):
 def main():
     global _PARSER
     _isolate_native_stdout()
-    from ros2_utils import _route_sigterm_to_interrupt
+    from ros2skill.core.utils import _route_sigterm_to_interrupt
     _route_sigterm_to_interrupt()  # Ctrl-C, kill and estop's SIGINT unwind the command (its `finally` halts the robot)
     parser = _PARSER = build_parser()
     args = parser.parse_args(_join_relative_times(sys.argv[1:]))
@@ -2271,7 +2412,7 @@ def main():
 
     # Command-level safety filter (fast path; config-only, no ROS graph calls).
     try:
-        from ros2_safety import check_command
+        from ros2skill.core.safety import check_command
         allowed, reason, detail = check_command(command, subcommand)
         if not allowed:
             output({
@@ -2290,14 +2431,14 @@ def main():
     key = (command, subcommand)
     handler = DISPATCH.get(key)
     try:
-        from ros2_fastmotion import maybe_autostart
+        from ros2skill.fastd.motion import maybe_autostart
         maybe_autostart(command, subcommand, args)  # background; this command does not wait for it
     except Exception:
         pass
     if handler:
         try:
-            from ros2_motion_lock import MotionBusy, is_motion, motion_lock
-            from ros2_fastmotion import try_serve
+            from ros2skill.motion.core import MotionBusy, is_motion, motion_lock
+            from ros2skill.fastd.motion import try_serve
 
             def run():
                 served = try_serve(command, subcommand, args)  # the fast daemon answers before rclpy is even imported

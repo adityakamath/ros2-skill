@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for robot capability inference system (ros2_capabilities.py)."""
+"""Tests for robot capability inference system (ros2skill/profile/capabilities.py)."""
 
 import json
 import sys
@@ -8,7 +8,7 @@ import os
 # Add scripts directory to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-from ros2_capabilities import (
+from ros2skill.profile.capabilities import (
     infer_capabilities,
     generate_capability_summary,
     validate_capability_inputs,

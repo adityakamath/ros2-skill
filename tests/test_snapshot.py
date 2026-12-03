@@ -9,9 +9,9 @@ from types import SimpleNamespace as NS
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
-import ros2_logs  # noqa: E402
-import ros2_plan  # noqa: E402
-import ros2_snapshot as snap  # noqa: E402
+from ros2skill.ros import logs  # noqa: E402
+from ros2skill.motion import plan as planner  # noqa: E402
+from ros2skill.core import snapshot as snap  # noqa: E402
 
 
 def _scan(ranges, angle_min=-math.pi, inc=None):
@@ -58,21 +58,21 @@ class TestSnapshotHelpers(unittest.TestCase):
 
 class TestLaunchLogParsing(unittest.TestCase):
     def test_launch_own_line(self):
-        e = ros2_logs._parse_line("1795577191.47 [INFO] [launch.user]: Gemini 2 ready")
+        e = logs._parse_line("1795577191.47 [INFO] [launch.user]: Gemini 2 ready")
         self.assertEqual((e["severity"], e["node"], e["message"]), ("INFO", "launch.user", "Gemini 2 ready"))
 
     def test_wrapped_node_line_with_ansi(self):
-        e = ros2_logs._parse_line("1795577197.6 [ros2_control_node-2] \x1b[33m[WARN] [1795577197.642] [controller_manager]: slow")
+        e = logs._parse_line("1795577197.6 [ros2_control_node-2] \x1b[33m[WARN] [1795577197.642] [controller_manager]: slow")
         self.assertEqual((e["severity"], e["node"], e["message"]), ("WARN", "controller_manager", "slow"))
         self.assertAlmostEqual(e["timestamp"], 1795577197.642)
 
     def test_plain_stdout_is_not_an_entry(self):
-        self.assertIsNone(ros2_logs._parse_line("1795577191.5 [spawner-17] some plain output"))
+        self.assertIsNone(logs._parse_line("1795577191.5 [spawner-17] some plain output"))
 
 
 class TestNewPlanVerbs(unittest.TestCase):
     def cmds(self, goal):
-        return [s["commands"] for s in ros2_plan.compile_plan(goal, None, [])["steps"]]
+        return [s["commands"] for s in planner.compile_plan(goal, None, [])["steps"]]
 
     def test_save_place_and_list_in_one_goal(self):
         self.assertEqual(self.cmds("Save this spot as 'bench' and list my places"),
@@ -84,7 +84,7 @@ class TestNewPlanVerbs(unittest.TestCase):
         self.assertEqual(self.cmds("save the map as kitchen"), [["nav2 map save --name kitchen"]])
 
     def test_patrol_keeps_its_own_and(self):
-        warnings = ros2_plan.compile_plan("patrol a and b", None, [])["warnings"]
+        warnings = planner.compile_plan("patrol a and b", None, [])["warnings"]
         self.assertTrue(any("unknown place" in w for w in warnings))
 
 
@@ -111,11 +111,11 @@ class TestPlanRunRefusesPartialGoals(unittest.TestCase):
         import contextlib
         import json
         import types
-        import ros2_plan
+        from ros2skill.motion import plan as planner
         buf = io.StringIO()
         args = types.SimpleNamespace(goal=["rotate", "90", "then", "fly"], run=True)
         with contextlib.redirect_stdout(buf):
-            ros2_plan.cmd_plan(args)
+            planner.cmd_plan(args)
         out = json.loads(buf.getvalue())
         self.assertFalse(out["executed"])
         self.assertIn("nothing ran", out["refused"])
@@ -127,47 +127,47 @@ class TestSettledSample(unittest.TestCase):
         return {"twist": {"twist": {"linear": {"x": lin, "y": 0.0, "z": 0.0}, "angular": {"x": 0.0, "y": 0.0, "z": ang}}}}
 
     def test_quiet_first_sample_needs_no_second_read(self):
-        from ros2_preflight import settled_sample
+        from ros2skill.core.preflight import settled_sample
         calls = []
         self.assertEqual(settled_sample(self.odom(0.0099), lambda: calls.append(1), 0.01), self.odom(0.0099))
         self.assertEqual(calls, [])
 
     def test_noise_spike_is_settled_by_the_next_sample(self):
-        from ros2_preflight import settled_sample
+        from ros2skill.core.preflight import settled_sample
         reads = iter([self.odom(0.002)])
         self.assertEqual(settled_sample(self.odom(0.0105), lambda: next(reads), 0.01), self.odom(0.002))
 
     def test_moving_robot_stays_blocked(self):
-        from ros2_preflight import settled_sample
+        from ros2skill.core.preflight import settled_sample
         got = settled_sample(self.odom(0.1), lambda: self.odom(0.09), 0.01)
         self.assertGreater(got["twist"]["twist"]["linear"]["x"], 0.01)
 
     def test_missing_next_sample_keeps_the_first(self):
-        from ros2_preflight import settled_sample
+        from ros2skill.core.preflight import settled_sample
         self.assertEqual(settled_sample(self.odom(0.5), lambda: None, 0.01), self.odom(0.5))
 
 
 class TestSlowMove(unittest.TestCase):
     def test_normal_move_is_not_flagged(self):
-        from ros2_topic import slow_move
+        from ros2skill.ros.topic import slow_move
         self.assertIsNone(slow_move(0.3, 0.1, 5.0))      # 3 s cruise + ramp
         self.assertIsNone(slow_move(0.1, 0.1, 1.9))
 
     def test_throttled_move_is_flagged(self):
-        from ros2_topic import slow_move
+        from ros2skill.ros.topic import slow_move
         flag = slow_move(0.2, 0.2, 11.1)                  # Q21's backward leg
         self.assertEqual(flag["average_mps"], 0.018)
         self.assertIn("limiter", flag["hint"])
 
     def test_no_distance_or_speed_gives_nothing(self):
-        from ros2_topic import slow_move
+        from ros2skill.ros.topic import slow_move
         self.assertIsNone(slow_move(0, 0.1, 9))
         self.assertIsNone(slow_move(0.2, 0, 9))
 
 
 class TestBraking(unittest.TestCase):
     def test_decel_from_coast(self):
-        from ros2_braking import decel_from_coast
+        from ros2skill.motion.core import decel_from_coast
         self.assertAlmostEqual(decel_from_coast(0.2, 0.06), 0.333, places=3)
         self.assertIsNone(decel_from_coast(0.2, 0.001))   # inside odometry noise
         self.assertIsNone(decel_from_coast(0, 0.05))
@@ -176,34 +176,34 @@ class TestBraking(unittest.TestCase):
         import json
         import tempfile
         from pathlib import Path
-        import ros2_braking
-        from ros2_topic import compute_decel_params
-        original = ros2_braking.STORE
+        from ros2skill.motion import core as motion_core
+        from ros2skill.ros.topic import compute_decel_params
+        original = motion_core.BRAKING_STORE
         with tempfile.TemporaryDirectory() as tmp:
-            ros2_braking.STORE = Path(tmp) / "braking.json"
+            motion_core.BRAKING_STORE = Path(tmp) / "braking.json"
             try:
-                ros2_braking.STORE.write_text(json.dumps({"linear_mps2": 0.25}))
+                motion_core.BRAKING_STORE.write_text(json.dumps({"linear_mps2": 0.25}))
                 zone, _factor, meta = compute_decel_params({"linear": {"x": 0.2}}, 1.0, False, False, None)
                 self.assertAlmostEqual(zone, 0.08, places=3)       # 0.2² / (2 × 0.25)
                 self.assertEqual(meta["params_source"], "measured braking")
-                ros2_braking.STORE.unlink()
+                motion_core.BRAKING_STORE.unlink()
                 zone, _factor, meta = compute_decel_params({"linear": {"x": 0.2}}, 1.0, False, False, None)
                 self.assertAlmostEqual(zone, 0.05, places=3)   # default 0.5 m/s² → 0.04, floor 0.05
             finally:
-                ros2_braking.STORE = original
+                motion_core.BRAKING_STORE = original
 
 
 class TestNotes(unittest.TestCase):
     def setUp(self):
         import tempfile
         from pathlib import Path
-        import ros2_notes
-        self.mod, self.original = ros2_notes, ros2_notes.STORE
+        from ros2skill.core import memory as notes
+        self.mod, self.original = notes, notes.NOTES_STORE
         self.tmp = tempfile.TemporaryDirectory()
-        ros2_notes.STORE = Path(self.tmp.name) / "notes.json"
+        notes.NOTES_STORE = Path(self.tmp.name) / "notes.json"
 
     def tearDown(self):
-        self.mod.STORE = self.original
+        self.mod.NOTES_STORE = self.original
         self.tmp.cleanup()
 
     def test_remember_and_recall_newest_first(self):
@@ -222,25 +222,56 @@ class TestNotes(unittest.TestCase):
         self.assertFalse(self.mod.forget(99))
 
     def test_corrupt_store_reads_as_empty(self):
-        self.mod.STORE.write_text("{not json")
+        self.mod.NOTES_STORE.write_text("{not json")
         self.assertEqual(self.mod.recall(), [])
         self.assertEqual(self.mod.remember("fresh")["id"], 1)
 
     def test_notes_and_places_live_outside_the_profiles_dir(self):
-        import ros2_nav2
+        from ros2skill.nav import nav2
         self.assertEqual(self.original.parent.name, ".artifacts")
-        self.assertEqual(ros2_nav2._PLACE_DIR.parent.name, ".artifacts")  # a profile switch cannot touch either
+        self.assertEqual(nav2._PLACE_DIR.parent.name, ".artifacts")  # a profile switch cannot touch either
 
     def test_plan_verbs(self):
-        from ros2_plan import compile_plan
+        from ros2skill.motion.plan import compile_plan
         cmd = compile_plan("remember that the dock is by the door")["steps"][0]["commands"][0]
         self.assertEqual(cmd, "notes remember 'the dock is by the door'")
         self.assertEqual(compile_plan("what do you remember about the dock")["steps"][0]["commands"][0], "notes recall dock")
 
 
+class TestPlaceSaveSource(unittest.TestCase):
+    """A place is saved from a map pose when there is one, else from the EKF's odometry: never from raw wheel odometry
+    labelled as Nav2's odom frame (it drifts away from it)."""
+
+    def save(self, amcl, tf, filtered, wheel):
+        import types
+        from unittest.mock import patch
+        from ros2skill.nav import nav2
+        saved, printed = [], []
+        by_topic = {"/amcl_pose": amcl, "/odometry/filtered": filtered, "/base_controller/odom": wheel}
+        with patch.object(nav2, "_current_pose_from_topic", lambda topic, timeout: by_topic.get(topic)), \
+                patch.object(nav2, "_pose_from_tf", lambda parent, child, timeout: tf), \
+                patch.object(nav2, "_profile_odom_topic", lambda: "/base_controller/odom"), \
+                patch.object(nav2, "_save_place", lambda place: saved.append(place) or "x.json"), \
+                patch.object(nav2, "output", printed.append):
+            nav2.cmd_nav2_place_save(types.SimpleNamespace(name="p", timeout=0.1, frame=None, topic=None, x=None, y=None,
+                                                           yaw=None, snapshot=False))
+        return saved[0]
+
+    def pose(self, x, frame, source):
+        return {"x": x, "y": 0.0, "yaw_deg": 0.0, "frame": frame, "source_topic": source}
+
+    def test_amcl_first_then_the_map_tf_then_the_ekf_then_wheel_odometry(self):
+        amcl, tf = self.pose(1.0, "map", "/amcl_pose"), self.pose(2.0, "map", "tf:map->base_footprint")
+        filtered, wheel = self.pose(3.0, "odom", "/odometry/filtered"), self.pose(4.0, "odom", "/base_controller/odom")
+        self.assertEqual(self.save(amcl, tf, filtered, wheel)["source_topic"], "/amcl_pose")
+        self.assertEqual(self.save(None, tf, filtered, wheel)["source_topic"], "tf:map->base_footprint")
+        self.assertEqual(self.save(None, None, filtered, wheel)["source_topic"], "/odometry/filtered")
+        self.assertEqual(self.save(None, None, None, wheel)["source_topic"], "/base_controller/odom")
+
+
 class TestCancellation(unittest.TestCase):
     def test_spin_until_runs_on_cancel_then_reraises(self):
-        import ros2_utils
+        from ros2skill.core import utils
         calls = []
 
         class Future:
@@ -250,31 +281,31 @@ class TestCancellation(unittest.TestCase):
         def interrupted(node, timeout_sec):
             raise KeyboardInterrupt
 
-        original = ros2_utils.rclpy
-        ros2_utils.rclpy = types_ns(spin_once=interrupted)
+        original = utils.rclpy
+        utils.rclpy = types_ns(spin_once=interrupted)
         try:
             with self.assertRaises(KeyboardInterrupt):
-                ros2_utils.spin_until(object(), Future(), 1e12, on_cancel=lambda: calls.append("cancelled"))
+                utils.spin_until(object(), Future(), 1e12, on_cancel=lambda: calls.append("cancelled"))
         finally:
-            ros2_utils.rclpy = original
+            utils.rclpy = original
         self.assertEqual(calls, ["cancelled"])
 
     def test_spin_until_returns_done_state(self):
-        import ros2_utils
+        from ros2skill.core import utils
         done = types_ns(done=lambda: True)
-        self.assertTrue(ros2_utils.spin_until(object(), done, 0))
+        self.assertTrue(utils.spin_until(object(), done, 0))
 
     def test_uninterruptible_restores_the_handlers(self):
         import signal
-        import ros2_utils
+        from ros2skill.core import utils
         before = signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)
-        with ros2_utils.uninterruptible():
+        with utils.uninterruptible():
             self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
             self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
         self.assertEqual((signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)), before)
 
     def test_plan_stops_and_reports_when_a_step_is_cancelled(self):
-        from ros2_plan import compile_plan, run_plan
+        from ros2skill.motion.plan import compile_plan, run_plan
         plan = compile_plan("move forward 0.1 m then take a picture", {
             **TestPlanSummary.SUMMARY}, [])
         seen = []
@@ -293,7 +324,7 @@ class TestCancellation(unittest.TestCase):
         self.assertNotIn("estop", seen)           # a cancel is not a failure: no latching e-stop
 
     def test_interrupt_inside_a_command_is_a_cancel(self):
-        from ros2_plan import compile_plan, run_plan
+        from ros2skill.motion.plan import compile_plan, run_plan
         plan = compile_plan("move forward 0.1 m", TestPlanSummary.SUMMARY, [])
 
         def fake(argv):
