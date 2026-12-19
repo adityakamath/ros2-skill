@@ -567,6 +567,35 @@ def check_geofence(x: float, y: float, config: Optional[Dict[str, Any]] = None) 
     return True, None, {"mode": "rectangle", "rectangle": rect, "goal": {"x": x, "y": y}}
 
 
+def active_geofence(config: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The enabled geofence section, or None."""
+    cfg = config or load_config()
+    gf = cfg.get("geofence", {})
+    return gf if cfg.get("enabled", True) and gf.get("enabled", False) else None
+
+
+def geofence_excess(x: float, y: float, gf: Dict[str, Any]) -> float:
+    """How far *x, y* is outside the geofence, in metres; 0 inside."""
+    if gf.get("mode", "circle") == "circle":
+        c = gf["circle"]
+        return max(0.0, math.hypot(x - c["center_x"], y - c["center_y"]) - c["radius_m"])
+    r = gf["rectangle"]
+    return math.hypot(max(r["x_min"] - x, 0.0, x - r["x_max"]), max(r["y_min"] - y, 0.0, y - r["y_max"]))
+
+
+def geofence_goal_blocker(goals, frame: str = "map") -> Optional[Dict[str, Any]]:
+    """An error dict when a goal ``(x, y)`` in *frame* is outside an enforced geofence, else None."""
+    gf = active_geofence()
+    if gf is None or gf.get("on_violation", "reject") != "reject":
+        return None
+    if frame != gf.get("frame_id", "map"):
+        return {"error": f"geofence is in frame {gf.get('frame_id', 'map')}: a goal in {frame} cannot be checked", "blocked": True}
+    for x, y in goals:
+        if geofence_excess(float(x), float(y), gf) > 0:
+            return {"error": "goal blocked by geofence", "blocked": True, "goal_position": {"x": x, "y": y}, "geofence": gf}
+    return None
+
+
 def check_command(
     command: Optional[str],
     subcommand: Optional[str],
@@ -744,6 +773,18 @@ def cmd_safety_disable(args):
     output({"success": True, "enabled": False, "warning": "All safety checks are disabled", "config": cfg})
 
 
+def _nav2_speed_report() -> Dict[str, Any]:
+    """Apply the limit to a running Nav2 now; goals sent later apply it again (a restart forgets it)."""
+    try:
+        from ros2skill.core.utils import ROS2CLI, ros2_context
+        from ros2skill.nav.speed_limit import sync_nav2_speed
+        with ros2_context():
+            speed = sync_nav2_speed(ROS2CLI())
+    except Exception as exc:
+        speed = {"applied": False, "reason": f"{type(exc).__name__}: {exc}"}
+    return {"nav2": speed} if speed else {}
+
+
 def cmd_safety_set_velocity(args):
     cfg = load_config()
     vlim = cfg.setdefault("velocity_limits", {})
@@ -762,8 +803,11 @@ def cmd_safety_set_velocity(args):
         t = args.topic
         if t not in topics:
             topics.append(t)
+    if getattr(args, "linear", None) is not None or getattr(args, "angular", None) is not None or axis:
+        vlim["nav2"] = True   # an explicit limit also holds Nav2 (the built-in defaults do not)
     cfg = save_config(cfg)
-    output({"success": True, "velocity_limits": cfg["velocity_limits"]})
+    output({"success": True, "velocity_limits": cfg["velocity_limits"], **_nav2_speed_report(),
+            "not_covered": "a gamepad or keyboard teleop node publishes by itself: this limit does not reach it"})
 
 
 def cmd_safety_set_geofence(args):
@@ -855,7 +899,7 @@ def cmd_safety_reset(args):
     if not getattr(args, "yes", False):
         return output({"error": "safety reset requires --yes"})
     cfg = save_config(DEFAULT_CONFIG)
-    output({"success": True, "config": cfg})
+    output({"success": True, "config": cfg, **_nav2_speed_report()})
 
 
 def _watchdog_start(timeout_s: int, poll_s: int, on_timeout: str) -> Tuple[bool, str]:

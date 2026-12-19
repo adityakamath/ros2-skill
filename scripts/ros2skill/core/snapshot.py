@@ -16,6 +16,8 @@ import struct
 import sys
 import time
 
+from ros2skill.motion.core import FILTERED_ODOM
+
 _SECTORS = {"front": (-30, 30), "left": (60, 120), "back": (150, 210), "right": (-120, -60)}  # degrees, laser frame
 _BATTERY_STATUS = {0: "UNKNOWN", 1: "CHARGING", 2: "DISCHARGING", 3: "NOT_CHARGING", 4: "FULL"}
 _STALE_S = 3.0  # a reading older than this is reported as silent, not as current
@@ -99,7 +101,8 @@ def _pick_topics(node, only, summary):
     picks = {
         "scan": ([lidar] if lidar in types else []) + scans,
         "imu": imus + by_type.get("sensor_msgs/msg/Imu", []),
-        "odom": list(fused.values()) + by_type.get("nav_msgs/msg/Odometry", []),
+        "odom": ([FILTERED_ODOM] if FILTERED_ODOM in types and node.count_publishers(FILTERED_ODOM) else [])
+        + list(fused.values()) + by_type.get("nav_msgs/msg/Odometry", []),
         "battery": by_type.get("sensor_msgs/msg/BatteryState", []),
         "tof": [t for t in clouds if "tof" in t.lower()],
         "depth": [t for t in images if "depth" in t.lower()],
@@ -263,6 +266,15 @@ def _stop_hub(hub):
         pass
 
 
+def _went_silent(node, hub):
+    """True when a topic that has a publisher stopped reaching an older hub: its subscription needs to be made again."""
+    now = time.monotonic()
+    if now - hub.get("built", now) <= _STALE_S:
+        return False
+    return any(now - hub["data"].get(slot, (None, 0.0))[1] >= _STALE_S and node.count_publishers(topic)
+               for slot, (topic, _type) in hub["chosen"].items())
+
+
 def daemon_snapshot(node, params, state, wait=1.5):
     """Serve `snapshot` from the fast daemon (called with its lock held). Every sensor stays subscribed."""
     from ros2skill.profile.profile import load_profile_summary
@@ -271,10 +283,14 @@ def daemon_snapshot(node, params, state, wait=1.5):
     summary = load_profile_summary(readonly=True) or {}
     services = params.get("services") or _service_names(summary, set())
     hub = state.get("hub")
+    picks = _pick_topics(node, set(), summary)
+    if hub is not None and (hub["chosen"] != picks or _went_silent(node, hub)):   # the stack started or restarted
+        _stop_hub(hub)
+        hub = state["hub"] = None
     if hub is None or hub["services"] != services:  # first call, a different service set, or silent topics last time
         if hub is not None:
             _stop_hub(hub)
-        chosen, data = _pick_topics(node, set(), summary), {}
+        chosen, data = picks, {}
 
         def build(hub_node):
             from ros2skill.core.state import StateReader
@@ -282,7 +298,7 @@ def daemon_snapshot(node, params, state, wait=1.5):
             return {"reader": StateReader(hub_node, services) if services else None}
 
         hub = state["hub"] = _start_hub("skill_fastd_hub", build)
-        hub.update(chosen=chosen, data=data, services=services)
+        hub.update(chosen=chosen, data=data, services=services, built=time.monotonic())
     chosen, data = hub["chosen"], hub["data"]
     deadline = time.monotonic() + wait
     while len(data) < len(chosen) and time.monotonic() < deadline:

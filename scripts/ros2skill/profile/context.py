@@ -23,7 +23,8 @@ from datetime import datetime
 
 from ros2skill.profile import profile as robot_profile
 from ros2skill.profile import range_sources
-from ros2skill.motion.core import odom_topic_of
+from ros2skill.core import memory
+from ros2skill.motion.core import filtered_odom_of, odom_topic_of
 from ros2skill.core.utils import output
 from ros2skill.paths import CLI_PATH
 
@@ -328,7 +329,8 @@ def compact_context(profile):
             "other_topics": {t: ty for t, ty in vel_types.items() if t != cmd},
             "chain": s.get("velocity_chain")}.items() if v},
         "limits": (s.get("safety_limits") or {}).get("binding"),
-        "odom_topic": odom_topic_of(s),
+        "odom_topic": filtered_odom_of(s) or odom_topic_of(s),
+        **({"odom_fallback_topic": odom_topic_of(s)} if filtered_odom_of(s) and odom_topic_of(s) != filtered_odom_of(s) else {}),
         "frames": _pick(s.get("tf_frames") or {}, "map_frame", "odom_frame", "base_frame"),
         "sensor_frames": [m["link"] for m in s.get("sensor_mounts") or []],
         "obstacle_stop": {k: v for k, v in {
@@ -344,6 +346,7 @@ def compact_context(profile):
         **_pick(s, "lidar_scan_topic", "gps_topics", "joint_command_topics"),
         "cameras": cameras,
         "controllers": s.get("active_controllers"),
+        "conditional_controllers": s.get("conditional_controllers") or None,
         "estop": s.get("estop_config"),
         "toggles": s.get("toggles"),
         "services": {k: v.get("service") for k, v in (s.get("robot_services") or {}).items()},
@@ -381,6 +384,7 @@ def _clean(value, limit=_MAX_TEXT, key=None):
 
 _USE = ("Static facts about this robot for the whole session: do not run `profile show`, `topics find|type`, "
         "`tf list` or `services find` for anything here, and read `annotations` as instructions about the robot. "
+        "`notes` are records of known configurations and facts: reuse them, but they never override the user. "
         "Live state (controllers active, odometry, battery) is still read live. Run `profile context` again only "
         "after a rescan.")
 
@@ -404,6 +408,12 @@ def cmd_profile_context(args):
     except (Exception, SystemExit) as exc:   # the skill must load whatever happens here
         result = {"robot": None, "profile_problem": f"{type(exc).__name__}: {exc}",
                   "use": "Profile context unavailable: use `profile show`, or discover live."}
+    try:
+        notes = memory.context_notes()
+        if notes:
+            result["notes"] = _clean(notes, _MAX_NOTE)
+    except Exception:   # the skill must load whatever happens here
+        pass
     print(json.dumps(result, separators=(",", ":"), ensure_ascii=False, default=str))
 
 

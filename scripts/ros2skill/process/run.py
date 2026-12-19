@@ -24,6 +24,7 @@ from ros2skill.core.utils import (
     kill_session_cmd,
     fuzzy_match,
 )
+from ros2skill.core.memory import remember_configuration
 from ros2skill.paths import LAUNCH_SCRIPTS_DIR
 
 
@@ -208,11 +209,18 @@ def cmd_run(args):
     # run_args (see ros2skill/process/launch.py cmd_launch_run for the confirmed repro
     # and full explanation of why shlex.join()/shlex.quote() alone cannot
     # fix a value parsed by two nested shells).
+    env_file = getattr(args, "env_file", None)
+    if env_file:
+        env_file = os.path.abspath(os.path.expanduser(env_file))
+        if not os.path.isfile(env_file):
+            return output({"error": f"--env-file not found: {env_file}"})
     scripts_dir = str(LAUNCH_SCRIPTS_DIR)
     os.makedirs(scripts_dir, exist_ok=True)
     script_lines = ["#!/bin/bash", "set -e", "exec 2>&1"]
     if ws_path:
         script_lines.append(f"source {shlex.quote(ws_path)}")
+    if env_file:
+        script_lines.append(f"set -a; source {shlex.quote(env_file)}; set +a")
     script_lines.append(run_cmd_str)
     fd, script_path = tempfile.mkstemp(prefix=f"{session_name}_", suffix=".sh", dir=scripts_dir)
     with os.fdopen(fd, "w") as f:
@@ -270,9 +278,18 @@ def cmd_run(args):
         "presets": presets,
         "params": params_str,
         "config_path": config_path,
+        "env_file": env_file,
         "command": run_cmd_str,
         "script_path": script_path,
     })
+
+    if is_alive:
+        try:
+            note = remember_configuration("run", package, executable, run_args, env_file)
+            if note:
+                result["note_added"] = note["text"]
+        except OSError:
+            pass
     
     output(result)
     return result
@@ -365,6 +382,7 @@ def cmd_run_restart(args):
         'presets': presets,
         'params': params_str,
         'config_path': config_path,
+        'env_file': metadata.get("env_file"),
         'refresh': False
     })()
     

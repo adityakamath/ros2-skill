@@ -14,7 +14,7 @@ import shlex
 import sys
 import time
 
-from ros2skill.motion.core import odom_topic_of
+from ros2skill.motion.core import live_odom_topic, odom_topic_of
 from ros2skill.paths import ARTIFACTS_DIR
 
 _NUM = r"(-?\d+(?:\.\d+)?)"
@@ -76,6 +76,7 @@ class _Ctx:
         self.vtype = types.get(s.get("cmd_vel_topic")) or "geometry_msgs/msg/Twist"
         self._typed = bool(types.get(s.get("cmd_vel_topic")))
         self.odom = odom_topic_of(s) or "<ODOM_TOPIC>"
+        self.wheel_odom, self.on_stand = self.odom, False   # the raw topic: the filtered one follows the IMU
         binding = (s.get("safety_limits") or {}).get("binding") or {}
         self.max_lin = float(binding.get("linear_x", 0.5))
         self.max_lin_y = float(binding.get("linear_y", self.max_lin))
@@ -208,14 +209,15 @@ def _step_rotate(m, ctx, warn):
     if not ctx.has("rotate_to_heading"):
         return warn("this robot has no rotate_to_heading capability")
     signed = sign * deg  # positive = CCW = left
-    if "navigate_to_pose" in ctx.caps:  # Nav2 present: obstacle-aware spin
+    nav2 = "navigate_to_pose" in ctx.caps and not ctx.on_stand
+    if nav2:  # Nav2 present: obstacle-aware spin
         cmd = f"nav2 rotate -- {_fmt(signed)}" if signed < 0 else f"nav2 rotate {_fmt(signed)}"
     else:
         w = min(_DEFAULT_OMEGA, ctx.max_ang)
         cmd = (f"topics publish-until {ctx.vel} '{_twist(ctx.vtype, az=math.copysign(w, signed))}' --monitor {ctx.odom} "
                f"--rotate {_fmt(signed)} --degrees --timeout {_timeout(math.radians(deg) / w)} {ctx.limits()}{ctx.types()}")
     return {"capability": "rotate_to_heading", "inputs": {"degrees": signed}, "commands": [cmd], "motion": True,
-            "source": "nav2" if "navigate_to_pose" in ctx.caps else "teleop", **({"nav2": True} if "navigate_to_pose" in ctx.caps else {})}
+            "source": "nav2" if nav2 else "teleop", **({"nav2": True} if nav2 else {})}
 
 
 def _step_coords(m, ctx, warn):
@@ -238,7 +240,8 @@ def _step_place(m, ctx, warn):
 
 
 def _step_patrol(m, ctx, warn):
-    names = [n.strip() for n in re.split(r"\s*(?:,|\band\b)\s*", m.group(1)) if n.strip()]
+    text, forever = re.subn(r"\s+(?:until\s+(?:i\s+(?:say|tell\s+you\s+to)\s+)?stop(?:ped)?|forever|continuously|in\s+a\s+loop)\s*$", "", m.group(1), flags=re.I)
+    names = [n.strip() for n in re.split(r"\s*(?:,|\band\b)\s*", text) if n.strip()]
     if len(names) < 2:
         return warn("patrol/visit needs at least two places")
     missing = [n for n in names if n.lower() not in ctx.places]
@@ -247,7 +250,7 @@ def _step_patrol(m, ctx, warn):
     if not ctx.has("follow_waypoints"):
         return warn("this robot has no Nav2 follow_waypoints capability")
     pts = " ".join(f"{_fmt(ctx.places[n.lower()]['x'])},{_fmt(ctx.places[n.lower()]['y'])}" for n in names)
-    return {"capability": "follow_waypoints", "inputs": {"places": names}, "commands": [f"nav2 go-waypoints {pts}"],
+    return {"capability": "follow_waypoints", "inputs": {"places": names}, "commands": [f"nav2 go-waypoints {pts}" + (" --loop" if forever else "")],
             "motion": True, "nav2": True, "source": "nav2"}
 
 
@@ -291,7 +294,7 @@ def _step_look_around(m, ctx, warn):
     for i in range(views):
         cmds.append(f"topics capture-image --topic {ctx.camera} --output {ctx.artifacts}/look_{i + 1}of{views}.jpg")
         if ctx.odom_frame and ctx.base_frame:
-            cmds.append(f"tf lookup {ctx.odom_frame} {ctx.base_frame}")
+            cmds.append(f"tf lookup {ctx.base_frame} {ctx.odom_frame}")
         if i < views - 1:
             cmds.append(f"nav2 rotate {_fmt(turn)}")
     return {"capability": "look_around", "inputs": {"views": views, "turn_deg": turn}, "commands": cmds,
@@ -475,9 +478,11 @@ def _inverse_of(step):
     return None
 
 
-def compile_plan(goal, summary=None, places=None, artifacts_dir=".artifacts"):
+def compile_plan(goal, summary=None, places=None, artifacts_dir=".artifacts", odom_topic=None, on_stand=False):
     """Return ``{goal, steps, warnings, preflight}``. Pure function: no I/O, no ROS."""
     ctx = _Ctx(summary, places or [])
+    ctx.on_stand = on_stand
+    ctx.odom = ctx.wheel_odom if on_stand else odom_topic or ctx.odom
     ctx.artifacts = artifacts_dir
     warnings, steps = [], []
     if not ctx.has_profile:
@@ -524,12 +529,13 @@ def compile_plan(goal, summary=None, places=None, artifacts_dir=".artifacts"):
         ctrls = [c for c in (summary.get("active_controllers") or []) if isinstance(c, str)]
         base = next((c for c in ctrls if re.search(r"base|mobile|diff|omni|mecanum", c, re.I)), "<CONTROLLER>")
         first = next((s.get("source") for s in motion if s.get("source")), "teleop")
-        preflight = f"preflight motion --controller {base} --odom-topic {ctx.odom} --source {first}"
+        controller = f" --controller {base}" if ctrls else ""   # no active controllers: no controller manager
+        preflight = f"preflight motion{controller} --odom-topic {ctx.odom} --source {first}"
     for i, s in enumerate(steps, 1):
         s["step"] = i
         for k in ("motion", "nav2", "source"):
             s["_" + k] = s.pop(k, None)
-    return {"goal": goal, "steps": steps, "warnings": warnings, "preflight": preflight,
+    return {"goal": goal, "odom_topic": None if ctx.odom.startswith("<") else ctx.odom, "steps": steps, "warnings": warnings, "preflight": preflight,
             "preflight_note": "Run any set_drive_mode step first, then the preflight (it checks e-stop, drive mode and battery)."
                               if any(s["capability"] == "set_drive_mode" for s in steps) else None}
 
@@ -735,7 +741,8 @@ def cmd_plan(args):
     artifacts = str(ARTIFACTS_DIR)
     summary = load_profile_summary(readonly=True)
     trace("plan: profile loaded")
-    result = compile_plan(goal, summary, _list_places(), artifacts)
+    result = compile_plan(goal, summary, _list_places(), artifacts, live_odom_topic(summary),
+                          getattr(args, "on_stand", False))
     trace("plan: compiled")
     add_wait_flags(result["steps"], getattr(args, "wait_clear", None), getattr(args, "clear_for", None))
     if getattr(args, "run", False) and result["warnings"]:  # a partial plan would skip the unmatched parts silently
@@ -743,7 +750,7 @@ def cmd_plan(args):
                        "warnings": result["warnings"], "steps": [s["text"] for s in result["steps"]]})
     if getattr(args, "run", False):
         from ros2skill.motion.core import motion_lock
-        odom = odom_topic_of(summary)
+        odom = result.get("odom_topic")
         from ros2skill.core.utils import _FASTD_SOCKET
         import contextlib
         # With the fast daemon up, nothing in the plan needs rclpy in this process; a command that falls back opens its own.

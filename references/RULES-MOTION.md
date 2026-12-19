@@ -9,7 +9,7 @@ Load before any command that moves the robot (cmd_vel, joints, Nav2). Related: [
 ## Rule 3 — Movement algorithm
 
 1. **Velocity topic and type.** Path A: `summary.cmd_vel_topic` and the matching `summary.velocity_topics[].type`. Path B: `topics find geometry_msgs/msg/Twist` and `.../TwistStamped` in parallel, then `topics type`. Run `interface proto <VEL_TYPE>` once per session; never build the payload from memory. Never assume `/cmd_vel`.
-2. **Odometry topic.** Path A: first value of `summary.localization_config.fused_sources`. Path B: `topics find nav_msgs/msg/Odometry`. Check the rate with `topics hz <ODOM> --duration 2`:
+2. **Odometry topic.** Filtered (EKF) odometry first, raw wheel odometry only when nothing filtered is published, open loop only when there is no odometry at all. On a stand use the raw topic (`plan --on-stand`). Path A: the context's `odom_topic`, else `odom_fallback_topic`. Path B: `topics find nav_msgs/msg/Odometry`. Check the rate with `topics hz <ODOM> --duration 2`:
    - ≥ 5 Hz: closed loop.
    - 1–4 Hz: too slow. Warn, use open loop.
    - 0 Hz or timeout: treat as absent.
@@ -25,7 +25,7 @@ Load before any command that moves the robot (cmd_vel, joints, Nav2). Related: [
 
 ## Rule 9 — Pre-motion check (before every motion command)
 
-- **Combined check:** `preflight motion --controller <NAME> --odom-topic <ODOM> [--source teleop|nav2]`. It confirms the controller is active and the robot is stationary in one spin, and when the profile knows them it also reads the e-stop state, the twist-switch drive mode and the battery. Read `ready_for_motion` and, when false, `blocked_by` (each entry says why and how to fix it). `--source` is the velocity input the command uses: `teleop` for `topics publish*`, `track` and `follow`, `nav2` for `nav2 go|rotate|mission|place go`. With a twist switch, a command on the unselected input is silently ignored (a `nav2 rotate` in teleop mode just times out).
+- **Combined check:** `preflight motion --controller <NAME> --odom-topic <ODOM> [--source teleop|nav2]`. On a robot with no controller manager (for example a simulator without ros2_control), omit `--controller`; the other checks still run. It confirms the controller is active and the robot is stationary in one spin, and when the profile knows them it also reads the e-stop state, the twist-switch drive mode and the battery. Read `ready_for_motion` and, when false, `blocked_by` (each entry says why and how to fix it). `--source` is the velocity input the command uses: `teleop` for `topics publish*`, `track` and `follow`, `nav2` for `nav2 go|rotate|mission|place go`. With a twist switch, a command on the unselected input is silently ignored (a `nav2 rotate` in teleop mode just times out).
 - **Stationary:** |linear.x|, |linear.y| and |angular.z| are all < 0.01. If any is higher, run `stop --verify-odom-topic <ODOM>` and re-read. If it will not settle, report it and do not move.
 - **Baseline pose:** record a fresh `pose.pose.position` and orientation from this reading for post-motion comparison. Never use a cached pose. For sequential moves, the previous move's confirmed final pose may serve as the baseline, but the velocity and odom-rate checks run fresh every time.
 - **Controller or velocity-node absent:** halt, run `doctor`, and do not proceed until it is back.

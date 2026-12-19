@@ -357,24 +357,18 @@ def _handle_call_service(node, params):
 
 
 def _handle_get_parameters(node, params):
-    from rcl_interfaces.srv import GetParameters
-    from ros2skill.core.utils import call_ros_service
-    from ros2skill.ros.param import _param_value_to_python
+    from ros2skill.ros.param import _get_values, _param_value_to_python
 
     node_name = params["node_name"]
     param_names = params.get("param_names", [])
     timeout = float(params.get("timeout", 5.0))
 
-    request = GetParameters.Request()
-    request.names = param_names
-    result, err = call_ros_service(
-        node, GetParameters, f"{node_name}/get_parameters", request, timeout,
-    )
+    result, err = _get_values(node, node_name, param_names, timeout)
     if err:
         return err
 
     values = []
-    for pval in result.values:
+    for pval in result:
         values.append(_param_value_to_python(pval) if pval.type != 0 else None)
     return {"names": list(param_names), "values": values}
 
@@ -407,6 +401,7 @@ def _handle_tf_lookup(node, params):
         "translation": {"x": t.x, "y": t.y, "z": t.z},
         "rotation": {"x": r.x, "y": r.y, "z": r.z, "w": r.w},
         "timestamp": str(transform.header.stamp),
+        "stamp_s": transform.header.stamp.sec + transform.header.stamp.nanosec * 1e-9,
     }
 
 
@@ -620,6 +615,29 @@ def _drop_idle_subscriptions(now=None):
     return dropped
 
 
+def _forget_tf_on_clock_reset(node, listener, buffer):
+    """A restarted simulator (or a replayed bag) sets /clock back, and the kept transforms then look newer than every new
+    one. Empty the buffer then, and subscribe /tf_static again so the latched transforms come back."""
+    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+    from rosgraph_msgs.msg import Clock
+    from tf2_msgs.msg import TFMessage
+
+    latched = QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    newest = [None]
+
+    def on_clock(msg):
+        now = (msg.clock.sec, msg.clock.nanosec)
+        if newest[0] is not None and now < newest[0]:
+            buffer.clear()
+            node.destroy_subscription(listener.tf_static_sub)
+            listener.tf_static_sub = node.create_subscription(
+                TFMessage, "/tf_static", listener.static_callback, latched, callback_group=listener.group)
+        newest[0] = now
+
+    # On the listener's own node, so this runs on the thread that fills the buffer.
+    node.create_subscription(Clock, "/clock", on_clock, QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
+
+
 def _guard_keeper(node, rclpy_lock):
     """Keep the profile's range sensors subscribed, so a guarded move starts without waiting for first data, and add
     range topics that appear later (a sensor started after the others) to the profile."""
@@ -756,13 +774,16 @@ def main(argv=None):
 
     rclpy.init()
     node = Node("skill_fastd")
+    node._spun_in_background = True
 
     # Persistent TF buffer/listener — starts accumulating transforms
     # immediately and keeps listening for the daemon's whole lifetime (fed
     # by the background spin thread below), so lookups don't need their own
     # per-request wait loop the way the non-daemon 'tf lookup' CLI path does.
     _TF_BUFFER = Buffer()
-    TransformListener(_TF_BUFFER, node)
+    tf_node = Node("skill_fastd_tf")
+    listener = TransformListener(_TF_BUFFER, tf_node, spin_thread=True)   # its own thread: never starved or detached
+    _forget_tf_on_clock_reset(tf_node, listener, _TF_BUFFER)
 
     # Keep the node spinning continuously in the background so that, even
     # between requests, it stays "warm" on the ROS graph (subscriptions and

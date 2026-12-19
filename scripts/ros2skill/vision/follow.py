@@ -521,7 +521,9 @@ def run_local(params):
             if image_topic:
                 break
         if not image_topic:
-            return {"error": "no colour camera topic found: pass --image-topic"}
+            return {"error": "no colour camera topic found on the running stack",
+                    "hint": "Pass --image-topic if a camera publishes under another name. Otherwise tell the user this stack "
+                            "has no camera. Do not move to a real robot or restart without sim unless the user asks."}
         if image_topic.endswith("compressedDepth"):
             return {"error": f"{image_topic} is a compressed depth image; pass a colour topic with --image-topic"}
         if camera_rotation(image_topic, False)[0]:

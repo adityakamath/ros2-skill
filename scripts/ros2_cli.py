@@ -127,7 +127,7 @@ def cmd_context(args):
 def cmd_nav2_map(args):
     """Route ``nav2 map`` to the correct map lifecycle handler."""
     from ros2skill.nav.nav2 import (
-        cmd_nav2_map_list, cmd_nav2_map_save, cmd_nav2_map_load, cmd_nav2_map_delete,
+        cmd_nav2_map_list, cmd_nav2_map_save, cmd_nav2_map_load, cmd_nav2_map_delete, cmd_nav2_map_show,
     )
     sub = getattr(args, "map_subcommand", None)
     handlers = {
@@ -135,11 +135,12 @@ def cmd_nav2_map(args):
         "save":   cmd_nav2_map_save,
         "load":   cmd_nav2_map_load,
         "delete": cmd_nav2_map_delete,
+        "show":   cmd_nav2_map_show,
     }
     h = handlers.get(sub)
     if h:
         return h(args)
-    output({"error": "Usage: nav2 map <list|save|load|delete>"})
+    output({"error": "Usage: nav2 map <list|save|load|delete|show>"})
 
 
 def cmd_nav2_mode(args):
@@ -279,6 +280,7 @@ def _add_obstacle_flags(p, until=False):
 def build_parser():
     argparse._ = lambda text: text  # skip gettext lookups (~0.06 s over 700 calls); output is English only
     parser = argparse.ArgumentParser(
+        prog="ros2_cli.py",
         description="ROS 2 Skill CLI - Control ROS 2 robots directly via rclpy",
         epilog=(
             "Exit codes:\n"
@@ -317,6 +319,9 @@ def build_parser():
     p.add_argument("--run", action="store_true", default=False,
                    help="Execute the plan in one process: mode switch, pre-motion check, command, stop and verify (a failed step ends the run with zero velocity; the e-stop is never engaged)")
     _add_wait_flags(p)
+    p.add_argument("--on-stand", action="store_true", default=False,
+                   help="Wheels off the ground: use raw wheel odometry everywhere (the IMU does not move, so filtered odometry "
+                        "and Nav2 spin cannot see the motion)")
 
     p = sub.add_parser("notes", help="Free-form robot memory that persists across sessions and profiles: remember / recall / forget")
     nsub = p.add_subparsers(dest="subcommand", required=True)
@@ -329,6 +334,31 @@ def build_parser():
     nq.add_argument("--limit", type=int, default=20, help="Maximum notes (default 20)")
     nf = nsub.add_parser("forget", help="Delete a note by id")
     nf.add_argument("id", type=int, help="Note id from `notes recall`")
+    np = nsub.add_parser("prune", help="Remove duplicate and old automatic notes (also done on each new note)")
+    np.add_argument("--dry-run", action="store_true", default=False, help="Only list what would be removed")
+
+    p = sub.add_parser("stop-check", help="On a stand: time to stop after a silent publisher, unselected input ignored, e-stop; spins the wheels")
+    p.add_argument("--on-stand", action="store_true", default=False, help="Required: confirms the wheels are off the ground")
+    p.add_argument("--speed", type=float, default=0.1, help="m/s, capped by the safety limits (default: 0.1)")
+
+    p = sub.add_parser("record", help="Record command, odometry, IMU and joint signals while another command runs")
+    p.add_argument("--topics", nargs="+", metavar="TOPIC[:FIELD]", help="Extra topics to record")
+    p.add_argument("--duration", type=float, help="Record for this long without running a command")
+    p.add_argument("--settle", type=float, default=2.0, help="Seconds recorded after the command ends (default: 2)")
+    p.add_argument("inner", metavar="command", nargs=argparse.REMAINDER, help="-- followed by the CLI command to run, e.g. -- plan \"...\" --run")
+
+    p = sub.add_parser("explore", help="Drive to unexplored edges of the map; without --run only show the next goals")
+    p.add_argument("--run", action="store_true", default=False, help="Send the goals to Nav2 (moves the robot; floor only)")
+    p.add_argument("--max-goals", type=int, default=20, help="Stop after this many goals (default: 20)")
+    p.add_argument("--duration", type=float, default=600.0, help="Stop after this many seconds (default: 600)")
+    p.add_argument("--goal-timeout", type=float, default=90.0, help="Seconds per goal (default: 90)")
+    p.add_argument("--drive", choices=["auto", "nav2", "teleop"], default="auto", help="auto (default): Nav2 goals, teleop input if Nav2 is not active")
+    p.add_argument("--clearance", type=float, default=0.08, help="teleop drive: obstacle stop distance from the footprint (default: 0.08)")
+    p.add_argument("--min-gap-percent", type=float, default=150.0,
+                   help="Skip areas only reachable through a gap narrower than this percent of the footprint diameter (default: 150; 0: off)")
+    p.add_argument("--return-home", action="store_true", default=False, help="When exploration ends, drive back to the start pose")
+    p.add_argument("--switch-at", type=float, default=0.6, help="Send the next goal this far (m) before the current one (default: 0.6)")
+    p.add_argument("--save", metavar="NAME", help="Save the map under NAME at the end")
 
     p = sub.add_parser("braking", help="Measure the base's coast distance and use it for the slow-down zone of publish-until")
     bsub = p.add_subparsers(dest="subcommand", required=True)
@@ -866,8 +896,9 @@ def build_parser():
         help="Check controller-active + odom-stationary in a single node spin "
              "(replaces separate 'control list-controllers' + 'topics subscribe' "
              "calls before a motion command)")
-    p.add_argument("--controller", required=True,
-                   help="Controller name to verify is active (from profile summary.active_controllers)")
+    p.add_argument("--controller",
+                   help="Controller name to verify is active (from profile summary.active_controllers). "
+                        "Omit only on a robot with no controller manager")
     p.add_argument("--odom-topic", dest="odom_topic", required=True,
                    help="Odometry topic to check for stationary state")
     p.add_argument("--controller-manager", dest="controller_manager",
@@ -1085,6 +1116,11 @@ def build_parser():
         diag.add_argument("--timeout", dest="timeout", type=float, default=5.0,
                           help="Seconds to wait for a message (default: 5.0)")
 
+        stack = dsub.add_parser("stack", help="Lifecycle states, topic rates, TF tree and duplicate node names in one call")
+        stack.add_argument("--topics", nargs="+", metavar="TOPIC",
+                           help="Topics to measure (default: the profile's LiDAR, odometry, IMU and joint states)")
+        stack.add_argument("--window", type=float, default=3.0, help="Seconds to sample (default: 3.0)")
+
     doctor = sub.add_parser("doctor", help="Check ROS 2 system health")
     _add_doctor_args(doctor)
     _add_doctor_subs(doctor)
@@ -1128,9 +1164,9 @@ def build_parser():
                    help="Seconds to spin collecting TF broadcasts before reporting (default: 3.0)")
 
     # tf lookup <source> <target>
-    p = tfsub.add_parser("lookup", help="Lookup transform between frames")
-    p.add_argument("source", help="Source frame")
-    p.add_argument("target", help="Target frame")
+    p = tfsub.add_parser("lookup", help="Pose of SOURCE in the TARGET frame (robot pose on the map: lookup base_footprint map)")
+    p.add_argument("source", help="Frame whose pose you want")
+    p.add_argument("target", help="Frame it is expressed in")
     p.add_argument("--timeout", "-t", type=float, default=5.0, help="Timeout in seconds")
     p = tfsub.add_parser("get", help="Alias for lookup")
     p.add_argument("source", help="Source frame")
@@ -1228,6 +1264,8 @@ def build_parser():
     p.add_argument("package", help="Package name containing the launch file")
     p.add_argument("launch_file", help="Launch file name (without path)")
     p.add_argument("args", nargs="*", help="Additional launch arguments (name:=value)")
+    p.add_argument("--env-file",
+                   help="Shell file to source in the session, e.g. API keys; its contents are not copied or printed")
     p.add_argument("--param", dest="params",
                    help="Inline parameters as comma-separated key:=value pairs "
                         "(e.g. --param use_sim_time:=true,robot_name:=my_robot)")
@@ -1243,6 +1281,19 @@ def build_parser():
     p.add_argument("--purpose", choices=["operate", "test"], default="operate",
                    help="Why the stack is started: `operate` (the robot is to be used: leave it running) or `test` (a test or "
                         "measurement: `launch cleanup` kills it when done). Default: operate")
+
+    p = lsub.add_parser("test", help="Start a launch file, wait until ready, stop it, and report errors, crashes and leftovers")
+    p.add_argument("package", help="Package name containing the launch file")
+    p.add_argument("launch_file", help="Launch file name")
+    p.add_argument("args", nargs="*", help="Launch arguments (name:=value)")
+    p.add_argument("--require-node", action="append", metavar="NODE", help="Node that must be up to count as ready (repeatable)")
+    p.add_argument("--ready-timeout", type=float, default=90.0, help="Seconds to become ready (default: 90)")
+    p.add_argument("--settle", type=float, default=10.0, help="Ready once the node list is unchanged this long (default: 10)")
+    p.add_argument("--hold", type=float, default=0.0, help="Seconds to keep it running after ready (default: 0)")
+    p.add_argument("--shutdown-timeout", type=float, default=20.0, help="Seconds after SIGINT before SIGTERM (default: 20)")
+    p.add_argument("--bad", action="append", metavar="'ARGS'", help="Argument list that must start nothing (repeatable)")
+    p.add_argument("--bad-timeout", type=float, default=20.0, help="Seconds for a --bad launch to give up (default: 20)")
+    p.add_argument("--bad-only", action="store_true", help="Run only the --bad cases")
 
     p = lsub.add_parser("list", help="List running launch sessions, or search for launch files by keyword")
     p.add_argument("keyword", nargs="?", default=None,
@@ -1294,7 +1345,9 @@ def build_parser():
     p = rsub.add_parser("new", help="Run a ROS 2 executable")
     p.add_argument("package", help="Package name containing the executable")
     p.add_argument("executable", help="Executable name")
-    p.add_argument("args", nargs="*", help="Additional arguments")
+    p.add_argument("args", nargs="*", help="Additional arguments (put -- before --ros-args)")
+    p.add_argument("--env-file",
+                   help="Shell file to source in the session, e.g. API keys; its contents are not copied or printed")
     p.add_argument("--presets", help="Preset parameters to load before running (comma-separated)")
     p.add_argument("--params", help="Parameters to set (comma-separated key:=value or key:value pairs)")
     p.add_argument("--config-path", help="Path to config directory (auto-discovered if not provided)")
@@ -1836,15 +1889,18 @@ def build_parser():
 
     # go-waypoints
     p = nav2sub.add_parser("go-waypoints",
-                           help="Navigate through a sequence of waypoints by chaining NavigateToPose goals")
+                           help="Drive through waypoints (or patrol them) as one behavior tree goal")
     p.add_argument("waypoints", nargs="+", metavar="x,y",
-                   help="One or more waypoints in 'x,y' format (e.g. 1.0,2.0 3.5,-1.0)")
+                   help="One or more waypoints in 'x,y' format (e.g. 1.0,2.0 3.5,-1.0) or saved place names")
+    p.add_argument("--loop", action="store_true", default=False, help="Patrol: round after round until `stop`")
+    p.add_argument("--loops", type=int, default=None, help="Patrol this many rounds")
+    p.add_argument("--duration", type=float, default=None, help="Patrol for this many seconds, then cancel")
     p.add_argument("--yaw", type=float, default=None, metavar="DEG",
                    help="Desired heading at each waypoint in degrees (omit for no constraint)")
     p.add_argument("--frame", default="map",
                    help="Coordinate frame for all waypoints (default: map)")
     p.add_argument("--timeout", type=float, default=120.0,
-                   help="Seconds to wait per waypoint (default: 120)")
+                   help="Seconds allowed per waypoint (default: 120)")
     p.add_argument("--stop-on-failure", dest="stop_on_failure",
                    action="store_true", default=True,
                    help="Stop waypoint sequence on first failure (default: True)")
@@ -1956,15 +2012,21 @@ def build_parser():
 
     # nav2 map list
     p = nav2mapsub.add_parser("list", help="List available maps (from profile + filesystem)")
-    p.add_argument("--maps-dir", default="maps", metavar="DIR",
-                   help="Directory to scan for map YAML files (default: maps/)")
+    p.add_argument("--maps-dir", default=None, metavar="DIR",
+                   help="Directory to scan for map YAML files (default: the robot's maps directory)")
 
     # nav2 map save
     p = nav2mapsub.add_parser("save", help="Save the current slam_toolbox map")
     p.add_argument("--name", default="map", metavar="NAME",
-                   help="Output filename stem (default: map)")
+                   help="Map name (default: map), saved in the robot's maps directory; a name with / is a path")
     p.add_argument("--timeout", type=float, default=10.0,
                    help="Service call timeout in seconds (default: 10)")
+
+    # nav2 map show
+    p = nav2mapsub.add_parser("show", help="Render a saved map as a PNG to look at (default: the newest)")
+    p.add_argument("name", nargs="?", default=None, help="Map name or path (default: the newest saved map)")
+    p.add_argument("--maps-dir", default=None, metavar="DIR", help="Directory where maps are stored (default: the robot's maps directory)")
+    p.add_argument("--scale", type=int, default=None, help="Pixels per map cell (default: about 900 px wide)")
 
     # nav2 map load
     p = nav2mapsub.add_parser("load", help="Load a map via map_server/load_map")
@@ -1977,8 +2039,8 @@ def build_parser():
     p = nav2mapsub.add_parser("delete", help="Delete a map's files from disk (requires --confirm)")
     p.add_argument("name", metavar="NAME",
                    help="Map name (stem or full path to .yaml file)")
-    p.add_argument("--maps-dir", default="maps", metavar="DIR",
-                   help="Directory where maps are stored (default: maps/)")
+    p.add_argument("--maps-dir", default=None, metavar="DIR",
+                   help="Directory where maps are stored (default: the robot's maps directory)")
     p.add_argument("--confirm", action="store_true",
                    help="Safety interlock — must be set to actually delete")
 
@@ -2015,10 +2077,23 @@ def build_parser():
         p.add_argument("mission_id", help="Mission id")
 
     # nav2 bt
-    p = nav2sub.add_parser("bt", help="Check a behavior tree XML before using it with `nav2 go --bt FILE`")
+    p = nav2sub.add_parser("bt", help="Build, run or check a behavior tree")
     btsub = p.add_subparsers(dest="bt_subcommand")
     p = btsub.add_parser("validate", help="Static check: XML structure, nodes bt_navigator loads, bounded retries/loops/waits and motion distances")
     p.add_argument("file", help="Behavior tree XML file")
+    for bt_name, bt_help in (("build", "Write a tree from steps and check it (no motion)"),
+                             ("run", "Build a tree from steps and drive it as one Nav2 goal")):
+        p = btsub.add_parser(bt_name, help=bt_help)
+        p.add_argument("steps", nargs="+", metavar="STEP",
+                       help="x,y[,yaw] or a place name (go:-1,2 if x is negative), spin:DEG, backup:M, wait:S, clear")
+        p.add_argument("--repeat", type=int, default=1, help="Rounds (default 1)")
+        p.add_argument("--forever", action="store_true", help="Repeat until `stop`")
+        p.add_argument("--duration", type=float, default=None, help="Repeat for this many seconds, then cancel")
+        p.add_argument("--retries", type=int, default=2, choices=range(0, 11), metavar="N", help="Retries for each goal")
+        p.add_argument("--keep-going", action="store_true", help="Continue after a step that fails")
+        p.add_argument("--frame", default="map", help="Frame of the goals (default: map)")
+        p.add_argument("--timeout", type=float, default=120.0, help="Seconds allowed per step (default: 120)")
+        p.add_argument("--name", default="run", help="File name under .artifacts/bt/")
 
     # nav2 place
     nav2place = nav2sub.add_parser("place", help="Place memory: save / list / go / delete")
@@ -2046,6 +2121,12 @@ def build_parser():
 
     p = nav2placesub.add_parser("delete", help="Delete a stored place")
     p.add_argument("name", help="Place name")
+
+    # relocalize
+    p = nav2sub.add_parser("relocalize", help="Find the robot on a saved map from the LiDAR scan; nothing moves")
+    p.add_argument("--map", default=None, help="Map name or path (default: the newest saved map)")
+    p.add_argument("--apply", action="store_true", default=False, help="Send a unique match to AMCL as the initial pose")
+    p.add_argument("--timeout", type=float, default=8.0, help="Seconds to wait for a scan")
 
     # ------------------------------------------------------------------
     # initial-pose (nav2 continuation)
@@ -2095,6 +2176,10 @@ DISPATCH = {
     ("notes", "remember"): ("ros2skill.core.memory", "cmd_notes"),
     ("notes", "recall"): ("ros2skill.core.memory", "cmd_notes"),
     ("notes", "forget"): ("ros2skill.core.memory", "cmd_notes"),
+    ("notes", "prune"): ("ros2skill.core.memory", "cmd_notes"),
+    ("record", None):            ("ros2skill.motion.record", "cmd_record"),
+    ("explore", None):           ("ros2skill.nav.explore", "cmd_explore"),
+    ("stop-check", None):        ("ros2skill.motion.stop_check", "cmd_stop_check"),
     ("braking", "measure"): ("ros2skill.motion.core", "cmd_braking"),
     ("braking", "show"): ("ros2skill.motion.core", "cmd_braking"),
     ("braking", "clear"): ("ros2skill.motion.core", "cmd_braking"),
@@ -2211,10 +2296,12 @@ DISPATCH = {
     ("doctor", None):            ("ros2skill.core.doctor", "cmd_doctor_check"),
     ("doctor", "hello"):         ("ros2skill.core.doctor", "cmd_doctor_hello"),
     ("doctor", "diagnostics"):   ("ros2skill.core.doctor", "cmd_doctor_diagnostics"),
+    ("doctor", "stack"):         ("ros2skill.core.stack", "cmd_doctor_stack"),
     # wtf — alias for doctor
     ("wtf",    None):            ("ros2skill.core.doctor", "cmd_doctor_check"),
     ("wtf",    "hello"):         ("ros2skill.core.doctor", "cmd_doctor_hello"),
     ("wtf",    "diagnostics"):   ("ros2skill.core.doctor", "cmd_doctor_diagnostics"),
+    ("wtf",    "stack"):         ("ros2skill.core.stack", "cmd_doctor_stack"),
     # multicast
     ("multicast", "send"):    ("ros2skill.process.multicast", "cmd_multicast_send"),
     ("multicast", "receive"): ("ros2skill.process.multicast", "cmd_multicast_receive"),
@@ -2236,6 +2323,7 @@ DISPATCH = {
     ("tf", "validate"): ("ros2skill.nav.tf", "cmd_tf_validate"),
     # launch
     ("launch", "new"):   ("ros2skill.process.launch", "cmd_launch_run"),
+    ("launch", "test"):  ("ros2skill.process.launch_test", "cmd_launch_test"),
     ("launch", "list"):   ("ros2skill.process.launch", "cmd_launch_list"),
     ("launch", "ls"):    ("ros2skill.process.launch", "cmd_launch_list"),
     ("launch", "kill"):  ("ros2skill.process.launch", "cmd_launch_kill"),
@@ -2325,6 +2413,7 @@ DISPATCH = {
     ("nav2", "bt"):            ("ros2skill.nav.nav2", "cmd_nav2_bt"),
     ("nav2", "go-waypoints"):  ("ros2skill.nav.nav2", "cmd_nav2_go_waypoints"),
     ("nav2", "initial-pose"):  ("ros2skill.nav.nav2", "cmd_nav2_initial_pose"),
+    ("nav2", "relocalize"):    ("ros2skill.nav.nav2", "cmd_nav2_relocalize"),
     ("nav2", "map"):           cmd_nav2_map,
     ("nav2", "mode"):          cmd_nav2_mode,
     ("nav2", "mission"):       cmd_nav2_mission,

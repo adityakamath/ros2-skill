@@ -26,7 +26,8 @@ options:
 ### CLI plan
 
 ```
-usage: ros2_cli.py plan [-h] [--run] [--wait-clear SECONDS] [--clear-for SECONDS] goal [goal ...]
+usage: ros2_cli.py plan [-h] [--run] [--wait-clear SECONDS] [--clear-for SECONDS] [--on-stand]
+                        goal [goal ...]
 
 positional arguments:
   goal                  Goal text; steps separated by 'then' or ';'
@@ -39,6 +40,8 @@ options:
   --wait-clear SECONDS  When an obstacle stops a move part way, wait this long for it to go, then
                         carry on (default 10; 0 ends the move at once)
   --clear-for SECONDS   The path must stay free this long before the move resumes (default 1)
+  --on-stand            Wheels off the ground: use raw wheel odometry everywhere (the IMU does not
+                        move, so filtered odometry and Nav2 spin cannot see the motion)
 ```
 
 ### CLI notes remember
@@ -78,6 +81,74 @@ positional arguments:
 
 options:
   -h, --help  show this help message and exit
+```
+
+### CLI notes prune
+
+```
+usage: ros2_cli.py notes prune [-h] [--dry-run]
+
+options:
+  -h, --help  show this help message and exit
+  --dry-run   Only list what would be removed
+```
+
+### CLI stop-check
+
+```
+usage: ros2_cli.py stop-check [-h] [--on-stand] [--speed SPEED]
+
+options:
+  -h, --help     show this help message and exit
+  --on-stand     Required: confirms the wheels are off the ground
+  --speed SPEED  m/s, capped by the safety limits (default: 0.1)
+```
+
+### CLI record
+
+```
+usage: ros2_cli.py record [-h] [--topics TOPIC[:FIELD] [TOPIC[:FIELD] ...]] [--duration DURATION]
+                          [--settle SETTLE]
+                          ...
+
+positional arguments:
+  command               -- followed by the CLI command to run, e.g. -- plan "..." --run
+
+options:
+  -h, --help            show this help message and exit
+  --topics TOPIC[:FIELD] [TOPIC[:FIELD] ...]
+                        Extra topics to record
+  --duration DURATION   Record for this long without running a command
+  --settle SETTLE       Seconds recorded after the command ends (default: 2)
+```
+
+### CLI explore
+
+```
+usage: ros2_cli.py explore [-h] [--run] [--max-goals MAX_GOALS] [--duration DURATION]
+                           [--goal-timeout GOAL_TIMEOUT] [--drive {auto,nav2,teleop}]
+                           [--clearance CLEARANCE] [--min-gap-percent MIN_GAP_PERCENT]
+                           [--return-home] [--switch-at SWITCH_AT] [--save NAME]
+
+options:
+  -h, --help            show this help message and exit
+  --run                 Send the goals to Nav2 (moves the robot; floor only)
+  --max-goals MAX_GOALS
+                        Stop after this many goals (default: 20)
+  --duration DURATION   Stop after this many seconds (default: 600)
+  --goal-timeout GOAL_TIMEOUT
+                        Seconds per goal (default: 90)
+  --drive {auto,nav2,teleop}
+                        auto (default): Nav2 goals, teleop input if Nav2 is not active
+  --clearance CLEARANCE
+                        teleop drive: obstacle stop distance from the footprint (default: 0.08)
+  --min-gap-percent MIN_GAP_PERCENT
+                        Skip areas only reachable through a gap narrower than this percent of the
+                        footprint diameter (default: 150; 0: off)
+  --return-home         When exploration ends, drive back to the start pose
+  --switch-at SWITCH_AT
+                        Send the next goal this far (m) before the current one (default: 0.6)
+  --save NAME           Save the map under NAME at the end
 ```
 
 ### CLI braking show
@@ -402,7 +473,7 @@ options:
   -h, --help            show this help message and exit
   --msg-type MSG_TYPE   Message type (auto-detected if not provided)
   --duration DURATION   Subscribe for duration (seconds)
-  --max-messages MAX_MESSAGES, --max-msgs MAX_MESSAGES
+  --max-messages, --max-msgs MAX_MESSAGES
                         Max messages to collect
   --timeout TIMEOUT     Timeout (seconds) when waiting for a single message (default: 5)
   --throttle-rate-ms THROTTLE_RATE_MS
@@ -427,7 +498,7 @@ options:
   -h, --help            show this help message and exit
   --msg-type MSG_TYPE   Message type (auto-detected if not provided)
   --duration DURATION   Subscribe for duration (seconds)
-  --max-messages MAX_MESSAGES, --max-msgs MAX_MESSAGES
+  --max-messages, --max-msgs MAX_MESSAGES
                         Max messages to collect
   --timeout TIMEOUT     Timeout (seconds) when waiting for a single message (default: 5)
   --throttle-rate-ms THROTTLE_RATE_MS
@@ -643,7 +714,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --msg-type MSG_TYPE   Message type (auto-detected if not provided)
-  --duration DURATION, --timeout DURATION
+  --duration, --timeout DURATION
                         Publish repeatedly for this many seconds (--timeout is an alias)
   --rate RATE           Publish rate in Hz (default: 10)
   --retries RETRIES     Number of attempts before giving up (overrides global --retries)
@@ -678,7 +749,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --msg-type MSG_TYPE   Message type (auto-detected if not provided)
-  --duration DURATION, --timeout DURATION
+  --duration, --timeout DURATION
                         Publish repeatedly for this many seconds (--timeout is an alias)
   --rate RATE           Publish rate in Hz (default: 10)
   --retries RETRIES     Number of attempts before giving up (overrides global --retries)
@@ -948,7 +1019,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --duration DURATION   Collect events for exactly this many seconds (overrides --timeout)
-  --max-messages MAX_MESSAGES, --max-events MAX_MESSAGES
+  --max-messages, --max-events MAX_MESSAGES
                         Stop after collecting this many events (default: unlimited within window)
   --timeout TIMEOUT     Collection window in seconds when --duration is not set (default: 30)
 ```
@@ -1325,7 +1396,7 @@ options:
 ### CLI preflight motion
 
 ```
-usage: ros2_cli.py preflight motion [-h] --controller CONTROLLER --odom-topic ODOM_TOPIC
+usage: ros2_cli.py preflight motion [-h] [--controller CONTROLLER] --odom-topic ODOM_TOPIC
                                     [--controller-manager CONTROLLER_MANAGER] [--timeout TIMEOUT]
                                     [--stationary-timeout STATIONARY_TIMEOUT]
                                     [--velocity-threshold VELOCITY_THRESHOLD]
@@ -1335,7 +1406,8 @@ options:
   -h, --help            show this help message and exit
   --controller CONTROLLER
                         Controller name to verify is active (from profile
-                        summary.active_controllers)
+                        summary.active_controllers). Omit only on a robot with no controller
+                        manager
   --odom-topic ODOM_TOPIC
                         Odometry topic to check for stationary state
   --controller-manager CONTROLLER_MANAGER
@@ -1701,7 +1773,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --duration DURATION   Collect feedback for this many seconds (default: wait for first message)
-  --max-messages MAX_MESSAGES, --max-msgs MAX_MESSAGES
+  --max-messages, --max-msgs MAX_MESSAGES
                         Max feedback messages to collect when using --duration (default: 100)
   --timeout TIMEOUT     Timeout waiting for first feedback in seconds (default: 5)
 ```
@@ -1724,12 +1796,14 @@ options:
 ```
 usage: ros2_cli.py doctor [-h] [--report] [--report-failed] [--issues] [--exclude-packages]
                           [--include-warnings]
-                          {hello,diagnostics} ...
+                          {hello,diagnostics,stack} ...
 
 positional arguments:
-  {hello,diagnostics}
+  {hello,diagnostics,stack}
     hello               Check network connectivity between multiple hosts
     diagnostics         Report per-component hardware health from /diagnostics_agg
+    stack               Lifecycle states, topic rates, TF tree and duplicate node names in one
+                        call
 
 options:
   -h, --help            show this help message and exit
@@ -1752,9 +1826,8 @@ usage: ros2_cli.py doctor hello [-h] [--topic TOPIC] [--timeout TIMEOUT]
 
 options:
   -h, --help            show this help message and exit
-  --topic TOPIC, -t TOPIC
-                        Topic to publish/subscribe on (default: /canyouhearme)
-  --timeout TIMEOUT, -to TIMEOUT
+  --topic, -t TOPIC     Topic to publish/subscribe on (default: /canyouhearme)
+  --timeout, -to TIMEOUT
                         How long to listen for responses in seconds (default: 10.0)
 ```
 
@@ -1770,17 +1843,32 @@ options:
   --timeout TIMEOUT  Seconds to wait for a message (default: 5.0)
 ```
 
+### CLI doctor stack
+
+```
+usage: ros2_cli.py doctor stack [-h] [--topics TOPIC [TOPIC ...]] [--window WINDOW]
+
+options:
+  -h, --help            show this help message and exit
+  --topics TOPIC [TOPIC ...]
+                        Topics to measure (default: the profile's LiDAR, odometry, IMU and joint
+                        states)
+  --window WINDOW       Seconds to sample (default: 3.0)
+```
+
 ### CLI wtf
 
 ```
 usage: ros2_cli.py wtf [-h] [--report] [--report-failed] [--issues] [--exclude-packages]
                        [--include-warnings]
-                       {hello,diagnostics} ...
+                       {hello,diagnostics,stack} ...
 
 positional arguments:
-  {hello,diagnostics}
+  {hello,diagnostics,stack}
     hello               Check network connectivity between multiple hosts
     diagnostics         Report per-component hardware health from /diagnostics_agg
+    stack               Lifecycle states, topic rates, TF tree and duplicate node names in one
+                        call
 
 options:
   -h, --help            show this help message and exit
@@ -1803,9 +1891,8 @@ usage: ros2_cli.py wtf hello [-h] [--topic TOPIC] [--timeout TIMEOUT]
 
 options:
   -h, --help            show this help message and exit
-  --topic TOPIC, -t TOPIC
-                        Topic to publish/subscribe on (default: /canyouhearme)
-  --timeout TIMEOUT, -to TIMEOUT
+  --topic, -t TOPIC     Topic to publish/subscribe on (default: /canyouhearme)
+  --timeout, -to TIMEOUT
                         How long to listen for responses in seconds (default: 10.0)
 ```
 
@@ -1821,16 +1908,28 @@ options:
   --timeout TIMEOUT  Seconds to wait for a message (default: 5.0)
 ```
 
+### CLI wtf stack
+
+```
+usage: ros2_cli.py wtf stack [-h] [--topics TOPIC [TOPIC ...]] [--window WINDOW]
+
+options:
+  -h, --help            show this help message and exit
+  --topics TOPIC [TOPIC ...]
+                        Topics to measure (default: the profile's LiDAR, odometry, IMU and joint
+                        states)
+  --window WINDOW       Seconds to sample (default: 3.0)
+```
+
 ### CLI multicast send
 
 ```
 usage: ros2_cli.py multicast send [-h] [--group GROUP] [--port PORT]
 
 options:
-  -h, --help            show this help message and exit
-  --group GROUP, -g GROUP
-                        Multicast group address (default: 225.0.0.1)
-  --port PORT, -p PORT  UDP port (default: 49150)
+  -h, --help         show this help message and exit
+  --group, -g GROUP  Multicast group address (default: 225.0.0.1)
+  --port, -p PORT    UDP port (default: 49150)
 ```
 
 ### CLI multicast receive
@@ -1840,10 +1939,9 @@ usage: ros2_cli.py multicast receive [-h] [--group GROUP] [--port PORT] [--timeo
 
 options:
   -h, --help            show this help message and exit
-  --group GROUP, -g GROUP
-                        Multicast group address (default: 225.0.0.1)
-  --port PORT, -p PORT  UDP port (default: 49150)
-  --timeout TIMEOUT, -t TIMEOUT
+  --group, -g GROUP     Multicast group address (default: 225.0.0.1)
+  --port, -p PORT       UDP port (default: 49150)
+  --timeout, -t TIMEOUT
                         How long to listen in seconds (default: 5.0)
 ```
 
@@ -1854,7 +1952,7 @@ usage: ros2_cli.py tf list [-h] [--timeout TIMEOUT]
 
 options:
   -h, --help            show this help message and exit
-  --timeout TIMEOUT, -t TIMEOUT
+  --timeout, -t TIMEOUT
                         Seconds to spin collecting TF broadcasts before reporting (default: 3.0)
 ```
 
@@ -1865,7 +1963,7 @@ usage: ros2_cli.py tf ls [-h] [--timeout TIMEOUT]
 
 options:
   -h, --help            show this help message and exit
-  --timeout TIMEOUT, -t TIMEOUT
+  --timeout, -t TIMEOUT
                         Seconds to spin collecting TF broadcasts before reporting (default: 3.0)
 ```
 
@@ -1875,12 +1973,12 @@ options:
 usage: ros2_cli.py tf lookup [-h] [--timeout TIMEOUT] source target
 
 positional arguments:
-  source                Source frame
-  target                Target frame
+  source                Frame whose pose you want
+  target                Frame it is expressed in
 
 options:
   -h, --help            show this help message and exit
-  --timeout TIMEOUT, -t TIMEOUT
+  --timeout, -t TIMEOUT
                         Timeout in seconds
 ```
 
@@ -1895,7 +1993,7 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --timeout TIMEOUT, -t TIMEOUT
+  --timeout, -t TIMEOUT
                         Timeout in seconds
 ```
 
@@ -1910,10 +2008,9 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --timeout TIMEOUT, -t TIMEOUT
+  --timeout, -t TIMEOUT
                         Timeout per lookup
-  --count COUNT, -n COUNT
-                        Number of echos
+  --count, -n COUNT     Number of echos
   --once                Echo once (equivalent to --count 1)
 ```
 
@@ -1929,13 +2026,12 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --reference-frame REFERENCE_FRAME, -r REFERENCE_FRAME
+  --reference-frame, -r REFERENCE_FRAME
                         Reference frame to look up against (default: auto-discovered root frame
                         via tf list)
-  --timeout TIMEOUT, -t TIMEOUT
+  --timeout, -t TIMEOUT
                         Timeout per lookup
-  --count COUNT, -n COUNT
-                        Number of updates
+  --count, -n COUNT     Number of updates
 ```
 
 ### CLI tf static
@@ -2027,7 +2123,7 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --timeout TIMEOUT, -t TIMEOUT
+  --timeout, -t TIMEOUT
                         Timeout
 ```
 
@@ -2045,7 +2141,7 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --timeout TIMEOUT, -t TIMEOUT
+  --timeout, -t TIMEOUT
                         Timeout
 ```
 
@@ -2056,7 +2152,7 @@ usage: ros2_cli.py tf tree [-h] [--duration DURATION]
 
 options:
   -h, --help            show this help message and exit
-  --duration DURATION, -d DURATION
+  --duration, -d DURATION
                         Seconds to collect TF data (default: 2.0)
 ```
 
@@ -2067,15 +2163,16 @@ usage: ros2_cli.py tf validate [-h] [--duration DURATION]
 
 options:
   -h, --help            show this help message and exit
-  --duration DURATION, -d DURATION
+  --duration, -d DURATION
                         Seconds to collect TF data (default: 2.0)
 ```
 
 ### CLI launch new
 
 ```
-usage: ros2_cli.py launch new [-h] [--param PARAMS] [--config-path CONFIG_PATH] [--preset PRESET]
-                              [--timeout TIMEOUT] [--purpose {operate,test}]
+usage: ros2_cli.py launch new [-h] [--env-file ENV_FILE] [--param PARAMS]
+                              [--config-path CONFIG_PATH] [--preset PRESET] [--timeout TIMEOUT]
+                              [--purpose {operate,test}]
                               package launch_file [args ...]
 
 positional arguments:
@@ -2085,6 +2182,8 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
+  --env-file ENV_FILE   Shell file to source in the session, e.g. API keys; its contents are not
+                        copied or printed
   --param PARAMS        Inline parameters as comma-separated key:=value pairs (e.g. --param
                         use_sim_time:=true,robot_name:=my_robot)
   --config-path CONFIG_PATH
@@ -2099,6 +2198,35 @@ options:
                         Why the stack is started: `operate` (the robot is to be used: leave it
                         running) or `test` (a test or measurement: `launch cleanup` kills it when
                         done). Default: operate
+```
+
+### CLI launch test
+
+```
+usage: ros2_cli.py launch test [-h] [--require-node NODE] [--ready-timeout READY_TIMEOUT]
+                               [--settle SETTLE] [--hold HOLD]
+                               [--shutdown-timeout SHUTDOWN_TIMEOUT] [--bad 'ARGS']
+                               [--bad-timeout BAD_TIMEOUT] [--bad-only]
+                               package launch_file [args ...]
+
+positional arguments:
+  package               Package name containing the launch file
+  launch_file           Launch file name
+  args                  Launch arguments (name:=value)
+
+options:
+  -h, --help            show this help message and exit
+  --require-node NODE   Node that must be up to count as ready (repeatable)
+  --ready-timeout READY_TIMEOUT
+                        Seconds to become ready (default: 90)
+  --settle SETTLE       Ready once the node list is unchanged this long (default: 10)
+  --hold HOLD           Seconds to keep it running after ready (default: 0)
+  --shutdown-timeout SHUTDOWN_TIMEOUT
+                        Seconds after SIGINT before SIGTERM (default: 20)
+  --bad 'ARGS'          Argument list that must start nothing (repeatable)
+  --bad-timeout BAD_TIMEOUT
+                        Seconds for a --bad launch to give up (default: 20)
+  --bad-only            Run only the --bad cases
 ```
 
 ### CLI launch list
@@ -2206,16 +2334,19 @@ options:
 ### CLI run new
 
 ```
-usage: ros2_cli.py run new [-h] [--presets PRESETS] [--params PARAMS] [--config-path CONFIG_PATH]
+usage: ros2_cli.py run new [-h] [--env-file ENV_FILE] [--presets PRESETS] [--params PARAMS]
+                           [--config-path CONFIG_PATH]
                            package executable [args ...]
 
 positional arguments:
   package               Package name containing the executable
   executable            Executable name
-  args                  Additional arguments
+  args                  Additional arguments (put -- before --ros-args)
 
 options:
   -h, --help            show this help message and exit
+  --env-file ENV_FILE   Shell file to source in the session, e.g. API keys; its contents are not
+                        copied or printed
   --presets PRESETS     Preset parameters to load before running (comma-separated)
   --params PARAMS       Parameters to set (comma-separated key:=value or key:value pairs)
   --config-path CONFIG_PATH
@@ -3049,18 +3180,23 @@ options:
 ### CLI nav2 go-waypoints
 
 ```
-usage: ros2_cli.py nav2 go-waypoints [-h] [--yaw DEG] [--frame FRAME] [--timeout TIMEOUT]
+usage: ros2_cli.py nav2 go-waypoints [-h] [--loop] [--loops LOOPS] [--duration DURATION]
+                                     [--yaw DEG] [--frame FRAME] [--timeout TIMEOUT]
                                      [--stop-on-failure] [--no-stop-on-failure] [--action ACTION]
                                      x,y [x,y ...]
 
 positional arguments:
-  x,y                   One or more waypoints in 'x,y' format (e.g. 1.0,2.0 3.5,-1.0)
+  x,y                   One or more waypoints in 'x,y' format (e.g. 1.0,2.0 3.5,-1.0) or saved
+                        place names
 
 options:
   -h, --help            show this help message and exit
+  --loop                Patrol: round after round until `stop`
+  --loops LOOPS         Patrol this many rounds
+  --duration DURATION   Patrol for this many seconds, then cancel
   --yaw DEG             Desired heading at each waypoint in degrees (omit for no constraint)
   --frame FRAME         Coordinate frame for all waypoints (default: map)
-  --timeout TIMEOUT     Seconds to wait per waypoint (default: 120)
+  --timeout TIMEOUT     Seconds allowed per waypoint (default: 120)
   --stop-on-failure     Stop waypoint sequence on first failure (default: True)
   --no-stop-on-failure  Continue waypoint sequence even after a failed waypoint
   --action ACTION       Action server name (default: /navigate_to_pose)
@@ -3126,7 +3262,7 @@ usage: ros2_cli.py nav2 map list [-h] [--maps-dir DIR]
 
 options:
   -h, --help      show this help message and exit
-  --maps-dir DIR  Directory to scan for map YAML files (default: maps/)
+  --maps-dir DIR  Directory to scan for map YAML files (default: the robot's maps directory)
 ```
 
 ### CLI nav2 map save
@@ -3136,8 +3272,23 @@ usage: ros2_cli.py nav2 map save [-h] [--name NAME] [--timeout TIMEOUT]
 
 options:
   -h, --help         show this help message and exit
-  --name NAME        Output filename stem (default: map)
+  --name NAME        Map name (default: map), saved in the robot's maps directory; a name with /
+                     is a path
   --timeout TIMEOUT  Service call timeout in seconds (default: 10)
+```
+
+### CLI nav2 map show
+
+```
+usage: ros2_cli.py nav2 map show [-h] [--maps-dir DIR] [--scale SCALE] [name]
+
+positional arguments:
+  name            Map name or path (default: the newest saved map)
+
+options:
+  -h, --help      show this help message and exit
+  --maps-dir DIR  Directory where maps are stored (default: the robot's maps directory)
+  --scale SCALE   Pixels per map cell (default: about 900 px wide)
 ```
 
 ### CLI nav2 map load
@@ -3163,7 +3314,7 @@ positional arguments:
 
 options:
   -h, --help      show this help message and exit
-  --maps-dir DIR  Directory where maps are stored (default: maps/)
+  --maps-dir DIR  Directory where maps are stored (default: the robot's maps directory)
   --confirm       Safety interlock — must be set to actually delete
 ```
 
@@ -3266,6 +3417,54 @@ options:
   -h, --help  show this help message and exit
 ```
 
+### CLI nav2 bt build
+
+```
+usage: ros2_cli.py nav2 bt build [-h] [--repeat REPEAT] [--forever] [--duration DURATION]
+                                 [--retries N] [--keep-going] [--frame FRAME] [--timeout TIMEOUT]
+                                 [--name NAME]
+                                 STEP [STEP ...]
+
+positional arguments:
+  STEP                 x,y[,yaw] or a place name (go:-1,2 if x is negative), spin:DEG, backup:M,
+                       wait:S, clear
+
+options:
+  -h, --help           show this help message and exit
+  --repeat REPEAT      Rounds (default 1)
+  --forever            Repeat until `stop`
+  --duration DURATION  Repeat for this many seconds, then cancel
+  --retries N          Retries for each goal
+  --keep-going         Continue after a step that fails
+  --frame FRAME        Frame of the goals (default: map)
+  --timeout TIMEOUT    Seconds allowed per step (default: 120)
+  --name NAME          File name under .artifacts/bt/
+```
+
+### CLI nav2 bt run
+
+```
+usage: ros2_cli.py nav2 bt run [-h] [--repeat REPEAT] [--forever] [--duration DURATION]
+                               [--retries N] [--keep-going] [--frame FRAME] [--timeout TIMEOUT]
+                               [--name NAME]
+                               STEP [STEP ...]
+
+positional arguments:
+  STEP                 x,y[,yaw] or a place name (go:-1,2 if x is negative), spin:DEG, backup:M,
+                       wait:S, clear
+
+options:
+  -h, --help           show this help message and exit
+  --repeat REPEAT      Rounds (default 1)
+  --forever            Repeat until `stop`
+  --duration DURATION  Repeat for this many seconds, then cancel
+  --retries N          Retries for each goal
+  --keep-going         Continue after a step that fails
+  --frame FRAME        Frame of the goals (default: map)
+  --timeout TIMEOUT    Seconds allowed per step (default: 120)
+  --name NAME          File name under .artifacts/bt/
+```
+
 ### CLI nav2 place save
 
 ```
@@ -3326,6 +3525,18 @@ positional arguments:
 
 options:
   -h, --help  show this help message and exit
+```
+
+### CLI nav2 relocalize
+
+```
+usage: ros2_cli.py nav2 relocalize [-h] [--map MAP] [--apply] [--timeout TIMEOUT]
+
+options:
+  -h, --help         show this help message and exit
+  --map MAP          Map name or path (default: the newest saved map)
+  --apply            Send a unique match to AMCL as the initial pose
+  --timeout TIMEOUT  Seconds to wait for a scan
 ```
 
 ### CLI nav2 initial-pose

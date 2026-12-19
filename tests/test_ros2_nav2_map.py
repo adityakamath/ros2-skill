@@ -20,6 +20,9 @@ class TestNav2MapList(unittest.TestCase):
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
         self.profile_dir = tempfile.mkdtemp()
+        self.profile = patch('ros2skill.profile.profile.load_profile_summary', return_value={})   # not this machine's
+        self.summary = self.profile.start()
+        self.addCleanup(self.profile.stop)
 
     def tearDown(self):
         import shutil
@@ -59,19 +62,11 @@ class TestNav2MapList(unittest.TestCase):
         # Create filesystem map
         (Path(self.test_dir) / "office.yaml").write_text("image: office.pgm")
         
-        # Mock profile with same map
-        profile_data = {
-            "summary": {
-                "maps": [
-                    {"name": "office.yaml", "type": "occupancy", "resolution": 0.05}
-                ]
-            }
-        }
-        
-        with patch('builtins.open', mock_open(read_data=json.dumps(profile_data))):
-            args = Mock(maps_dir=self.test_dir)
-            cmd_nav2_map_list(args)
-        
+        self.summary.return_value = {"maps": [{"type": "occupancy",
+                                              "path": str(Path(self.test_dir) / "office.yaml")}]}
+        args = Mock(maps_dir=self.test_dir)
+        cmd_nav2_map_list(args)
+
         call_args = mock_output.call_args[0][0]
         # Should only appear once
         self.assertEqual(call_args['count'], 1)
@@ -100,9 +95,9 @@ class TestNav2MapSave(unittest.TestCase):
         call_args = mock_output.call_args[0][0]
         self.assertTrue(call_args['success'])
         self.assertEqual(call_args['method'], 'slam_toolbox')
-        self.assertEqual(call_args['name'], 'test_map')
-        self.assertIn('test_map.yaml', call_args['files'])
-        self.assertIn('test_map.pgm', call_args['files'])
+        stem = os.path.join(os.environ['ROS2_SKILL_MAPS_DIR'], 'test_map')   # not the current directory
+        self.assertEqual(call_args['name'], stem)
+        self.assertEqual(call_args['files'], [stem + '.yaml', stem + '.pgm'])
 
     @patch('ros2skill.nav.nav2.ros2_context')
     @patch('ros2skill.nav.nav2.ROS2CLI')

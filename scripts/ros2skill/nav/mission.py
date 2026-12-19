@@ -67,11 +67,12 @@ def _capture_output(func, args):
     text = buf.getvalue().strip()
     if not text:
         return {}
-    last_line = text.splitlines()[-1]
-    try:
-        return json.loads(last_line)
-    except Exception:
-        return {"raw_output": text}
+    for candidate in (text, text.splitlines()[-1], text[text.find("{"):]):
+        try:
+            return json.loads(candidate)
+        except ValueError:
+            pass
+    return {"error": f"unreadable step result: {text[-300:]}"}
 
 
 def _is_success(result):
@@ -84,6 +85,47 @@ def _is_success(result):
     if result.get("blocked"):
         return False
     return True
+
+
+class _Paused(KeyboardInterrupt):
+    """``mission pause`` interrupts the step like a cancel (its cleanup cancels the goal), but the mission goes on."""
+
+
+_in_step = False
+
+
+def _on_pause(signum, frame):
+    if _in_step:
+        raise _Paused()
+
+
+def _remaining(step, elapsed_s, turned_deg):
+    """The part of an interrupted step still to do. A goal is simply sent again; timed and relative moves are not repeated."""
+    kind, rest = (step.get("type") or "").strip().lower(), dict(step)
+    if kind == "move_timed" and rest.get("duration") is not None:
+        rest["duration"] = max(0.0, float(rest["duration"]) - elapsed_s)
+    elif kind == "rotate" and rest.get("degrees") is not None and turned_deg is not None:
+        rest["degrees"] = round(float(rest["degrees"]) - turned_deg, 1)
+    return rest
+
+
+def _yaw_now():
+    try:
+        from ros2skill.core.utils import ROS2CLI, ros2_context
+        from ros2skill.nav.nav2 import _odom_pose
+        with ros2_context():
+            pose = _odom_pose(ROS2CLI())
+        return pose[2] if pose else None
+    except Exception:
+        return None
+
+
+def _turned(before, after, asked):
+    if before is None or after is None:
+        return None
+    turned = (after - before + 180.0) % 360.0 - 180.0
+    longer = turned + 360.0 * (1 if asked > 0 else -1)   # a turn past half a circle reads as the other way round
+    return longer if turned * asked < 0 and abs(longer) <= abs(asked) else turned
 
 
 def uninterruptible():
@@ -172,7 +214,8 @@ def run_mission(mission_id: str):
     if state is None:
         return 1
 
-    state["status"] = "running"
+    if state.get("status") != "paused":
+        state["status"] = "running"
     state["runner_pid"] = os.getpid()
     state.setdefault("history", [])
     save_state(state)
@@ -181,32 +224,45 @@ def run_mission(mission_id: str):
     steps = list(state.get("steps", []))
 
     for index, step in enumerate(steps):
-        state = _wait_for_resume(mission_id)
-        if state is None:
-            return 1
-        if state.get("status") == "canceling":
-            _mission_fail_safe(mission_id, "mission canceled")
-            return 2
-
-        handler = handlers.get((step.get("type") or "").strip().lower())
-        if handler is None:
-            state = load_state(mission_id) or state
-            state["status"] = "failed"
-            state["failure_reason"] = f"unknown step type: {step.get('type')}"
-            save_state(state)
-            return 1
-
-        state = load_state(mission_id) or state
-        state["current_step"] = index
-        state["current_step_type"] = step.get("type")
-        save_state(state)
-
-        try:
-            result = _capture_output(handler, _build_step_args(step)[1])
-        except KeyboardInterrupt:  # `mission cancel` signals the runner: the step's own cleanup has cancelled the goal
-            with uninterruptible():
+        while True:   # again after a pause, with what is left of the step
+            state = _wait_for_resume(mission_id)
+            if state is None:
+                return 1
+            if state.get("status") == "canceling":
                 _mission_fail_safe(mission_id, "mission canceled")
-            return 2
+                return 2
+
+            handler = handlers.get((step.get("type") or "").strip().lower())
+            if handler is None:
+                state = load_state(mission_id) or state
+                state["status"] = "failed"
+                state["failure_reason"] = f"unknown step type: {step.get('type')}"
+                save_state(state)
+                return 1
+
+            state = load_state(mission_id) or state
+            state["current_step"] = index
+            state["current_step_type"] = step.get("type")
+            save_state(state)
+
+            global _in_step
+            turning = (step.get("type") or "").strip().lower() == "rotate"
+            yaw, started = _yaw_now() if turning else None, time.monotonic()
+            try:
+                _in_step = True
+                try:
+                    result = _capture_output(handler, _build_step_args(step)[1])
+                finally:
+                    _in_step = False
+            except _Paused:
+                turned = _turned(yaw, _yaw_now(), float(step.get("degrees") or 0)) if turning else None
+                step = _remaining(step, time.monotonic() - started, turned)
+                continue
+            except KeyboardInterrupt:  # `mission cancel` signals the runner: the step's own cleanup has cancelled the goal
+                with uninterruptible():
+                    _mission_fail_safe(mission_id, "mission canceled")
+                return 2
+            break
         state = load_state(mission_id) or state
         state.setdefault("history", []).append({
             "index": index,
@@ -234,6 +290,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     signal.signal(signal.SIGINT, signal.default_int_handler)  # both unwind like Ctrl-C, also between steps
     signal.signal(signal.SIGTERM, signal.default_int_handler)
+    signal.signal(signal.SIGUSR1, _on_pause)
     try:
         return run_mission(args.mission_id)
     except KeyboardInterrupt:

@@ -96,7 +96,7 @@ In Path A, do not run these to resolve static data (the `summary.*` facts are al
 | Forbidden | Use |
 |---|---|
 | `topics find` Twist / TwistStamped, `topics type <cmd_vel>` | `summary.cmd_vel_topic`, `summary.velocity_topics[].type` |
-| `topics find nav_msgs/msg/Odometry` | `summary.localization_config.fused_sources` |
+| `topics find nav_msgs/msg/Odometry` | context `odom_topic`, `odom_fallback_topic` |
 | `tf list` for frame names | `summary.tf_frames` |
 | `services find std_srvs/srv/SetBool` | `summary.estop_config.service_name` |
 | `params list` limit sweeps | `summary.safety_limits.binding` |

@@ -228,6 +228,15 @@ def ros2_context():
             rclpy.shutdown()
 
 
+def spin_node(node, timeout_sec):
+    """``rclpy.spin_once``, except for a node a background executor already spins (the fast daemon's): spinning it here
+    would move it to the global executor and leave it unspun afterwards."""
+    if getattr(node, "_spun_in_background", False) is True:
+        time.sleep(min(timeout_sec, 0.01))
+    else:
+        rclpy.spin_once(node, timeout_sec=timeout_sec)
+
+
 def call_ros_service(node, srv_type, service_name, request, timeout=5.0, retries=1,
                       unavailable_hint=None):
     """Call a ROS 2 service and return ``(response, error_dict)``.
@@ -269,7 +278,7 @@ def call_ros_service(node, srv_type, service_name, request, timeout=5.0, retries
             future = client.call_async(request)
             end_time = time.time() + timeout
             while time.time() < end_time and not future.done():
-                rclpy.spin_once(node, timeout_sec=0.1)
+                spin_node(node, 0.1)
 
             if future.done():
                 return future.result(), None
@@ -766,6 +775,10 @@ _package_cache_initialized = False
 
 def run_cmd(cmd, timeout=10):
     """Run a shell command and return output."""
+    if cmd.startswith("ros2 "):   # the caller's shell may not have the workspace: package lookups need it
+        ws, status = source_local_ws()
+        if status == "found":
+            cmd = f"bash -c {shlex.quote(f'source {shlex.quote(ws)} && {cmd}')}"
     try:
         result = subprocess.run(
             cmd, shell=True, capture_output=True, text=True, timeout=timeout

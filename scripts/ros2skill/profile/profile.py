@@ -17,6 +17,7 @@ Scan strategy (static-first):
 Output: .profiles/robot_profile.json next to this file's parent directory.
 """
 
+import ast
 import contextlib
 import fcntl
 import functools
@@ -121,6 +122,9 @@ _AERIAL_HINTS = {
     "parrot", "dji", "rotors", "hector_quadrotor",
     "altitude", "takeoff", "land", "thrust",
 }
+
+# Source text only counts for words that cannot be everyday English ('on the spot', 'swing', 'stance').
+_LEGGED_SRC_HINTS = {"legged", "quadruped", "hexapod", "biped", "unitree", "anymal", "leg_controller"}
 
 # Legged robots (quadruped, hexapod, biped walkers that aren't full humanoids).
 _LEGGED_HINTS = {
@@ -2281,6 +2285,37 @@ def _extract_active_controllers(all_launch_files):
     return sorted(controllers)
 
 
+def _extract_conditional_controllers(all_launch_files):
+    """``{controller: condition}`` for controllers only ever spawned inside an ``if`` of a launch file."""
+    import ast as _ast
+    seen = {}   # controller -> set of conditions; None = spawned unconditionally
+
+    def walk(node, conditions):
+        if isinstance(node, _ast.If):
+            test = _ast.unparse(node.test)
+            for child in node.body:
+                walk(child, conditions + [test])
+            for child in node.orelse:
+                walk(child, conditions + [f"not ({test})"])
+            return
+        if isinstance(node, _ast.Call) and _ast_call_name(node) == "Node":
+            kws = {k.arg: k.value for k in node.keywords}
+            args = kws.get("arguments")
+            if "spawner" in str(_ast_to_str(kws.get("executable")) or "") and isinstance(args, (_ast.List, _ast.Tuple)):
+                name = next((a for a in map(_ast_to_str, args.elts) if a and not a.startswith(("-", "$"))), None)
+                if name:
+                    seen.setdefault(name, set()).add(" and ".join(conditions) or None)
+        for child in _ast.iter_child_nodes(node):
+            walk(child, conditions)
+
+    for lf in all_launch_files:
+        try:
+            walk(_ast.parse(pathlib.Path(lf).read_text(encoding="utf-8", errors="replace")), [])
+        except Exception:
+            continue
+    return {name: " or ".join(sorted(c)) for name, c in sorted(seen.items()) if None not in c}
+
+
 # ---------------------------------------------------------------------------
 # Maps (nav2 map-server YAML)
 # ---------------------------------------------------------------------------
@@ -2647,6 +2682,33 @@ def _pkg_match_hints(hint_set, pkg_names):
     return matches
 
 
+def _code_only(text, suffix):
+    """*text* without comments and docstrings, so that a sentence cannot name a robot type."""
+    if suffix == ".py":
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            tree = None
+        lines = text.splitlines()
+        if tree is not None:
+            for node in ast.walk(tree):
+                body = getattr(node, "body", None)
+                if isinstance(body, list) and body and isinstance(body[0], ast.Expr) \
+                        and isinstance(getattr(body[0], "value", None), ast.Constant) \
+                        and isinstance(body[0].value.value, str):
+                    for n in range(body[0].lineno - 1, body[0].end_lineno):
+                        lines[n] = ""
+        text = "\n".join(lines)
+        return re.sub(r"(?m)#.*$", "", text)
+    if suffix in (".cpp", ".cc", ".c", ".hpp", ".h", ".hh"):
+        return re.sub(r"(?m)//.*$", "", re.sub(r"(?s)/\*.*?\*/", "", text))
+    if suffix in (".xml", ".xacro", ".urdf", ".launch", ".sdf"):
+        return re.sub(r"(?s)<!--.*?-->", "", text)
+    if suffix in (".yaml", ".yml", ".cmake", ".txt"):
+        return re.sub(r"(?m)#.*$", "", text)
+    return text
+
+
 def _src_match_hints(hint_set, src_files, word_boundary=False, max_files=50):
     """Match hints against source file content.
 
@@ -2668,6 +2730,7 @@ def _src_match_hints(hint_set, src_files, word_boundary=False, max_files=50):
         except Exception:
             continue
         fname = pathlib.Path(fpath).name
+        text = _code_only(text, pathlib.Path(fpath).suffix.lower())
         for h, pat in compiled:
             if pat.search(text):
                 matches.append((h, fname))
@@ -2779,8 +2842,9 @@ def _detect_robot_type(ws_pkg_names, all_src_files, velocity_topics,
     --------------------
     - Package names are checked with **token-level** matching (split on ``_``/``-``)
       so ``"nao"`` does not spuriously match ``"autonomous"`` or ``"scenario"``.
-    - Source-code grep uses **word-boundary** anchors for short / ambiguous tokens
-      (humanoid, legged, pantilt) and plain substring match for long/compound ones.
+    - Source text never decides a type. It ignores comments and docstrings, and a match
+      is only listed under ``evidence["unconfirmed"]``. A package name, URDF joints,
+      a velocity topic or Nav2 decide the type. Pan-tilt, a feature, may use source text.
     - Humanoid detection additionally requires URDF joint-name confirmation if the
       only signal is a source-code match (package match alone is sufficient).
     - Type detection runs on workspace packages only; installed ROS 2 infrastructure
@@ -2804,9 +2868,9 @@ def _detect_robot_type(ws_pkg_names, all_src_files, velocity_topics,
             return True
         src_hits = _src_match_hints(hint_set, all_src_files,
                                     word_boundary=word_boundary)
-        if src_hits:
-            evidence[label] = [f"src:{f}" for _, f in src_hits[:5]]
-            return True
+        if src_hits:   # source words only support a type; they never decide it
+            evidence.setdefault("unconfirmed", []).extend(
+                f"{label}:src:{f}" for _, f in src_hits[:2])
         return False
 
     # ── Humanoid — strictest: pkg token match OR (URDF ≥4 joints) ─────────────
@@ -2822,14 +2886,13 @@ def _detect_robot_type(ws_pkg_names, all_src_files, velocity_topics,
     # ── Legged — pkg token OR URDF leg-joint pattern ──────────────────────────
     leg_pkg_hits = _pkg_match_hints(_LEGGED_HINTS, ws_pkg_names)
     leg_urdf = _urdf_legged_evidence(joint_limits)
-    leg_src_hits = [] if (leg_pkg_hits or leg_urdf) else \
-        _src_match_hints(_LEGGED_HINTS, all_src_files, word_boundary=True)
-    has_legged = bool(leg_pkg_hits or leg_urdf or leg_src_hits)
+    has_legged = bool(leg_pkg_hits or leg_urdf)
     if has_legged:
-        sigs = ([f"pkg:{p}" for _, p in leg_pkg_hits[:3]]
-                + leg_urdf[:3]
-                + [f"src:{f}" for _, f in leg_src_hits[:2]])
-        evidence["legged"] = sigs[:5]
+        evidence["legged"] = ([f"pkg:{p}" for _, p in leg_pkg_hits[:3]] + leg_urdf[:3])[:5]
+    else:
+        evidence.setdefault("unconfirmed", []).extend(
+            f"legged:src:{f}" for _, f in _src_match_hints(_LEGGED_SRC_HINTS, all_src_files,
+                                                           word_boundary=True)[:2])
 
     # ── Aerial ─────────────────────────────────────────────────────────────────
     has_aerial = _check(_AERIAL_HINTS, "aerial")
@@ -3149,6 +3212,7 @@ def _run_static_scan(ws_path, distro, allow_live=False,
     # --- 4h. Active controllers ---
     scan_steps.append("active_controllers")
     active_controllers = _extract_active_controllers(_outside_modules(all_launch_files))
+    conditional_controllers = _extract_conditional_controllers(_outside_modules(all_launch_files))
 
     # --- 4i. Maps, sensor filter pipeline, IMU config, package deps ---
     scan_steps.append("extended_configs")
@@ -3410,6 +3474,7 @@ def _run_static_scan(ws_path, distro, allow_live=False,
         "tf_frames": tf_frames,
         "launch_configurations": launch_configurations,
         "active_controllers": active_controllers,
+        "conditional_controllers": conditional_controllers,
         # --- Extended config fields ---
         "controller_plugins": controller_plugins,
         "mock_hardware_available": mock_hardware_available,
@@ -3873,6 +3938,7 @@ def _build_profile(robot_name, workspace, distro, scan_result, namespace=None, t
             # active_controllers: unique controller names spawned by any
             # launch file in the workspace.
             "active_controllers": sr["active_controllers"],
+            "conditional_controllers": sr["conditional_controllers"],
             # ---- Extended config fields ------------------------------------
             # controller_plugins: full plugin type strings declared under
             # controller_manager.ros__parameters in any ros2_control YAML.
@@ -3983,6 +4049,14 @@ def cmd_profile_scan(args):
         pkg_filter=pkg_filter,
     )
 
+    filter_warning = None
+    if ws_path and pkg_filter and _parse_pkg_filter(pkg_filter) and not scan_result.get("primary_packages"):
+        # a filter that matches nothing gives a profile with no topics and no limits: scan everything instead
+        filter_warning = f"no package matches {pkg_filter!r}: the whole workspace was scanned"
+        pkg_filter = None
+        scan_result = _run_static_scan(ws_path=ws_path, distro=distro, allow_live=allow_live,
+                                       robot_type_override=robot_type_override, pkg_filter=None)
+
     scan_result["source_stamp"] = stamp_before_scan
 
     # --- Derive robot name ---
@@ -4030,6 +4104,7 @@ def cmd_profile_scan(args):
         "daemon_check": daemon_check,
         "pkg_filter": scan_result["pkg_filter"],
         "primary_packages": scan_result["primary_packages"],
+        **({"pkg_filter_warning": filter_warning} if filter_warning else {}),
         "dependency_packages": scan_result["dependency_packages"],
         "matched_dirs": scan_result["matched_dirs"],
         "launch_files_found": sorted(scan_result["launch_file_details"].keys()),
@@ -4435,6 +4510,12 @@ def cmd_profile_rescan(args):
             existing = _load_profile(robot_name) or existing
             return _partial_rescan(existing, robot_name, launch_filter)
 
+    if existing is None:   # several profiles and no --name: the one that commands use
+        record = load_profile_record()
+        if record and record.get("robot_name"):
+            robot_name = record["robot_name"]
+            existing = _load_profile(robot_name)
+
     # Full rescan — delegate to scan. Annotations and overrides (camera rotation, obstacle sensing, safety) are kept by
     # `_save_profile`, from the file as it is when the new profile is written.
     if getattr(args, "namespace", None) is None and existing:
@@ -4442,7 +4523,7 @@ def cmd_profile_rescan(args):
     if getattr(args, "transport", None) is None and existing:
         args.transport = existing.get("transport")
 
-    args.name = robot_name
+    args.name = robot_name if existing or explicit_name else None   # "robot" is a placeholder, never a package filter
     if user_ws is None and existing:
         # Re-use the workspace from the existing profile.
         args.workspace = existing.get("workspace") or None

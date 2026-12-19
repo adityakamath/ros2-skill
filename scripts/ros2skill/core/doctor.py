@@ -280,6 +280,11 @@ def cmd_doctor_hello(args):
         output({"error": str(exc)})
 
 
+def _level(raw):
+    """``DiagnosticStatus.level`` is a ``byte`` (``bytes`` in rclpy)."""
+    return int.from_bytes(raw, "little") if isinstance(raw, (bytes, bytearray)) else int(raw)
+
+
 def cmd_doctor_diagnostics(args):
     """Subscribe to /diagnostics_agg and report per-component hardware health.
 
@@ -300,9 +305,10 @@ def cmd_doctor_diagnostics(args):
     def _on_msg(msg):
         with lock:
             for status in msg.status:
+                level = _level(status.level)
                 components[status.name] = {
-                    "level": _LEVEL_MAP.get(status.level, f"LEVEL_{status.level}"),
-                    "level_int": int(status.level),
+                    "level": _LEVEL_MAP.get(level, f"LEVEL_{level}"),
+                    "level_int": level,
                     "message": status.message,
                     "hardware_id": status.hardware_id,
                 }

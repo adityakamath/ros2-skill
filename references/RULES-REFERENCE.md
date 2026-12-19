@@ -37,7 +37,9 @@ Anything not listed: `CLI <group> --help`.
 | Find an object and point the camera at it (no driving) | `track --color/--shape/--marker/--template/--detector [--tolerance DEG] [--hold]`; ends once aligned |
 | Drive up to an object and stop there / back away to a distance | `follow ... --distance M --until-reached` ("go to the purple box and stop 0.3 m away"); `follow ... --distance M --reverse [--until-reached]` ("keep 0.5 m from the purple box", "back away from it to 1 m") |
 | Follow / approach something and keep a safe distance (track + drive; smooth, continuous) | `follow --color/--shape/--marker/--template/--detector --distance M` (built in); for another control law, `topics publish-stream` fed by your own loop; Rule 26 in RULES-MOTION.md (forward, strafe and turn together; target kept in frame) |
-| Remember a fact (dock location, map date) / recall it | `notes remember <text> [--tag T]`, `notes recall [words]`, `notes forget <id>` |
+| Remember a fact (dock location, map date) / recall it | `notes remember <text> [--tag T]`, `notes recall [words]`, `notes forget <id>`, `notes prune [--dry-run]` |
+| Patrol until stopped | `nav2 go-waypoints a b --loop`, then `stop` |
+| Show a map / find the robot on it | `nav2 map show [NAME]`, `nav2 relocalize [--map NAME] [--apply]` |
 | Measure how far the base coasts, tune the slow-down zone | `braking measure` (moves the robot about 0.8 m), `braking show`, `braking clear` |
 | Picture / "what do you see" / did the view change | `look [--diff S]` (colour camera, auto-rotated; read the `path`); other cameras: `topics capture-image` |
 | Camera photo (specific topic) | `topics capture-image --topic <t> --output ${CLAUDE_SKILL_DIR}/.artifacts/<name>.jpg` (auto-rotates per profile; `--no-profile` to disable; check `image_rotated_deg`) |

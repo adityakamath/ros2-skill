@@ -302,6 +302,47 @@ def slow_move(distance_m, commanded_mps, duration_s, ramp_s=3.0):
             "hint": "finished but slowly: a limiter (collision monitor) probably cut the speed; `snapshot --only scan` shows what is close"}
 
 
+FILTERED_ODOM = "/odometry/filtered"
+
+
+def filtered_odom_of(summary):
+    """The filtered (EKF) odometry topic the profile configures, or None."""
+    summary = summary or {}
+    topic = "/" + str((summary.get("odom_frame_ids") or {}).get("odom_topic") or "").lstrip("/")
+    if topic.endswith("/filtered"):
+        return topic
+    local = summary.get("localization_config") or {}
+    return FILTERED_ODOM if local.get("frequency_hz") and local.get("fused_sources") else None
+
+
+def _publishes(topic, wait=1.0):
+    """True when *topic* has a publisher now (daemon's warm graph first, else a short-lived node)."""
+    from ros2skill.core.utils import ROS2CLI, ros2_context, try_fastd
+    seen = try_fastd("topic_details", {"topic_name": topic}, timeout=2.0)
+    if seen is not None and "error" not in seen:
+        return bool(seen.get("publishers"))
+    try:
+        import rclpy
+        with ros2_context():
+            node = ROS2CLI("skill_odom_probe")
+            end = time.time() + wait
+            while time.time() < end:
+                if node.count_publishers(topic):
+                    return True
+                rclpy.spin_once(node, timeout_sec=0.05)
+    except Exception:
+        pass
+    return False
+
+
+def live_odom_topic(summary):
+    """Odometry to use now: filtered when it is being published, else the profile's raw topic."""
+    if not summary:
+        return None
+    filtered = filtered_odom_of(summary) or FILTERED_ODOM
+    return filtered if _publishes(filtered) else odom_topic_of(summary)
+
+
 def odom_topic_of(summary):
     """The odometry topic a profile names: a fusion input called ``odom<N>`` (robot_localization's naming), else
     ``odom_frame_ids.odom_topic``. Never an ``imu0`` / ``pose0`` / ``twist0`` input, whatever its topic is called."""
@@ -339,7 +380,8 @@ def prepare_guard(args, msg_data, topic, msg_type=""):
         return None, None
     try:
         summary, overrides = {}, {}
-        if not disabled:
+        from ros2skill.core.safety import active_geofence
+        if not disabled or active_geofence():
             from ros2skill.profile.context import guard_inputs
             summary, overrides = guard_inputs()
         guard = obstacle.resolve(
@@ -932,7 +974,7 @@ def cmd_braking(args):
     from ros2skill.profile.profile import load_profile_summary
     from ros2skill.core.utils import ros2_context
     summary = load_profile_summary(readonly=True)
-    odom = odom_topic_of(summary)
+    odom = live_odom_topic(summary)
     if not summary or not odom:
         return output({"error": "braking measure needs a profile with a base velocity topic and fused odometry"})
     if not 0.1 <= args.distance <= 1.0 or not 0.05 <= args.speed <= 0.5:

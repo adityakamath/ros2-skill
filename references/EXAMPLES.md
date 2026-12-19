@@ -280,7 +280,7 @@ python3 scripts/ros2_cli.py topics find geometry_msgs/msg/TwistStamped
 python3 scripts/ros2_cli.py topics type <VEL_TOPIC>
 
 # Step 2: Resolve odometry topic and verify it is live
-# Profile fast-path — ODOM_TOPIC = first value in summary.localization_config.fused_sources
+# Profile fast-path — ODOM_TOPIC = context odom_topic (filtered), else odom_fallback_topic
 # Fallback (profile absent or field missing):
 python3 scripts/ros2_cli.py topics find nav_msgs/msg/Odometry
 python3 scripts/ros2_cli.py topics hz <ODOM_TOPIC>

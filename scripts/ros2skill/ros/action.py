@@ -102,6 +102,10 @@ def cmd_actions_details(args):
         output({"error": str(e)})
 
 
+# action_msgs/msg/GoalStatus
+_GOAL_STATUS = {0: "UNKNOWN", 1: "ACCEPTED", 2: "EXECUTING", 3: "CANCELING", 4: "SUCCEEDED", 5: "CANCELED", 6: "ABORTED"}
+
+
 def cmd_actions_send(args):
     try:
         goal_data = json.loads(args.goal)
@@ -200,9 +204,13 @@ def cmd_actions_send(args):
                     rclpy.spin_once(node, timeout_sec=0.1)
 
                 if result_future.done():
-                    result_dict = msg_to_dict(result_future.result().result)
-                    out = {"action": args.action, "success": True,
-                           "goal_id": goal_id, "result": result_dict}
+                    wrapped = result_future.result()
+                    status = int(wrapped.status)
+                    name = _GOAL_STATUS.get(status, f"STATUS_{status}")
+                    out = {"action": args.action, "success": status == 4, "status": status, "status_name": name,
+                           "goal_id": goal_id, "result": msg_to_dict(wrapped.result)}
+                    if status != 4:
+                        out["error"] = f"Goal ended {name}"
                     if collect_feedback:
                         with feedback_lock:
                             out["feedback_msgs"] = list(feedback_msgs)

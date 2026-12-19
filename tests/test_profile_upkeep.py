@@ -40,6 +40,43 @@ class ProfileDir(unittest.TestCase):
         return profile
 
 
+class TestPackageFilter(ProfileDir):
+    """A rescan never leaves a profile scoped to packages that do not exist."""
+
+    def rescan(self, **fields):
+        args = types.SimpleNamespace(**{"name": None, "workspace": None, "packages": None, "launch_file": None,
+                                        "allow_live": False, "robot_type": None, "namespace": None,
+                                        "transport": None, **fields})
+        with patch.object(robot_profile, "cmd_profile_scan") as scan:
+            robot_profile.cmd_profile_rescan(args)
+        return scan.call_args[0][0]
+
+    def test_no_name_and_no_profile_passes_no_placeholder_name(self):
+        self.assertIsNone(self.rescan().name)
+
+    def test_no_name_with_two_profiles_rescans_the_one_in_use(self):
+        self.write("alpha", pkg_filter=["alpha"])
+        self.write("beta", pkg_filter=["beta"])
+        in_use = robot_profile.load_profile_record()["robot_name"]
+        args = self.rescan()
+        self.assertEqual((args.name, args.packages), (in_use, in_use))
+
+    def test_a_filter_that_matches_nothing_scans_the_whole_workspace(self):
+        workspace = self.dir.parent / "ws"
+        package = workspace / "src" / "bot_bringup"
+        package.mkdir(parents=True)
+        (package / "package.xml").write_text("<package><name>bot_bringup</name></package>")
+        args = types.SimpleNamespace(name="robot", workspace=str(workspace), packages=None, allow_live=False,
+                                     robot_type=None, namespace=None, transport=None, skip_daemon_check=True)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            robot_profile.cmd_profile_scan(args)
+        report = json.loads(out.getvalue())
+        self.assertEqual(report["primary_packages"], ["bot_bringup"])
+        self.assertEqual(report["pkg_filter"], [])
+        self.assertIn("pkg_filter_warning", report)
+
+
 class TestNoLostUpdates(ProfileDir):
     def test_a_scan_that_writes_without_overrides_keeps_what_a_person_stored(self):
         self.write(annotations=[{"note": "dock left"}], obstacle_overrides={"footprint_radius_m": 0.25})

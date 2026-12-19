@@ -23,7 +23,7 @@ import rclpy
 
 from ros2skill.ros.control import _call_cm_service
 from ros2skill.ros.topic import TopicSubscriber
-from ros2skill.core.utils import ROS2CLI, msg_to_dict, output as _raw_output, ros2_context, resolve_topic_type, try_fastd
+from ros2skill.core.utils import ROS2CLI, msg_to_dict, output as _raw_output, ros2_context, resolve_topic_type, spin_node, try_fastd
 
 _augment = None  # set by cmd_preflight_motion; post-processes the motion result before it is printed
 
@@ -169,7 +169,7 @@ def _start_battery_read(node, topic):
     def finish(timeout=0.5):
         end = time.time() + timeout
         while not got and time.time() < end:
-            _rclpy.spin_once(node, timeout_sec=0.05)
+            spin_node(node, 0.05)
         node.destroy_subscription(sub)
         if not got or got[0].present is False:
             return None
@@ -344,7 +344,7 @@ def cmd_preflight_motion(args):
     velocity_threshold = args.velocity_threshold
 
     # --- Fast path: persistent daemon, no rclpy.init() at all for this call ---
-    daemon_ctrl = try_fastd("list_controllers", {
+    daemon_ctrl = None if not args.controller else try_fastd("list_controllers", {
         "controller_manager": controller_manager, "timeout": timeout,
     })
     if daemon_ctrl is not None:
@@ -459,6 +459,18 @@ def _local_subscribe_and_finish(target, controller_active, topic, sub_timeout,
         return {"error": str(e), "type": type(e).__name__}
 
 
+def _has_controller_manager(node, name, wait=2.0):
+    """True when the controller manager's list service shows in the graph within *wait* seconds."""
+    service = f"{name.rstrip('/')}/list_controllers"
+    end = time.time() + wait
+    while True:
+        if any(n == service for n, _ in node.get_service_names_and_types()):
+            return True
+        if time.time() >= end:
+            return False
+        spin_node(node, 0.1)
+
+
 def _local_preflight_motion(args):
     """Original single-process implementation — used when the fast daemon
     isn't running. Behavior is identical to the daemon path above."""
@@ -468,21 +480,27 @@ def _local_preflight_motion(args):
             if getattr(_augment, "begin", None):
                 _augment.begin(node)
 
-            from controller_manager_msgs.srv import ListControllers
-            result, err = _call_cm_service(
-                node, ListControllers, args.controller_manager,
-                "list_controllers", ListControllers.Request(),
-                args.timeout, getattr(args, 'retries', 1),
-            )
-            if err:
-                node.destroy_node()
-                return output(err)
+            if not args.controller:
+                if _has_controller_manager(node, args.controller_manager):
+                    node.destroy_node()
+                    return output({"error": f"{args.controller_manager} is running: give --controller NAME"})
+                target, controller_active = None, True
+            else:
+                from controller_manager_msgs.srv import ListControllers
+                result, err = _call_cm_service(
+                    node, ListControllers, args.controller_manager,
+                    "list_controllers", ListControllers.Request(),
+                    args.timeout, getattr(args, 'retries', 1),
+                )
+                if err:
+                    node.destroy_node()
+                    return output(err)
 
-            from ros2skill.core.utils import trace
-            trace('preflight: controllers listed')
-            controllers = [msg_to_dict(c) for c in result.controller]
-            target = next((c for c in controllers if c.get("name") == args.controller), None)
-            controller_active = bool(target) and target.get("state") == "active"
+                from ros2skill.core.utils import trace
+                trace('preflight: controllers listed')
+                controllers = [msg_to_dict(c) for c in result.controller]
+                target = next((c for c in controllers if c.get("name") == args.controller), None)
+                controller_active = bool(target) and target.get("state") == "active"
 
             msg_type = resolve_topic_type(node, args.odom_topic, None)
             if not msg_type:
@@ -543,9 +561,12 @@ def _local_preflight_motion(args):
                 "controller_active": controller_active,
             })
 
-        output(_finish_stationary_check(
+        result = _finish_stationary_check(
             target, controller_active, odom_msg, args.velocity_threshold, "ready_for_motion",
-        ))
+        )
+        if not args.controller:
+            result.update(controller_active=None, controller_check="skipped: no controller manager")
+        output(result)
     except Exception as e:
         output({"error": str(e), "type": type(e).__name__})
 

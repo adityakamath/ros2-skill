@@ -94,6 +94,33 @@ def is_base_topic(topic, summary):
 
 def resolve(summary, msg_data, topic, msg_type="", overrides=None, clearance=None, radius=None, until=False,
             disabled=False):
+    """``resolve_obstacle`` plus the geofence, which holds with or without an obstacle stop."""
+    cfg = resolve_obstacle(summary, msg_data, topic, msg_type, overrides, clearance, radius, until, disabled)
+    return with_fence(cfg, summary, msg_data, topic, msg_type)
+
+
+def with_fence(cfg, summary, msg_data, topic, msg_type=""):
+    from ros2skill.core.safety import active_geofence
+    gf = active_geofence()
+    velocity = twist_of(msg_data)
+    if (gf is None or "error" in cfg or velocity is None or (msg_type and not is_twist_type(msg_type))
+            or not is_base_topic(topic, summary) or math.hypot(velocity[0], velocity[1]) < MIN_LINEAR_MPS):
+        return cfg
+    from ros2skill.motion.core import _DECEL_DEFAULTS, load_braking
+    base = ((summary or {}).get("obstacle_sensing") or {}).get("base_frame") \
+        or ((summary or {}).get("tf_frames") or {}).get("base_frame") or "base_link"
+    if not cfg.get("active"):
+        cfg = {"active": True, "fence_only": True, "obstacle_reason": cfg.get("reason"),
+               "sensing": {"base_frame": base, "floor_z": 0.0, "radius": 0.0, "sources": [], "max_height": MAX_HEIGHT_M,
+                           "monitor": None},
+               "move": {"clearance": 0.0, "until": False}}
+    cfg["move"]["fence"] = {"geofence": gf, "base_frame": base,
+                            "decel": (load_braking() or {}).get("linear_mps2") or _DECEL_DEFAULTS["a_max_linear"]}
+    return cfg
+
+
+def resolve_obstacle(summary, msg_data, topic, msg_type="", overrides=None, clearance=None, radius=None, until=False,
+            disabled=False):
     """Decide how a velocity command is guarded. Pure.
 
     Returns ``{"active": False, "reason": ...}``, ``{"error": ..., "blocked": True}`` or
@@ -159,10 +186,12 @@ def resolve(summary, msg_data, topic, msg_type="", overrides=None, clearance=Non
     }
 
 
-def trigger_distance(clearance):
+def trigger_distance(clearance, speed=0.0, decel=None, latency=0.0):
     """Distance along the path, from the footprint's edge, at which to stop: the clearance itself. An obstacle is what
-    is that close or closer; nothing further away stops a move."""
-    return float(clearance)
+    is that close or closer; nothing further away stops a move. A move that must END at the clearance
+    (``until``) adds the distance the base still covers after the stop: ``speed * latency + speed² / (2 * decel)``."""
+    coast = speed * latency + (speed ** 2 / (2.0 * decel) if decel and decel > 0 else 0.0)
+    return float(clearance) + coast
 
 
 # ---------------------------------------------------------------------------
@@ -728,8 +757,13 @@ class ObstacleGuard:
         """
         with self.lock:
             self.connect()
+            speed, coast = math.hypot(velocity[0], velocity[1]), {}
+            if move.get("until"):   # the clearance is where the base must stand, so start stopping early
+                from ros2skill.motion.core import _DECEL_DEFAULTS, load_braking
+                coast = {"speed": speed, "latency": max([s.period or DEFAULT_PERIOD_S for s in self.slots] or [DEFAULT_PERIOD_S]),
+                         "decel": (load_braking() or {}).get("linear_mps2") or _DECEL_DEFAULTS["a_max_linear"]}
             self.motion = {"velocity": tuple(velocity), "move": move,
-                           "trigger": trigger_distance(move["clearance"])}
+                           "trigger": trigger_distance(move["clearance"], **coast)}
             self.stop_event, self.tripped, self.nearest, self.used = stop_event, None, None, set()
             self.moving_since = None
             self.monitor["low_since"] = None
@@ -737,6 +771,24 @@ class ObstacleGuard:
                 slot.covered_at = slot.expect = slot.result = None
             self.armed_at = self.last_used = self.clock()
         started, covered_at = self.clock(), None
+        if move.get("fence"):
+            with self.lock:
+                self.fence_stamp = None
+            while True:   # the first TF of a new node takes a moment
+                with self.lock:
+                    seen = self._check_fence()
+                    if self.tripped is not None:
+                        return self.tripped
+                if seen:
+                    break
+                if self.clock() - started >= timeout:
+                    with self.lock:
+                        self._trip("geofence", {"reason": "no pose in the geofence frame: the fence cannot be checked"})
+                        return self.tripped
+                time.sleep(0.02)
+            if not self.slots:
+                self.moving_since = self.clock()
+                return None
         while True:
             with self.lock:
                 covering, unavailable = self._survey()
@@ -781,7 +833,9 @@ class ObstacleGuard:
                 if self.tripped is None:
                     self._trip("sensor_lost", {"reason": "the obstacle guard was shut down during the move"})
                 return self.tripped
-            if self.tripped is None:
+            if self.tripped is None and self.motion["move"].get("fence"):
+                self._check_fence()
+            if self.tripped is None and self.slots:
                 covering, unavailable = self._survey()
                 now = self.clock()
                 covered = [s for s in self.slots if s.covered_at is not None]
@@ -800,6 +854,35 @@ class ObstacleGuard:
                 self._poll_monitor()
             self.last_used = self.clock()
             return self.tripped
+
+    def _check_fence(self):
+        """Trip when the robot is, or would come to rest, further outside the geofence. False while there is no pose."""
+        from ros2skill.core.safety import geofence_excess
+        fence = self.motion["move"]["fence"]
+        gf = fence["geofence"]
+        try:
+            import rclpy.time
+            found = self.tf.lookup_transform(gf.get("frame_id", "map"), fence["base_frame"], rclpy.time.Time())
+        except Exception:
+            return False
+        now, stamp = self.clock(), (found.header.stamp.sec, found.header.stamp.nanosec)
+        if self.fence_stamp is None or stamp != self.fence_stamp[0]:
+            self.fence_stamp = (stamp, now)
+        t, q = found.transform.translation, found.transform.rotation
+        vx, vy = self.motion["velocity"][:2]
+        speed = math.hypot(vx, vy)
+        heading = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)) + math.atan2(vy, vx)
+        coast = speed * MAX_PUBLISH_INTERVAL_S + speed ** 2 / (2.0 * fence["decel"])
+        here = geofence_excess(t.x, t.y, gf)
+        ahead = geofence_excess(t.x + coast * math.cos(heading), t.y + coast * math.sin(heading), gf)
+        why = None
+        if now - self.fence_stamp[1] > LOSS_GRACE_MAX_S:
+            why = "the pose stopped updating: the fence cannot be checked"
+        elif ahead > 0 and ahead >= here and gf.get("on_violation", "reject") == "reject":
+            why = "the move would leave the geofence"
+        if why:
+            self._trip("geofence", {"reason": why, "position": [round(t.x, 2), round(t.y, 2)]})
+        return True
 
     def _poll_monitor(self):
         now, m = self.clock(), self.monitor
@@ -976,7 +1059,11 @@ def annotate(result, cfg, guard=None, met=False):
     if guard is None:
         return result
     move = cfg["move"]
-    result["obstacle_stop"] = guard.report()
+    result["obstacle_stop"] = {"active": False, "reason": cfg.get("obstacle_reason")} if cfg.get("fence_only") else guard.report()
+    if move.get("fence"):
+        result["geofence"] = "watched"
+    if guard.tripped and guard.tripped["stopped_by"] == "geofence":
+        met = False
     if guard.tripped and not met:
         verdict = outcome(guard.tripped, move)
         if result.get("published_count") == 0 and verdict.get("error", "").startswith("stopped"):
@@ -1050,6 +1137,8 @@ def outcome(trip, move):
             " (estimated from the last view of it)"
         where = f"{detail.get('distance_m')} m ahead on the path{bearing} ({detail.get('source')})"
         out["error"] = f"stopped for an obstacle {where}"
+    elif why == "geofence":
+        out["error"] = f"stopped at the geofence: {detail.get('reason')}"
     elif why == "collision_monitor":
         out["error"] = "stopped: the collision monitor is holding the robot back (obstacle close in the direction of motion)"
     elif why == "sensor_lost":

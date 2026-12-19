@@ -27,7 +27,7 @@ SKILL.md lists the keys of the loaded context. The same facts in the full profil
 |---|---|
 | Velocity topic | `summary.cmd_vel_topic` |
 | Velocity type | `summary.velocity_topics[].type` (entry matching the topic) |
-| Odometry topic | first value of `summary.localization_config.fused_sources` |
+| Odometry topic | context `odom_topic` (filtered), else `odom_fallback_topic` (raw) |
 | Velocity ceiling | `summary.safety_limits.binding.{linear_x,linear_y,angular_z}` → `--max-vel` / `--max-ang` |
 | Commanded teleop speed | `summary.teleop_limits.binding` |
 | TF frames | `summary.tf_frames.{odom_frame,base_frame,map_frame}` |

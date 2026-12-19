@@ -119,7 +119,7 @@ def _estop_release(args):
     """
     import subprocess
 
-    from ros2skill.motion.core import current_owner, odom_topic_of
+    from ros2skill.motion.core import current_owner, live_odom_topic
     from ros2skill.paths import CLI_PATH
     from ros2skill.profile.profile import load_profile_summary
 
@@ -131,7 +131,7 @@ def _estop_release(args):
     if owner:
         return output({"error": f"a motion command is still running ({owner.get('command')}, pid {owner.get('pid')}): "
                                 "the emergency is not over", "released": False})
-    odom = getattr(args, "verify_odom_topic", None) or odom_topic_of(summary)
+    odom = getattr(args, "verify_odom_topic", None) or live_odom_topic(summary)
     stopped = {}
     if odom:
         run = subprocess.run([sys.executable, str(CLI_PATH), "stop", "--verify-odom-topic", odom], capture_output=True, text=True)

@@ -172,7 +172,7 @@ class TestRobotSpecificPlans(unittest.TestCase):
         self.assertEqual(sum(c.startswith("topics capture-image --topic /gemini2/color/image_raw") for c in look), 4)
         self.assertEqual(look.count("nav2 rotate 90"), 3)
         self.assertIn("--output /skill/.artifacts/look_1of4.jpg", look[0])
-        self.assertIn("tf lookup odom base_footprint", look)
+        self.assertIn("tf lookup base_footprint odom", look)   # the robot's pose
         self.assertEqual(steps[0]["capability"], "set_drive_mode")
 
     def test_look_around_needs_nav2_and_sane_view_count(self):

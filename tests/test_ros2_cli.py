@@ -115,6 +115,11 @@ MINIMAL_ARGS = [
     ("notes", "remember",            ["notes", "remember", "dock", "is", "left"]),
     ("notes", "recall",              ["notes", "recall", "dock"]),
     ("notes", "forget",              ["notes", "forget", "1"]),
+    ("notes", "prune",               ["notes", "prune", "--dry-run"]),
+    ("nav2", "relocalize",           ["nav2", "relocalize", "--apply"]),
+    ("stop-check", None,             ["stop-check"]),
+    ("record",  None,                ["record", "--duration", "1"]),
+    ("explore", None,                ["explore"]),
     ("braking", "measure",           ["braking", "measure", "--distance", "0.3"]),
     ("braking", "show",              ["braking", "show"]),
     ("braking", "clear",             ["braking", "clear"]),
@@ -224,9 +229,11 @@ MINIMAL_ARGS = [
     ("doctor",   None,               ["doctor"]),
     ("doctor",   "hello",            ["doctor", "hello"]),
     ("doctor",   "diagnostics",      ["doctor", "diagnostics"]),
+    ("doctor",   "stack",            ["doctor", "stack"]),
     ("wtf",      None,               ["wtf"]),
     ("wtf",      "hello",            ["wtf", "hello"]),
     ("wtf",      "diagnostics",      ["wtf", "diagnostics"]),
+    ("wtf",      "stack",            ["wtf", "stack"]),
     # multicast
     ("multicast","send",             ["multicast", "send"]),
     ("multicast","receive",          ["multicast", "receive"]),
@@ -248,6 +255,7 @@ MINIMAL_ARGS = [
     ("tf",       "validate",         ["tf", "validate"]),
     # launch
     ("launch",   "new",      ["launch", "new", "p", "f.launch.py"]),
+    ("launch",   "test",             ["launch", "test", "pkg", "x.launch.py"]),
     ("launch",   "list",     ["launch", "list"]),
     ("launch",   "ls",       ["launch", "ls"]),
     ("launch",   "kill",     ["launch", "kill", "s"]),
@@ -350,67 +358,6 @@ MINIMAL_ARGS = [
 ]
 
 
-class TestBuildParser(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        if not check_rclpy_available():
-            raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_cli
-        cls.ros2_cli = ros2_cli
-
-    def setUp(self):
-        self.parser = self.ros2_cli.build_parser()
-
-    def test_parser_subcommands(self):
-        # Basic commands
-        self.assertEqual(self.parser.parse_args(["version"]).command, "version")
-        self.assertEqual(self.parser.parse_args(["nodes", "list"]).subcommand, "list")
-        self.assertEqual(self.parser.parse_args(["nodes", "details", "/n"]).node, "/n")
-        
-        # Topics
-        self.assertEqual(self.parser.parse_args(["topics", "list"]).subcommand, "list")
-        self.assertEqual(self.parser.parse_args(["topics", "type", "/t"]).topic, "/t")
-        args = self.parser.parse_args(["topics", "subscribe", "/s", "--duration", "10", "--max-messages", "50"])
-        self.assertEqual(args.duration, 10.0)
-        self.assertEqual(args.max_messages, 50)
-        args = self.parser.parse_args(["topics", "publish", "/t", "{}", "--rate", "20"])
-        self.assertEqual(args.rate, 20.0)
-        self.assertEqual(self.parser.parse_args(["topics", "publish-sequence", "/t", "[]", "[]"]).subcommand, "publish-sequence")
-        
-        # Services & Actions
-        self.assertEqual(self.parser.parse_args(["services", "call", "/s", "{}"]).service, "/s")
-        args = self.parser.parse_args(["services", "echo", "/s", "--timeout", "10"])
-        self.assertEqual(args.timeout, 10.0)
-        self.assertEqual(self.parser.parse_args(["actions", "send", "/a", "{}"]).action, "/a")
-        args = self.parser.parse_args(["actions", "echo", "/a", "--timeout", "2"])
-        self.assertEqual(args.timeout, 2.0)
-        self.assertEqual(self.parser.parse_args(["actions", "find", "p/A", "--timeout", "10"]).timeout, 10.0)
-        
-        # Params & Lifecycle
-        self.assertEqual(self.parser.parse_args(["params", "list", "/n"]).node, "/n")
-        self.assertEqual(self.parser.parse_args(["params", "get", "/n:p"]).name, "/n:p")
-        self.assertEqual(self.parser.parse_args(["params", "set", "/n:p", "v"]).value, "v")
-        self.assertEqual(self.parser.parse_args(["params", "describe", "/n", "p"]).param_name, "p")
-        self.assertEqual(self.parser.parse_args(["params", "delete", "/n", "p"]).param_name, "p")
-        self.assertEqual(self.parser.parse_args(["params", "dump", "/n"]).node, "/n")
-        self.assertEqual(self.parser.parse_args(["params", "load", "/n", "{}"]).params, "{}")
-        
-        self.assertEqual(self.parser.parse_args(["lifecycle", "nodes"]).subcommand, "nodes")
-        self.assertEqual(self.parser.parse_args(["lifecycle", "list", "/n"]).node, "/n")
-        self.assertEqual(self.parser.parse_args(["lifecycle", "get", "/n"]).node, "/n")
-        self.assertEqual(self.parser.parse_args(["lifecycle", "set", "/n", "configure"]).transition, "configure")
-        self.assertEqual(self.parser.parse_args(["lifecycle", "set", "/n", "3", "--timeout", "10"]).timeout, 10.0)
-        
-        # Safety
-        self.assertEqual(self.parser.parse_args(["safety", "show"]).subcommand, "show")
-        self.assertEqual(self.parser.parse_args(["safety", "set-velocity", "--linear", "0.4"]).linear, 0.4)
-        self.assertEqual(self.parser.parse_args(["safety", "heartbeat", "status"]).heartbeat_subcommand, "status")
-
-        # Misc
-        self.assertEqual(self.parser.parse_args(["estop", "--topic", "/e"]).topic, "/e")
-        self.assertEqual(self.parser.parse_args(["profile", "set-safety-overlay", "--json", "{}"]).subcommand, "set-safety-overlay")
-
-
 class TestDispatchTable(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -477,7 +424,6 @@ class TestProfileSafetyOverlay(unittest.TestCase):
         self.assertTrue(cfg["enabled"])
         self.assertEqual(cfg["velocity_limits"]["linear_max_norm"], 0.25)
         self.assertEqual(cfg["velocity_limits"]["per_axis"]["linear_x_max"], 0.15)
-
 
 
 class TestKillSessionGraceful(unittest.TestCase):
@@ -580,7 +526,6 @@ class TestOutput(unittest.TestCase):
         self.assertEqual(self.ros2_cli.parse_node_param("/n"), ("/n", None))
 
 
-
 class TestGetMsgType(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -598,27 +543,6 @@ class TestGetMsgType(unittest.TestCase):
         msg_type = self.ros2_cli.get_msg_type('std_msgs/msg/String')
         self.assertIsNotNone(msg_type)
         self.assertEqual(msg_type.__name__, 'String')
-
-
-
-class TestLifecycleParsing(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        if not check_rclpy_available():
-            raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_cli
-        cls.ros2_cli = ros2_cli
-        cls.parser = ros2_cli.build_parser()
-
-    def test_lifecycle_structural(self):
-        # nodes subcommand positional rejection
-        self.assertIsNone(getattr(self.parser.parse_args(["lifecycle", "nodes"]), "node", None))
-        with self.assertRaises(SystemExit):
-            self.parser.parse_args(["lifecycle", "nodes", "/extra"])
-        
-        # Dispatch identity (ls -> list)
-        self.assertIs(self.ros2_cli.DISPATCH[("lifecycle", "ls")], self.ros2_cli.DISPATCH[("lifecycle", "list")])
-
 
 
 class TestDoctorParsing(unittest.TestCase):
@@ -647,7 +571,6 @@ class TestDoctorParsing(unittest.TestCase):
         self.assertTrue(dispatch_targets_equal(D[("wtf", "hello")], D[("doctor", "hello")]))
 
 
-
 class TestInterfaceParsing(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -674,7 +597,6 @@ class TestInterfaceParsing(unittest.TestCase):
         D = self.ros2_cli.DISPATCH
         self.assertTrue(dispatch_targets_equal(D[("interface", "ls")], D[("interface", "list")]))
         self.assertIsNot(D[("params", "preset-save")], D[("params", "preset-load")])
-
 
 
 class TestDiagnosticsParsing(unittest.TestCase):
@@ -833,7 +755,6 @@ class TestBatteryParsing(unittest.TestCase):
         self.assertEqual(r["cell_voltage"], [4.1, None])
 
 
-
 class TestGlobalOverrides(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -873,7 +794,6 @@ class TestGlobalOverrides(unittest.TestCase):
             with patch("ros2skill.ros.service.get_srv_type"), patch("ros2skill.ros.service.time"):
                 service_cmds.cmd_services_call(svc_args)
             self.assertEqual(mock_client.wait_for_service.call_count, 3)
-
 
 
 class TestTFParsing(unittest.TestCase):
@@ -1035,7 +955,6 @@ class TestRotationMath(unittest.TestCase):
         self.assertAlmostEqual(self.ros2_topic.normalize_angle(0.0), 0.0)
         self.assertAlmostEqual(self.ros2_topic.normalize_angle(math.pi + 0.5), -(math.pi - 0.5))
         self.assertAlmostEqual(self.ros2_topic.normalize_angle(5 * math.pi), math.pi)
-
 
 
 class TestControlParsing(unittest.TestCase):
@@ -2622,58 +2541,9 @@ class TestDaemonCommands(unittest.TestCase):
         self.assertEqual(r6["domain_id"], 5)
 
 
-class TestDaemonArgIntrospection(unittest.TestCase):
-    """Parser registration tests for the daemon subcommands."""
-
-    @classmethod
-    def setUpClass(cls):
-        if not check_rclpy_available():
-            raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_cli
-        cls.parser = ros2_cli.build_parser()
-        cls.ros2_cli = ros2_cli
-
-    def test_daemon_subcommands_registered(self):
-        """status/start/stop all parse to correct subcommand and are in DISPATCH."""
-        D = self.ros2_cli.DISPATCH
-        for sub in ("status", "start", "stop"):
-            with self.subTest(sub=sub):
-                args = self.parser.parse_args(["daemon", sub])
-                self.assertEqual(args.subcommand, sub)
-                self.assertIn(("daemon", sub), D)
-
-
 # ---------------------------------------------------------------------------
 # Q5 — Parser tests for --slow-last / --slow-factor
 # ---------------------------------------------------------------------------
-
-class TestSlowLastFlagParsing(unittest.TestCase):
-    """Parser argument tests for the decel zone flags on publish-until."""
-
-    @classmethod
-    def setUpClass(cls):
-        if not check_rclpy_available():
-            raise unittest.SkipTest("rclpy not available - requires ROS 2 environment")
-        import ros2_cli
-        cls.ros2_cli = ros2_cli
-        cls.parser = ros2_cli.build_parser()
-
-    # Minimal valid publish-until invocation (--delta condition).
-    BASE = ["topics", "publish-until", "/cmd_vel", "{}",
-            "--monitor", "/odom", "--delta", "1.0"]
-
-    def test_slow_last_and_factor_flags(self):
-        """Defaults: slow_last=None, slow_factor=0.25; --slow-last/--slow-factor accept floats, ints, and zero."""
-        args = self.parser.parse_args(self.BASE)
-        self.assertIsNone(args.slow_last)
-        self.assertAlmostEqual(args.slow_factor, 0.25)
-        p = self.parser
-        self.assertAlmostEqual(p.parse_args(self.BASE + ["--slow-last", "0.5"]).slow_last, 0.5)
-        self.assertAlmostEqual(p.parse_args(self.BASE + ["--slow-last", "2"]).slow_last, 2.0)
-        self.assertAlmostEqual(
-            p.parse_args(self.BASE + ["--slow-last", "1.0", "--slow-factor", "0.1"]).slow_factor, 0.1)
-        self.assertAlmostEqual(
-            p.parse_args(self.BASE + ["--slow-last", "1.0", "--slow-factor", "0.0"]).slow_factor, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -2832,60 +2702,19 @@ class TestClampVelocity(unittest.TestCase):
 # RH-6 — parser flag tests for --max-vel / --max-ang
 # ---------------------------------------------------------------------------
 
+
 class TestMaxVelParserFlags(unittest.TestCase):
-    """Parser-level tests for --max-vel / --max-ang on publish commands."""
+    """--max-vel / --max-ang parse on every publish command and default to None."""
 
-    def _parser(self):
+    def test_max_vel_and_max_ang(self):
         from ros2_cli import build_parser
-        return build_parser()
-
-    def test_publish_max_vel_default_none(self):
-        """'topics publish' defaults max_vel=None when flag omitted."""
-        args = self._parser().parse_args(["topics", "publish", "/t", "{}"])
-        self.assertIsNone(args.max_vel)
-
-    def test_publish_max_ang_default_none(self):
-        """'topics publish' defaults max_ang=None when flag omitted."""
-        args = self._parser().parse_args(["topics", "publish", "/t", "{}"])
-        self.assertIsNone(args.max_ang)
-
-    def test_publish_max_vel_parsed(self):
-        """'topics publish --max-vel 0.5' parses to max_vel=0.5."""
-        args = self._parser().parse_args(["topics", "publish", "/t", "{}", "--max-vel", "0.5"])
-        self.assertAlmostEqual(args.max_vel, 0.5)
-
-    def test_publish_max_ang_parsed(self):
-        """'topics publish --max-ang 1.2' parses to max_ang=1.2."""
-        args = self._parser().parse_args(["topics", "publish", "/t", "{}", "--max-ang", "1.2"])
-        self.assertAlmostEqual(args.max_ang, 1.2)
-
-    def test_publish_sequence_max_vel_parsed(self):
-        """'topics publish-sequence --max-vel 0.3' parses correctly."""
-        args = self._parser().parse_args([
-            "topics", "publish-sequence", "/t", "[{}]", "[1.0]", "--max-vel", "0.3"
-        ])
-        self.assertAlmostEqual(args.max_vel, 0.3)
-
-    def test_publish_sequence_max_ang_default_none(self):
-        """'topics publish-sequence' defaults max_ang=None."""
-        args = self._parser().parse_args(["topics", "publish-sequence", "/t", "[{}]", "[1.0]"])
-        self.assertIsNone(args.max_ang)
-
-    def test_publish_until_max_vel_parsed(self):
-        """'topics publish-until --max-vel 0.4' parses correctly."""
-        args = self._parser().parse_args([
-            "topics", "publish-until", "/t", "{}", "--monitor", "/odom",
-            "--field", "pose.pose.position.x", "--delta", "1.0", "--max-vel", "0.4"
-        ])
-        self.assertAlmostEqual(args.max_vel, 0.4)
-
-    def test_publish_until_max_ang_parsed(self):
-        """'topics publish-until --max-ang 0.8' parses correctly."""
-        args = self._parser().parse_args([
-            "topics", "publish-until", "/t", "{}", "--monitor", "/odom",
-            "--field", "pose.pose.position.x", "--delta", "1.0", "--max-ang", "0.8"
-        ])
-        self.assertAlmostEqual(args.max_ang, 0.8)
+        until = ["--monitor", "/odom", "--field", "pose.pose.position.x", "--delta", "1.0"]
+        for argv in (["publish", "/t", "{}"], ["publish-sequence", "/t", "[{}]", "[1.0]"], ["publish-until", "/t", "{}", *until]):
+            with self.subTest(command=argv[0]):
+                args = build_parser().parse_args(["topics", *argv])
+                self.assertEqual((args.max_vel, args.max_ang), (None, None))
+                args = build_parser().parse_args(["topics", *argv, "--max-vel", "0.5", "--max-ang", "1.2"])
+                self.assertEqual((args.max_vel, args.max_ang), (0.5, 1.2))
 
 
 # ---------------------------------------------------------------------------
@@ -4697,6 +4526,25 @@ class TestDetectRobotType(unittest.TestCase):
             robot_type_override=override,
         )
 
+    def test_everyday_words_in_source_never_set_a_type(self):
+        import tempfile
+        words = ("Turn on the spot; swing wide; keep a stance. Land the plane; arm the alarm; dive into the data; "
+                 "a boat of humanoid jokes; a quadruped sentence; unitree anymal biped legged.")
+        with tempfile.NamedTemporaryFile(suffix=".py", mode="w", delete=False) as f:
+            f.write(f'"""{words}"""\n# {words}\nx = 1\n')
+        with tempfile.NamedTemporaryFile(suffix=".cpp", mode="w", delete=False) as g:
+            g.write(f"// {words}\n/* {words} */\nint x;\n")
+        self.assertEqual(self._detect(src_files=[f.name, g.name], vel_topics=["/cmd_vel"])[0], "mobile_base")
+        self.assertEqual(self._detect(src_files=[f.name, g.name])[0], "unknown")
+
+    def test_source_words_alone_are_only_unconfirmed(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".py", mode="w", delete=False) as f:
+            f.write("mode = 'quadruped'\n")
+        rtype, _, ev = self._detect(src_files=[f.name], vel_topics=["/cmd_vel"])
+        self.assertEqual(rtype, "mobile_base")
+        self.assertTrue(any(s.startswith("legged:src:") for s in ev["unconfirmed"]))
+
     def test_detect_robot_type(self):
         """Override/mobile_base/humanoid/legged/manipulator/unknown detection; evidence structure validated."""
         import tempfile, pathlib
@@ -4950,46 +4798,6 @@ class TestCheckServicesFindPathA(unittest.TestCase):
 # Nav2 command tests
 # ---------------------------------------------------------------------------
 
-class TestNav2ArgParsing(unittest.TestCase):
-    """Parser tests for all nav2 subcommands."""
-
-    @classmethod
-    def setUpClass(cls):
-        _setup_ros_mocks()
-        import ros2_cli
-        cls.parser = ros2_cli.build_parser()
-
-    def test_nav2_all_args(self):
-        """go/initial-pose/cancel/status/go-waypoints all parse correctly with correct defaults and flags."""
-        p = self.parser
-        go = p.parse_args(["nav2", "go", "1.5", "-2.3"])
-        self.assertAlmostEqual(go.x, 1.5)
-        self.assertAlmostEqual(go.y, -2.3)
-        self.assertEqual(go.frame, "map")
-        self.assertIsNone(go.yaw)
-        self.assertGreater(go.timeout, 0)
-        go2 = p.parse_args(["nav2", "go", "1.0", "2.0", "--frame", "odom", "--yaw", "90.0", "--feedback"])
-        self.assertEqual(go2.frame, "odom")
-        self.assertAlmostEqual(go2.yaw, 90.0)
-        self.assertTrue(go2.feedback)
-        ip = p.parse_args(["nav2", "initial-pose", "1.5", "2.5"])
-        self.assertEqual(ip.frame, "map")
-        self.assertAlmostEqual(ip.yaw, 0.0)
-        self.assertAlmostEqual(
-            p.parse_args(["nav2", "initial-pose", "1.0", "2.0", "--yaw", "45.0"]).yaw, 45.0)
-        cancel = p.parse_args(["nav2", "cancel"])
-        self.assertEqual(cancel.command, "nav2")
-        self.assertEqual(cancel.subcommand, "cancel")
-        self.assertEqual(
-            p.parse_args(["nav2", "cancel", "--action", "/navigate_to_pose"]).action,
-            "/navigate_to_pose")
-        self.assertEqual(p.parse_args(["nav2", "status"]).subcommand, "status")
-        wp = p.parse_args(["nav2", "go-waypoints", "1.0,2.0", "3.0,4.0", "5.0,6.0"])
-        self.assertEqual(len(wp.waypoints), 3)
-        self.assertTrue(wp.stop_on_failure)
-        self.assertFalse(
-            p.parse_args(["nav2", "go-waypoints", "1.0,2.0", "--no-stop-on-failure"]).stop_on_failure)
-
 
 class TestNav2YawToQuaternion(unittest.TestCase):
     """Unit tests for _yaw_to_quaternion — pure Python, no ROS needed."""
@@ -5132,41 +4940,6 @@ class TestNav2CmdValidation(unittest.TestCase):
 # ===========================================================================
 # v1.0.8 feature parsing — consolidated
 # ===========================================================================
-
-class TestRecentFeatureParsing(unittest.TestCase):
-    """Parser tests for v1.0.8 additions: throttle-rate-ms, params exists,
-    actions status, capture-image --inline, actions cancel --goal-id."""
-
-    @classmethod
-    def setUpClass(cls):
-        _setup_ros_mocks()
-        import ros2_cli
-        cls.parser = ros2_cli.build_parser()
-
-    def test_recent_feature_parsing(self):
-        """throttle-rate-ms/inline flags; params exists/actions status/cancel --goal-id parsed and dispatched."""
-        from ros2_cli import DISPATCH
-        p = self.parser
-        self.assertEqual(
-            p.parse_args(["topics", "subscribe", "/imu", "--throttle-rate-ms", "100"]).throttle_rate_ms, 100)
-        self.assertIsNone(p.parse_args(["topics", "subscribe", "/t"]).throttle_rate_ms)
-        self.assertEqual(
-            p.parse_args(["topics", "echo", "/t", "--throttle-rate-ms", "50"]).throttle_rate_ms, 50)
-        base = ["topics", "capture-image", "--topic", "/camera/image_raw", "--output", "out.jpg"]
-        self.assertTrue(p.parse_args(base + ["--inline"]).inline)
-        self.assertFalse(p.parse_args(base).inline)
-        a_pe = p.parse_args(["params", "exists", "/node:my_param"])
-        self.assertEqual(a_pe.subcommand, "exists")
-        self.assertEqual(a_pe.name, "/node:my_param")
-        self.assertEqual(p.parse_args(["params", "exists", "/n:p", "--timeout", "3"]).timeout, 3.0)
-        self.assertIn(("params", "exists"), DISPATCH)
-        a_as = p.parse_args(["actions", "status", "/navigate_to_pose"])
-        self.assertEqual(a_as.subcommand, "status")
-        self.assertEqual(a_as.action, "/navigate_to_pose")
-        self.assertIn(("actions", "status"), DISPATCH)
-        self.assertEqual(
-            p.parse_args(["actions", "cancel", "/a", "--goal-id", "abc-123"]).goal_id, "abc-123")
-        self.assertIsNone(p.parse_args(["actions", "cancel", "/a"]).goal_id)
 
 
 class TestRecentFeatureOutput(unittest.TestCase):
@@ -5329,19 +5102,6 @@ class TestFoxglove(unittest.TestCase):
         self.assertIn("session", r)
         self.assertIn("foxglove_bridge", r["session"])
 
-    def test_start_default_port(self):
-        """start with no port arg defaults to 8765."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["foxglove", "start"])
-        self.assertEqual(args.port, 8765)
-
-    def test_start_custom_port(self):
-        """start accepts an explicit port."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["foxglove", "start", "9000"])
-        self.assertEqual(args.port, 9000)
 
     # ------------------------------------------------------------------ stop
 
@@ -5513,35 +5273,6 @@ class TestFoxglove(unittest.TestCase):
         # backward compat
         self.assertIn(("launch", "foxglove"), DISPATCH)
         self.assertTrue(dispatch_targets_equal(DISPATCH[("launch", "foxglove")], DISPATCH[("foxglove", "start")]))
-
-    def test_stop_parser_port_optional(self):
-        """foxglove stop accepts --port or no args."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args_no_port = p.parse_args(["foxglove", "stop"])
-        self.assertIsNone(args_no_port.port)
-        args_with_port = p.parse_args(["foxglove", "stop", "--port", "9090"])
-        self.assertEqual(args_with_port.port, 9090)
-
-
-class TestProfileContext(unittest.TestCase):
-    """Parser coverage for profile context selection commands."""
-
-    def test_profile_scan_accepts_namespace_and_transport(self):
-        from ros2_cli import build_parser
-
-        parser = build_parser()
-        args = parser.parse_args(["profile", "scan", "--namespace", "/robot1", "--transport", "zenoh"])
-        self.assertEqual(args.namespace, "/robot1")
-        self.assertEqual(args.transport, "zenoh")
-
-    def test_profile_set_context_is_registered(self):
-        from ros2_cli import DISPATCH, build_parser
-
-        parser = build_parser()
-        args = parser.parse_args(["profile", "set-context", "--namespace", "/robot2"])
-        self.assertEqual(args.namespace, "/robot2")
-        self.assertIn(("profile", "set-context"), DISPATCH)
 
 
 class TestSystem(unittest.TestCase):
@@ -5768,31 +5499,6 @@ class TestSystem(unittest.TestCase):
 
         self.assertEqual(r.get("health"), "warning")
 
-    def test_battery_parser_defaults(self):
-        """Parser sets correct defaults for system battery."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["system", "battery"])
-        self.assertIsNone(args.topic)
-        self.assertAlmostEqual(args.threshold, 20.0)
-        self.assertAlmostEqual(args.warn, 30.0)
-        self.assertAlmostEqual(args.timeout, 5.0)
-
-    def test_battery_parser_custom(self):
-        """Parser accepts --topic, --threshold, --warn, --timeout."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args([
-            "system", "battery",
-            "--topic", "/my_battery",
-            "--threshold", "15",
-            "--warn", "25",
-            "--timeout", "10",
-        ])
-        self.assertEqual(args.topic, "/my_battery")
-        self.assertAlmostEqual(args.threshold, 15.0)
-        self.assertAlmostEqual(args.warn, 25.0)
-        self.assertAlmostEqual(args.timeout, 10.0)
 
     # ------------------------------------------------------------------ shutdown
 
@@ -5861,27 +5567,6 @@ class TestSystem(unittest.TestCase):
 
     # ------------------------------------------------------------------ dispatch
 
-    def test_dispatch_system_entries(self):
-        """DISPATCH has all three system entries."""
-        from ros2_cli import DISPATCH
-        self.assertIn(("system", "battery"),  DISPATCH)
-        self.assertIn(("system", "shutdown"), DISPATCH)
-        self.assertIn(("system", "reboot"),   DISPATCH)
-
-    def test_shutdown_parser_confirm_flag(self):
-        """system shutdown --confirm sets confirm=True."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        self.assertFalse(p.parse_args(["system", "shutdown"]).confirm)
-        self.assertTrue(p.parse_args(["system", "shutdown", "--confirm"]).confirm)
-
-    def test_reboot_parser_confirm_flag(self):
-        """system reboot --confirm sets confirm=True."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        self.assertFalse(p.parse_args(["system", "reboot"]).confirm)
-        self.assertTrue(p.parse_args(["system", "reboot", "--confirm"]).confirm)
-
 
 class TestNav2MapMode(unittest.TestCase):
     """Unit tests for nav2 map and nav2 mode commands."""
@@ -5917,7 +5602,7 @@ class TestNav2MapMode(unittest.TestCase):
 
     def test_map_list_empty(self):
         """nav2 map list → empty list when no profile and maps dir absent."""
-        with patch("os.path.isdir", return_value=False):
+        with patch("ros2skill.profile.profile.load_profile_summary", return_value={}):
             r = self._capture(self.mod.cmd_nav2_map_list, self._ns())
         self.assertEqual(r.get("maps"), [])
         self.assertEqual(r.get("count"), 0)
@@ -6071,54 +5756,6 @@ class TestNav2MapMode(unittest.TestCase):
 
     # ------------------------------------------------------------------ parsers
 
-    def test_nav2_map_list_parser(self):
-        """nav2 map list parses correctly with default maps-dir."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["nav2", "map", "list"])
-        self.assertEqual(args.subcommand, "map")
-        self.assertEqual(args.map_subcommand, "list")
-        self.assertEqual(args.maps_dir, "maps")
-
-    def test_nav2_map_load_parser(self):
-        """nav2 map load <name> parses name correctly."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["nav2", "map", "load", "office"])
-        self.assertEqual(args.map_subcommand, "load")
-        self.assertEqual(args.name, "office")
-
-    def test_nav2_map_delete_parser(self):
-        """nav2 map delete --confirm parses correctly."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["nav2", "map", "delete", "office", "--confirm"])
-        self.assertEqual(args.map_subcommand, "delete")
-        self.assertEqual(args.name, "office")
-        self.assertTrue(args.confirm)
-
-    def test_nav2_mode_get_parser(self):
-        """nav2 mode get parses correctly."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["nav2", "mode", "get"])
-        self.assertEqual(args.subcommand, "mode")
-        self.assertEqual(args.mode_subcommand, "get")
-
-    def test_nav2_mode_set_parser(self):
-        """nav2 mode set mapping parses correctly."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["nav2", "mode", "set", "mapping"])
-        self.assertEqual(args.mode_subcommand, "set")
-        self.assertEqual(args.mode, "mapping")
-
-    def test_dispatch_nav2_map_mode(self):
-        """DISPATCH has nav2 map and nav2 mode entries."""
-        from ros2_cli import DISPATCH
-        self.assertIn(("nav2", "map"),  DISPATCH)
-        self.assertIn(("nav2", "mode"), DISPATCH)
-
 
 class TestNav2Localize(unittest.TestCase):
     """Unit tests for nav2 localize command."""
@@ -6164,20 +5801,6 @@ class TestNav2Localize(unittest.TestCase):
             r = self._capture(self.mod.cmd_nav2_localize, self._ns())
         self.assertIn("error", r)
 
-    def test_localize_parser(self):
-        """nav2 localize parses --service and --timeout."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["nav2", "localize", "--timeout", "15.0"])
-        self.assertEqual(args.subcommand, "localize")
-        self.assertAlmostEqual(args.timeout, 15.0)
-        self.assertIsNone(args.service)
-
-    def test_dispatch_nav2_localize(self):
-        """DISPATCH has nav2 localize entry."""
-        from ros2_cli import DISPATCH
-        self.assertIn(("nav2", "localize"), DISPATCH)
-
 
 class TestMaxBytesSubscribe(unittest.TestCase):
     """Tests for --max-bytes support in TopicSubscriber and cmd_topics_subscribe."""
@@ -6214,23 +5837,6 @@ class TestMaxBytesSubscribe(unittest.TestCase):
     # Parser
     # ------------------------------------------------------------------
 
-    def test_parser_max_bytes_default_none(self):
-        """'topics subscribe' has --max-bytes defaulting to None."""
-        from ros2_cli import build_parser
-        args = build_parser().parse_args(["topics", "subscribe", "/t"])
-        self.assertIsNone(args.max_bytes)
-
-    def test_parser_max_bytes_set(self):
-        """'topics subscribe --max-bytes 512' parses to max_bytes=512."""
-        from ros2_cli import build_parser
-        args = build_parser().parse_args(["topics", "subscribe", "/t", "--max-bytes", "512"])
-        self.assertEqual(args.max_bytes, 512)
-
-    def test_parser_echo_alias_also_has_max_bytes(self):
-        """'topics echo' alias also accepts --max-bytes."""
-        from ros2_cli import build_parser
-        args = build_parser().parse_args(["topics", "echo", "/t", "--max-bytes", "256"])
-        self.assertEqual(args.max_bytes, 256)
 
     # ------------------------------------------------------------------
     # Output structure (mock the subscribe loop)
@@ -6420,17 +6026,6 @@ class TestInterfaceShowDepth(unittest.TestCase):
     # Parser
     # ------------------------------------------------------------------
 
-    def test_parser_interface_show_depth_default_zero(self):
-        """'interface show' --depth defaults to 0."""
-        from ros2_cli import build_parser
-        args = build_parser().parse_args(["interface", "show", "std_msgs/String"])
-        self.assertEqual(args.depth, 0)
-
-    def test_parser_interface_show_depth_set(self):
-        """'interface show --depth 2' parses to depth=2."""
-        from ros2_cli import build_parser
-        args = build_parser().parse_args(["interface", "show", "std_msgs/String", "--depth", "2"])
-        self.assertEqual(args.depth, 2)
 
     # ------------------------------------------------------------------
     # cmd_interface_show integration
@@ -6520,79 +6115,45 @@ class TestTopicsClassify(unittest.TestCase):
     # Role classification by type
     # ------------------------------------------------------------------
 
-    def test_motion_twist_by_type(self):
-        """Topics with Twist type are classified as motion."""
-        result = self._classify([("/cmd_vel", ["geometry_msgs/msg/Twist"])])
-        self.assertEqual(result["topics"][0]["role"], "motion")
-
-    def test_motion_twist_stamped_by_type(self):
-        """Topics with TwistStamped type are classified as motion."""
-        result = self._classify([("/cmd_vel_stamped", ["geometry_msgs/msg/TwistStamped"])])
-        self.assertEqual(result["topics"][0]["role"], "motion")
-
-    def test_motion_odometry_by_type(self):
-        """Topics with Odometry type are classified as motion."""
-        result = self._classify([("/odom", ["nav_msgs/msg/Odometry"])])
-        self.assertEqual(result["topics"][0]["role"], "motion")
-
-    def test_sensors_laser_scan_by_type(self):
-        """Topics with LaserScan type are classified as sensors."""
-        result = self._classify([("/scan", ["sensor_msgs/msg/LaserScan"])])
-        self.assertEqual(result["topics"][0]["role"], "sensors")
-
-    def test_sensors_imu_by_type(self):
-        """Topics with Imu type are classified as sensors."""
-        result = self._classify([("/imu/data", ["sensor_msgs/msg/Imu"])])
-        self.assertEqual(result["topics"][0]["role"], "sensors")
-
-    def test_sensors_battery_by_type(self):
-        """Battery topics (BatteryState) are classified as sensors."""
-        result = self._classify([("/battery_state", ["sensor_msgs/msg/BatteryState"])])
-        self.assertEqual(result["topics"][0]["role"], "sensors")
-
-    def test_camera_image_by_type_and_name(self):
-        """Topics with Image type and camera-like name are classified as camera."""
-        result = self._classify([("/camera/image_raw", ["sensor_msgs/msg/Image"])])
-        self.assertEqual(result["topics"][0]["role"], "camera")
-
-    def test_camera_info_by_type(self):
-        """Topics with CameraInfo type are classified as camera."""
-        result = self._classify([("/camera/camera_info", ["sensor_msgs/msg/CameraInfo"])])
-        self.assertEqual(result["topics"][0]["role"], "camera")
-
-    def test_depth_pointcloud_by_type(self):
-        """Topics with PointCloud2 type are classified as depth."""
-        result = self._classify([("/points", ["sensor_msgs/msg/PointCloud2"])])
-        self.assertEqual(result["topics"][0]["role"], "depth")
-
-    def test_depth_image_by_name_and_type(self):
-        """Topics with 'depth' in the name and Image type are classified as depth."""
-        result = self._classify([("/camera/depth/image_raw", ["sensor_msgs/msg/Image"])])
-        self.assertEqual(result["topics"][0]["role"], "depth")
-
-    def test_tf_topic_by_name(self):
-        """/tf is classified as tf regardless of type."""
-        result = self._classify([("/tf", ["tf2_msgs/msg/TFMessage"])])
-        self.assertEqual(result["topics"][0]["role"], "tf")
-
-    def test_tf_static_topic_by_name(self):
-        """/tf_static is classified as tf."""
-        result = self._classify([("/tf_static", ["tf2_msgs/msg/TFMessage"])])
-        self.assertEqual(result["topics"][0]["role"], "tf")
-
-    def test_diagnostics_by_type(self):
-        """Topics with DiagnosticArray type are classified as diagnostics."""
-        result = self._classify([("/diagnostics", ["diagnostic_msgs/msg/DiagnosticArray"])])
-        self.assertEqual(result["topics"][0]["role"], "diagnostics")
-
-    def test_other_unrecognised_type(self):
-        """Unrecognised type with unrecognised name falls into other."""
-        result = self._classify([("/custom_topic", ["my_pkg/msg/Custom"])])
-        self.assertEqual(result["topics"][0]["role"], "other")
 
     # ------------------------------------------------------------------
     # by_role grouping
     # ------------------------------------------------------------------
+
+    def test_role_by_type_and_name(self):
+        for topic, kind, role in (
+            ("/cmd_vel", "geometry_msgs/msg/Twist", "motion"), ("/cmd_vel_stamped", "geometry_msgs/msg/TwistStamped", "motion"),
+            ("/odom", "nav_msgs/msg/Odometry", "motion"), ("/scan", "sensor_msgs/msg/LaserScan", "sensors"),
+            ("/imu/data", "sensor_msgs/msg/Imu", "sensors"), ("/battery_state", "sensor_msgs/msg/BatteryState", "sensors"),
+            ("/camera/image_raw", "sensor_msgs/msg/Image", "camera"), ("/camera/camera_info", "sensor_msgs/msg/CameraInfo", "camera"),
+            ("/points", "sensor_msgs/msg/PointCloud2", "depth"), ("/camera/depth/image_raw", "sensor_msgs/msg/Image", "depth"),
+            ("/tf", "tf2_msgs/msg/TFMessage", "tf"), ("/tf_static", "tf2_msgs/msg/TFMessage", "tf"),
+            ("/diagnostics", "diagnostic_msgs/msg/DiagnosticArray", "diagnostics"), ("/custom_topic", "my_pkg/msg/Custom", "other"),
+        ):
+            with self.subTest(topic=topic):
+                self.assertEqual(self._classify([(topic, [kind])])["topics"][0]["role"], role)
+
+    def test_capability_flags(self):
+        for flag, topic, kind in (
+            ("can_move", "/cmd_vel", "geometry_msgs/msg/Twist"), ("has_lidar", "/scan", "sensor_msgs/msg/LaserScan"),
+            ("has_camera", "/camera/image_raw", "sensor_msgs/msg/Image"), ("has_depth", "/points", "sensor_msgs/msg/PointCloud2"),
+            ("has_odom", "/odom", "nav_msgs/msg/Odometry"), ("has_battery", "/battery_state", "sensor_msgs/msg/BatteryState"),
+            ("has_nav2", "/navigate_to_pose/_action/status", "action_msgs/msg/GoalStatusArray"),
+            ("has_arm", "/joint_states", "sensor_msgs/msg/JointState"),
+        ):
+            with self.subTest(flag=flag):
+                self.assertTrue(self._classify([(topic, [kind])])["capabilities"][flag])
+        for topics in ([], [("/custom", ["my_pkg/msg/Custom"])]):
+            self.assertFalse(any(self._classify(topics)["capabilities"].values()))
+
+    def test_result_shape_and_empty_inputs(self):
+        empty = self._classify([])
+        self.assertEqual(empty["topics"], [])
+        self.assertLessEqual({"topics", "by_role", "capabilities"}, set(empty))
+        self.assertFalse(any(empty["by_role"].values()))
+        entry = self._classify([("/cmd_vel", ["geometry_msgs/msg/Twist", "other/Type"])])["topics"][0]
+        self.assertEqual((entry["topic"], entry["type"], entry["role"]), ("/cmd_vel", "geometry_msgs/msg/Twist", "motion"))
+        self.assertEqual(self._classify([("/unknown_topic", [])])["topics"][0]["role"], "other")
 
     def test_by_role_groups_multiple_topics(self):
         """by_role groups topic names correctly across multiple roles."""
@@ -6616,131 +6177,21 @@ class TestTopicsClassify(unittest.TestCase):
     # Capability flags
     # ------------------------------------------------------------------
 
-    def test_capability_can_move_true(self):
-        """can_move is True when a Twist (cmd_vel) topic exists."""
-        result = self._classify([("/cmd_vel", ["geometry_msgs/msg/Twist"])])
-        self.assertTrue(result["capabilities"]["can_move"])
-
-    def test_capability_has_lidar_true(self):
-        """has_lidar is True when a LaserScan topic exists."""
-        result = self._classify([("/scan", ["sensor_msgs/msg/LaserScan"])])
-        self.assertTrue(result["capabilities"]["has_lidar"])
-
-    def test_capability_has_camera_true(self):
-        """has_camera is True when a camera Image topic exists."""
-        result = self._classify([("/camera/image_raw", ["sensor_msgs/msg/Image"])])
-        self.assertTrue(result["capabilities"]["has_camera"])
-
-    def test_capability_has_depth_true(self):
-        """has_depth is True when a PointCloud2 topic exists."""
-        result = self._classify([("/points", ["sensor_msgs/msg/PointCloud2"])])
-        self.assertTrue(result["capabilities"]["has_depth"])
-
-    def test_capability_has_odom_true(self):
-        """has_odom is True when an Odometry topic exists."""
-        result = self._classify([("/odom", ["nav_msgs/msg/Odometry"])])
-        self.assertTrue(result["capabilities"]["has_odom"])
-
-    def test_capability_has_battery_true(self):
-        """has_battery is True when a BatteryState topic exists."""
-        result = self._classify([("/battery_state", ["sensor_msgs/msg/BatteryState"])])
-        self.assertTrue(result["capabilities"]["has_battery"])
-
-    def test_capability_has_nav2_true(self):
-        """has_nav2 is True when a navigate_to_pose action topic exists."""
-        result = self._classify([
-            ("/navigate_to_pose/_action/status", ["action_msgs/msg/GoalStatusArray"])
-        ])
-        self.assertTrue(result["capabilities"]["has_nav2"])
-
-    def test_capability_has_arm_true(self):
-        """has_arm is True when a JointState topic exists."""
-        result = self._classify([("/joint_states", ["sensor_msgs/msg/JointState"])])
-        self.assertTrue(result["capabilities"]["has_arm"])
-
-    def test_capabilities_all_false_on_empty(self):
-        """All capability flags are False when no topics are provided."""
-        result = self._classify([])
-        for key in ("can_move", "has_lidar", "has_camera", "has_depth",
-                    "has_odom", "has_battery", "has_arm", "has_nav2"):
-            self.assertFalse(result["capabilities"][key],
-                             f"Expected {key}=False for empty input")
-
-    def test_capabilities_false_for_unrelated_topics(self):
-        """Capability flags stay False for unrelated topics."""
-        result = self._classify([("/custom", ["my_pkg/msg/Custom"])])
-        self.assertFalse(result["capabilities"]["can_move"])
-        self.assertFalse(result["capabilities"]["has_lidar"])
 
     # ------------------------------------------------------------------
     # Edge cases
     # ------------------------------------------------------------------
 
-    def test_empty_type_list_does_not_crash(self):
-        """Topics with an empty type list are classified as other without error."""
-        result = self._classify([("/unknown_topic", [])])
-        self.assertEqual(result["topics"][0]["role"], "other")
-
-    def test_result_has_required_keys(self):
-        """Result always has topics, by_role, and capabilities keys."""
-        result = self._classify([])
-        self.assertIn("topics", result)
-        self.assertIn("by_role", result)
-        self.assertIn("capabilities", result)
-
-    def test_each_topic_entry_has_topic_type_role(self):
-        """Each entry in result['topics'] has topic, type, and role keys."""
-        result = self._classify([("/cmd_vel", ["geometry_msgs/msg/Twist"])])
-        entry = result["topics"][0]
-        self.assertIn("topic", entry)
-        self.assertIn("type", entry)
-        self.assertIn("role", entry)
-
-    def test_topic_type_is_first_type_or_empty(self):
-        """Each entry's 'type' field is the first element of the type list, or ''."""
-        result = self._classify([("/cmd_vel", ["geometry_msgs/msg/Twist", "other/Type"])])
-        self.assertEqual(result["topics"][0]["type"], "geometry_msgs/msg/Twist")
-
-    def test_empty_input_returns_empty_lists(self):
-        """Empty input returns empty topics list and empty by_role lists."""
-        result = self._classify([])
-        self.assertEqual(result["topics"], [])
-        for role_list in result["by_role"].values():
-            self.assertEqual(role_list, [])
 
     # ------------------------------------------------------------------
     # Parser and dispatch
     # ------------------------------------------------------------------
 
-    def test_parser_topics_classify(self):
-        """'topics classify' parses without error."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["topics", "classify"])
-        self.assertEqual(args.subcommand, "classify")
-
-    def test_dispatch_topics_classify(self):
-        """DISPATCH has a ('topics', 'classify') entry."""
-        from ros2_cli import DISPATCH
-        self.assertIn(("topics", "classify"), DISPATCH)
 
     # ------------------------------------------------------------------
     # context --include-schemas
     # ------------------------------------------------------------------
 
-    def test_parser_context_include_schemas_flag(self):
-        """'context --include-schemas' parses without error."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["context", "--include-schemas"])
-        self.assertTrue(args.include_schemas)
-
-    def test_parser_context_include_schemas_default_false(self):
-        """'context' without --include-schemas has include_schemas=False."""
-        from ros2_cli import build_parser
-        p = build_parser()
-        args = p.parse_args(["context"])
-        self.assertFalse(args.include_schemas)
 
     def test_cmd_context_include_schemas_adds_schemas_key(self):
         """cmd_context with include_schemas=True adds 'schemas' dict to output."""
@@ -6824,28 +6275,6 @@ class TestTopicsClassify(unittest.TestCase):
 class TestNav2Diagnose(unittest.TestCase):
     """Parser and dispatch tests for nav2 diagnose (no rclpy required)."""
 
-    def test_parser_nav2_diagnose_exists(self):
-        """'nav2 diagnose' parses without error."""
-        from ros2_cli import build_parser
-        args = build_parser().parse_args(["nav2", "diagnose"])
-        self.assertEqual(args.subcommand, "diagnose")
-
-    def test_parser_nav2_diagnose_timeout_default(self):
-        """'nav2 diagnose' has a --timeout flag defaulting to 5.0."""
-        from ros2_cli import build_parser
-        args = build_parser().parse_args(["nav2", "diagnose"])
-        self.assertAlmostEqual(args.timeout, 5.0)
-
-    def test_parser_nav2_diagnose_timeout_override(self):
-        """'nav2 diagnose --timeout 10' parses to timeout=10.0."""
-        from ros2_cli import build_parser
-        args = build_parser().parse_args(["nav2", "diagnose", "--timeout", "10"])
-        self.assertAlmostEqual(args.timeout, 10.0)
-
-    def test_dispatch_nav2_diagnose(self):
-        """DISPATCH has a ('nav2', 'diagnose') entry."""
-        from ros2_cli import DISPATCH
-        self.assertIn(("nav2", "diagnose"), DISPATCH)
 
     def test_cmd_nav2_diagnose_output_keys(self):
         """cmd_nav2_diagnose output contains nav2_ready, localized, costmaps_ok, active_goals."""

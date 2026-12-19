@@ -42,7 +42,7 @@ Every base command with a linear velocity checks the whole path it is about to s
 | `references/` | `RULES-*.md` (conduct, preflight, motion, diagnostics, intent map), `GUIDES.md`, `PROFILE.md`, `EXAMPLES.md`, generated `COMMANDS.md` |
 | `scripts/` | `ros2_cli.py` (the only entry point: parser and dispatch), `gen_commands_doc.py` (regenerates `COMMANDS.md`), `discord_tools.py`, and the `ros2skill/` package |
 | `scripts/ros2skill/` | `core/` (shared helpers, safety policy, pre-motion check, `snapshot`/`look`, doctor, notes), `ros/` (topics, nodes, services, actions, parameters, controllers, lifecycle, components, packages, bags, logs), `motion/` (motion core, obstacle stop, `plan`), `vision/` (`follow`), `nav/` (Nav2, missions, TF), `profile/` (robot profile, obstacle sensing, capabilities), `process/` (launch, run, Foxglove, ROS daemon, safety watchdog), `fastd/` (the fast daemon and the moves it hosts); `paths.py` has every path the skill uses |
-| `tests/` | Unit tests, evals (`tests/evals/`), opt-in live and smoke tests |
+| `tests/` | Unit tests, evals (`tests/evals/`), opt-in smoke tests |
 
 Generated at runtime inside the skill directory (gitignored): `.artifacts/` (captures, missions, places), `.presets/` (parameter presets, `safety.json`), `.profiles/` (profiles; a scan that runs in the background leaves `scan.log` there), `.fastd/`.
 
@@ -54,7 +54,6 @@ python3 -m pytest tests/ -q                      # unit tests; ROS-dependent one
 pytest tests/test_sim_smoke.py --sim             # read-only smoke tests against a running graph (sim:=true or the robot)
 ROS2_SIM_MOTION=1 pytest tests/test_sim_smoke.py --sim   # also a 0.1 m closed-loop move and an estop interrupt
 tests/sim_ci.sh                                  # launches lekiwi_ros2 sim:=true and runs the smoke tests (CI: .github/workflows/sim.yml; it rewrites the profile, so it refuses on a machine with one unless SIM_CI_FORCE=1)
-pytest tests/test_live_validation.py --live      # drives the real robot
 ```
 
 After changing a command's flags, run `python3 scripts/gen_commands_doc.py` (a test fails if `COMMANDS.md` is stale).

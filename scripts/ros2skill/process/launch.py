@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import shlex
 import tempfile
 
@@ -31,6 +32,7 @@ from ros2skill.core.utils import (
 # self-contained.  cmd_launch_foxglove delegates here so that
 # ``launch foxglove`` remains a supported alias.
 from ros2skill.process.foxglove import cmd_foxglove_start as cmd_launch_foxglove  # noqa: E402
+from ros2skill.core.memory import remember_configuration
 from ros2skill.paths import PRESETS_DIR, LAUNCH_SCRIPTS_DIR
 
 
@@ -99,6 +101,11 @@ def _find_duplicate_launch(package, launch_file_basename):
     return None
 
 
+def _parse_show_arguments(text):
+    """Argument names from ``ros2 launch --show-arguments``: quoted lines, indented up to four spaces, ending in a colon."""
+    return list(dict.fromkeys(re.findall(r"^ {0,4}'([^'\s]+)':\s*$", text, flags=re.M)))
+
+
 def _get_launch_arguments(package, launch_file):
     """Get available launch arguments from a launch file.
     
@@ -135,23 +142,7 @@ def _get_launch_arguments(package, launch_file):
     
     args = []
     if rc == 0 and stdout:
-        # Parse --show-args output.  ROS 2 Humble+ format:
-        #   Arguments for the launch file:
-        #   'arg_name':
-        #       default: 'value'
-        #       description: '...'
-        # Indented lines are metadata; only unindented non-header lines are arg names.
-        for line in stdout.split('\n'):
-            # Use the RAW line for the indentation check (before any strip).
-            if not line or line[0] in (' ', '\t'):
-                continue
-            stripped = line.strip()
-            # Remove surrounding quotes and trailing colon: 'arg': → arg
-            arg = stripped.rstrip(':').strip("'\"")
-            # Skip the section header line
-            if arg and 'Arguments for the launch file' not in arg:
-                if arg not in args:
-                    args.append(arg)
+        args = _parse_show_arguments(stdout)
     
     _launch_args_cache[cache_key] = args
     return args
@@ -384,11 +375,18 @@ def cmd_launch_run(args):
     # having tmux execute it by path removes the second parsing pass
     # entirely — only the file path (which we control, not the user) is
     # ever embedded in a shell command line.
+    env_file = getattr(args, "env_file", None)
+    if env_file:
+        env_file = os.path.abspath(os.path.expanduser(env_file))
+        if not os.path.isfile(env_file):
+            return output({"error": f"--env-file not found: {env_file}"})
     scripts_dir = str(LAUNCH_SCRIPTS_DIR)
     os.makedirs(scripts_dir, exist_ok=True)
     script_lines = ["#!/bin/bash", "set -e", "exec 2>&1"]
     if ws_path:
         script_lines.append(f"source {shlex.quote(ws_path)}")
+    if env_file:
+        script_lines.append(f"set -a; source {shlex.quote(env_file)}; set +a")
     script_lines.append(launch_cmd)
     fd, script_path = tempfile.mkstemp(prefix=f"{session_name}_", suffix=".sh", dir=scripts_dir)
     with os.fdopen(fd, "w") as f:
@@ -412,7 +410,7 @@ def cmd_launch_run(args):
     status = "running" if is_alive else "crashed"
     
     # Get PID if available
-    pid_cmd = f"tmux list-panes -t {session_name} -F '{{{{pane_pid}}}}' 2>/dev/null | head -1"
+    pid_cmd = f"tmux list-panes -t {session_name} -F '#{{pane_pid}}' 2>/dev/null | head -1"
     pid_output, _, _ = run_cmd(pid_cmd)
     
     result = {
@@ -450,12 +448,21 @@ def cmd_launch_run(args):
         "launch_args": launch_args,
         "params": params_str,
         "config_path": config_path,
+        "env_file": env_file,
         "preset": preset_name,
         "command": launch_cmd,
         "script_path": script_path,
         "purpose": getattr(args, "purpose", "operate"),
         "started_by": "skill",
     })
+
+    if is_alive and getattr(args, "purpose", "operate") != "test":
+        try:
+            note = remember_configuration("launch", package, os.path.basename(launch_path), launch_args, env_file)
+            if note:
+                result["note_added"] = note["text"]
+        except OSError:
+            pass
     
     output(result)
     return result
@@ -633,6 +640,8 @@ def cmd_launch_restart(args):
             # original run — do not re-apply them or they will be doubled.
             'params': None,
             'config_path': metadata.get("config_path"),
+            'env_file': metadata.get("env_file"),
+            'purpose': metadata.get("purpose", "operate"),
             'preset': None,
         })()
 

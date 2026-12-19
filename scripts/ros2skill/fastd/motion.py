@@ -195,7 +195,7 @@ def try_serve(command, sub, args):
         served = stop_robot(getattr(args, "verify_odom_topic", None), getattr(args, "verify_timeout", 5.0),
                             getattr(args, "velocity_threshold", 0.01))
         return dict(served, interrupted=owner.get("command")) if served is not None and owner else served
-    if (command, sub) == ("preflight", "motion"):
+    if (command, sub) == ("preflight", "motion") and args.controller:
         params = {"controller": args.controller, "odom_topic": args.odom_topic, "source": getattr(args, "source", "teleop"),
                   "controller_manager": args.controller_manager, "timeout": args.timeout,
                   "stationary_timeout": args.stationary_timeout, "velocity_threshold": args.velocity_threshold,

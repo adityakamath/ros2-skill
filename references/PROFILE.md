@@ -129,7 +129,9 @@ Load this file when you need to look up a specific profile field name, understan
 
 **Concurrent writers.** Profile files are written under `.profiles/.lock`. A scan takes what a person stored (annotations, `obstacle_overrides`, `camera_rotation_overrides`, `safety_overrides`) from the file as it is when the new profile is written, so a `profile set-obstacle` or `profile annotate` made during a scan is kept. `profile annotate`, `set-camera-rotation`, `set-safety-overlay`, `set-context` and `set-obstacle` edit the latest profile, and the daemon's live-source merge cannot overwrite them.
 
-**Odometry topic.** `odom_topic` is the `odom<N>` fusion input, else `odom_frame_ids.odom_topic`; an `imu0`/`pose0`/`twist0` input is never used, whatever it is called.
+**Conditional controllers.** `conditional_controllers` maps a controller that is only spawned inside a launch `if` to that condition; do not expect it to be loaded.
+
+**Odometry topic.** In `profile context`, `odom_topic` is the configured filtered (EKF) output and `odom_fallback_topic` the raw one; `plan`, `braking` and e-stop release use the filtered one only while it is published. The raw topic is the `odom<N>` fusion input, else `odom_frame_ids.odom_topic`; an `imu0`/`pose0`/`twist0` input is never used, whatever it is called.
 
 ## Robot Types
 

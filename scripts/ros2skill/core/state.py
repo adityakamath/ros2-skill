@@ -55,12 +55,13 @@ class StateReader:
                      for s in services]
 
     def finish(self, timeout=2.0):
+        from ros2skill.core.utils import spin_node
         import rclpy
 
         end = time.time() + timeout
         try:
             while time.time() < end:
-                rclpy.spin_once(self.node, timeout_sec=0.05)
+                spin_node(self.node, 0.05)
                 if all(len(v) >= 2 for v in self.events.values()):
                     break
         finally:

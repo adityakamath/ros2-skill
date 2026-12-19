@@ -54,7 +54,7 @@ CLI profile annotate "<why>" --name <robot>
 
 ## Safety policy
 
-Stored in `.presets/safety.json` and enforced before `topics publish`, `publish-sequence`, `publish-until` and `nav2 go`. Defaults (when no file exists): velocity limits on and rejecting (0.5 m/s linear, 1.0 rad/s angular); geofence, command filter and heartbeat off.  Use `safety disable` / `safety enable` to turn checks off and on; there is no per-command bypass.
+Stored in `.presets/safety.json`. Velocity limits are enforced before `topics publish`, `publish-sequence` and `publish-until`. Defaults (when no file exists): velocity limits on and rejecting (0.5 m/s linear, 1.0 rad/s angular); geofence, command filter and heartbeat off.  Use `safety disable` / `safety enable` to turn checks off and on; there is no per-command bypass.
 
 ```bash
 CLI safety show
@@ -68,6 +68,10 @@ CLI safety reset --yes
 CLI safety heartbeat start [--timeout 5] [--poll 1]   # tmux watchdog; zeroes velocity if no ping within timeout (--on-timeout estop for the e-stop)
 CLI safety heartbeat ping|status|stop
 ```
+
+**Speed limit and Nav2.** After `safety set-velocity`, Nav2's `velocity_smoother` gets the same maximum, at once and again before each Nav2 motion (a stack restart forgets it); `safety reset` puts the smoother's own values back. A Nav2 goal is blocked when the limit cannot be applied. A gamepad or keyboard teleop node is not covered.
+
+**Geofence.** It holds for every motion this skill starts. Nav2 goals (`nav2 go`, waypoints, behavior trees, missions, `explore`) outside it are refused, and a goal is cancelled when its route takes the robot out. Velocity commands (`plan`, `publish*`, `follow`, `move-timed`) stop before the fence (`stopped_by: geofence`), with or without an obstacle stop, and may drive back in from outside. They need a TF pose in the fence's frame, else they do not start. It checks the robot's centre, not its footprint; it does not reach a gamepad or other nodes' motion.
 
 The heartbeat is for remote-control cases where the operator's connection may drop: something must `ping` at least once per timeout.
 

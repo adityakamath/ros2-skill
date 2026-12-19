@@ -50,7 +50,7 @@ A zero-error return means the request was delivered. It does not mean the effect
 | `params set` | `params describe` before (type, range, read-only), `params get` after |
 | `control switch-controllers` / `load` / `configure` | `control list-controllers` shows the expected state, and `list-hardware-components` is still `active` (an inactive component silently discards commands) |
 | `lifecycle set` | `lifecycle get` shows the expected state |
-| `actions send` | Always pass `--timeout`. Check `status`: SUCCEEDED means done, FAILED or CANCELED is a failure (Rule 7). On a hang, `actions cancel <goal_id>` and diagnose. Never orphan a goal. A navigation goal with no feedback progress for 10 s is stuck: cancel it. |
+| `actions send` | Always pass `--timeout`. Check `status_name`: SUCCEEDED means done; ABORTED or CANCELED returns `success: false` (Rule 7). A `tf lookup` with a `warning` (old `age_s`) is not the current pose. On a hang, `actions cancel <goal_id>` and diagnose. Never orphan a goal. A navigation goal with no feedback progress for 10 s is stuck: cancel it. |
 | `services call` | Inspect the response (`success`, `status`, `error`) and treat an indicated failure as one |
 | `topics publish` (state change) | `topics subscribe <t> --max-messages 1 --timeout 3` or `topics hz` |
 | `estop` | Odom `linear.x/y` and `angular.z` all < 0.01 within 5 s (10 s above 20 kg). Otherwise this is a **critical failure**: stop everything and report that the controller or topic may be offline. |

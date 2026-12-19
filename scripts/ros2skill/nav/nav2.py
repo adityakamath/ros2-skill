@@ -17,16 +17,21 @@ Nav2 lifecycle state IDs (lifecycle_msgs/msg/State):
   0 = UNKNOWN, 1 = UNCONFIGURED, 2 = INACTIVE, 3 = ACTIVE, 4 = FINALIZED
 """
 
+import contextlib
+import glob
 import json
 import math
 import os
 import pathlib
+import re
 import signal
+import struct
 import subprocess
 import sys
 import threading
 import time
 import uuid
+import zlib
 from typing import Optional
 
 import rclpy
@@ -37,6 +42,7 @@ from ros2skill.core.utils import (
     ROS2CLI, call_ros_service, get_action_type, get_msg_type, get_srv_type, msg_to_dict, dict_to_msg,
     output, ros2_context, spin_until, uninterruptible,
 )
+from ros2skill.core.safety import active_geofence, geofence_excess, geofence_goal_blocker
 from ros2skill.paths import ARTIFACTS_DIR, module_command, module_env
 
 # Default action server name for NavigateToPose.
@@ -47,6 +53,7 @@ _NAV_TIMEOUT = 120.0
 
 _MISSION_DIR = ARTIFACTS_DIR / "missions"
 from ros2skill.core.memory import PLACE_DIR as _PLACE_DIR  # noqa: E402  (shared with `plan`, which must not import rclpy)
+_BT_DIR = ARTIFACTS_DIR / "bt"
 
 
 # ---------------------------------------------------------------------------
@@ -120,8 +127,25 @@ def _action_client(node, action_class, name):
     return clients[(name, action_class)]
 
 
+def _fence_watch(frame):
+    """``(feedback callback, breaches)`` that notes the robot leaving the geofence; ``(None, [])`` without one."""
+    gf = active_geofence()
+    if gf is None or gf.get("on_violation", "reject") != "reject" or frame != gf.get("frame_id", "map"):
+        return None, []
+    closest, breach = [], []
+
+    def watch(feedback):
+        p = feedback.current_pose.pose.position
+        excess = geofence_excess(p.x, p.y, gf)
+        if closest and excess > closest[0]:   # further out than before: coming back in is allowed
+            breach.append((round(p.x, 2), round(p.y, 2)))
+        closest[:] = [min(excess, closest[0]) if closest else excess]
+
+    return watch, breach
+
+
 def _send_navigate_to_pose(node, action_class, action_name, goal_dict,
-                            timeout, collect_feedback=False, cancelled=None):
+                            timeout, collect_feedback=False, cancelled=None, on_feedback=None):
     """Send one NavigateToPose goal and block until result or timeout.
 
     Returns (success: bool, status: int, result_dict: dict, feedback_msgs: list).
@@ -138,15 +162,28 @@ def _send_navigate_to_pose(node, action_class, action_name, goal_dict,
 
     feedback_msgs = []
     feedback_lock = threading.Lock()
+    watch, breach = _fence_watch(goal_dict.get("pose", {}).get("header", {}).get("frame_id", "map"))
+    if watch:
+        caller_feedback, caller_cancelled = on_feedback, cancelled
+
+        def on_feedback(feedback):
+            watch(feedback)
+            if caller_feedback:
+                caller_feedback(feedback)
+
+        def cancelled():
+            return bool(breach) or bool(caller_cancelled and caller_cancelled())
 
     def _fb_cb(fb_msg):
+        if on_feedback:
+            on_feedback(fb_msg.feedback)
         if collect_feedback:
             with feedback_lock:
                 feedback_msgs.append(msg_to_dict(fb_msg.feedback))
 
     future = client.send_goal_async(
         goal_msg,
-        feedback_callback=_fb_cb if collect_feedback else None,
+        feedback_callback=_fb_cb if collect_feedback or on_feedback else None,
     )
 
     def _late_goal():  # interrupted while the goal was being accepted: cancel it if it was
@@ -167,8 +204,13 @@ def _send_navigate_to_pose(node, action_class, action_name, goal_dict,
 
     result_future = goal_handle.get_result_async()
 
-    spin_until(node, result_future, time.time() + timeout, on_cancel=lambda: _cancel_goal_and_halt(node, goal_handle),
-               cancelled=cancelled)
+    try:
+        spin_until(node, result_future, time.time() + timeout, on_cancel=lambda: _cancel_goal_and_halt(node, goal_handle),
+                   cancelled=cancelled)
+    except KeyboardInterrupt:
+        if breach:
+            raise RuntimeError(f"stopped at the geofence, at {breach[0]}: the goal was cancelled and velocity zeroed") from None
+        raise
 
     if not result_future.done():
         result_future.cancel()
@@ -422,6 +464,43 @@ def _settled_odom(node):
     return _odom_pose(node)
 
 
+def _tf_pose(node, frame, timeout=2.0):
+    """``(x, y, yaw_deg)`` of the robot base in *frame* from TF, or None."""
+    listener = None
+    try:
+        import tf2_ros
+
+        from ros2skill.profile.profile import load_profile_summary
+        frames = (load_profile_summary(readonly=True) or {}).get("tf_frames") or {}
+        base = frames.get("base_frame") or "base_footprint"
+        buffer = tf2_ros.Buffer()
+        listener = tf2_ros.TransformListener(buffer, node, spin_thread=False)
+        end = time.time() + timeout
+        while time.time() < end:
+            rclpy.spin_once(node, timeout_sec=0.05)
+            if buffer.can_transform(frame, base, rclpy.time.Time()):
+                found = buffer.lookup_transform(frame, base, rclpy.time.Time()).transform
+                at, q = found.translation, found.rotation
+                yaw = math.degrees(math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
+                return float(at.x), float(at.y), yaw
+        return None
+    except Exception:
+        return None
+    finally:
+        if listener is not None:
+            with contextlib.suppress(Exception):
+                listener.unregister()
+
+
+def _odom_in_goal_frame(start_odom, end_odom, start_pose):
+    """The settled odometry end position in the goal frame: the two frames differ by a shift and a turn."""
+    p, q = start_pose["position"], start_pose.get("orientation") or {}
+    yaw = math.atan2(2 * (q.get("w", 1.0) * q.get("z", 0.0)), 1 - 2 * q.get("z", 0.0) ** 2)
+    turn = yaw - math.radians(start_odom[2])
+    dx, dy = end_odom[0] - start_odom[0], end_odom[1] - start_odom[1]
+    return (p["x"] + dx * math.cos(turn) - dy * math.sin(turn), p["y"] + dx * math.sin(turn) + dy * math.cos(turn))
+
+
 def _wrap_deg(a):
     return (a + 180.0) % 360.0 - 180.0
 
@@ -466,14 +545,60 @@ def _input_blocker(node):
 
 
 def _motion_blocker(node=None):
-    """Why a direct Nav2 motion must not start: the twist switch is on teleop, or the battery is below the built-in gate."""
+    """Why a direct Nav2 motion must not start: the twist switch is on teleop, the battery is below the built-in gate, or
+    Nav2 cannot be held to the speed limit."""
     from ros2skill.core.preflight import motion_battery_blocker
-    return (_input_blocker(node) if node is not None else None) or motion_battery_blocker(node)
+    blocked = (_input_blocker(node) if node is not None else None) or motion_battery_blocker(node)
+    if blocked or node is None:
+        return blocked
+    from ros2skill.nav.speed_limit import sync_nav2_speed
+    speed = sync_nav2_speed(node)
+    if speed and not speed["applied"]:
+        return {"error": f"speed limit not applied to Nav2 ({speed['reason']}). Ask the user, or remove it: safety reset --yes",
+                "blocked": True}
+    return None
+
+
+def _settle_heading(node, frame, goal_deg, timeout, cancelled=None):
+    """Turn to the goal heading when Nav2 arrived facing elsewhere (some planners ignore it). Returns the heading report."""
+    tolerance, source = _check_tolerance(None, "yaw_goal_tolerance", ROTATE_TOLERANCE_DEG,
+                                         lambda rad: round(math.degrees(rad), 1))
+    pose = _tf_pose(node, frame)
+    if not pose or len(pose) < 3:
+        return {"verified": False, "reason": "no pose from TF"}
+    error = _wrap_deg(goal_deg - pose[2])
+    turns, problem = 0, None
+    for _ in range(math.ceil(abs(error) / tolerance)):   # each turn must improve on the last, so this many is plenty
+        if abs(error) <= tolerance:
+            break
+        turn = rotate_run(node, {"degrees": round(error, 1), "timeout": timeout, "tolerance": None}, cancelled)
+        if not turn.get("success"):
+            problem = turn.get("error")
+            break
+        turns += 1
+        pose = _tf_pose(node, frame) or pose
+        before, error = error, _wrap_deg(goal_deg - pose[2])
+        if abs(error) >= abs(before):
+            break
+    return {"goal_deg": goal_deg, "end_deg": round(pose[2], 1), "error_deg": round(error, 1), "tolerance_deg": tolerance,
+            "tolerance_source": source, "within_tolerance": abs(error) <= tolerance, "correction_turns": turns,
+            **({"correction_failed": problem} if problem else {})}
+
+
+def _check_heading(out, node, frame, goal_deg, timeout, cancelled=None):
+    out["heading"] = _settle_heading(node, frame, goal_deg, timeout, cancelled)
+    if out["heading"].get("within_tolerance") is False:
+        out["success"] = False
+        out["error"] = out["warning"] = (f"at the goal, but facing {abs(out['heading']['error_deg'])} deg off the "
+                                         f"requested heading")
 
 
 def navigate_run(node, params, cancelled=None):
     """One ``nav2 go`` on *node* (a command's own, or the fast daemon's kept one). Returns the command's JSON dict."""
     blocked = _motion_blocker(node)
+    if blocked:
+        return blocked
+    blocked = geofence_goal_blocker([(params["x"], params["y"])], params["frame"])
     if blocked:
         return blocked
     action_name = params.get("action") or _NAV2_ACTION
@@ -483,11 +608,15 @@ def navigate_run(node, params, cancelled=None):
                          "is nav2_msgs installed and sourced?"}
     goal_dict = _build_nav2_goal(params["x"], params["y"], params.get("yaw"), params["frame"])
     if params.get("bt"):
-        from ros2skill.nav.bt import validate_tree
+        from ros2skill.nav.bt import literal_goals, tree_file, validate_tree
         check = validate_tree(params["bt"])
         if not check["valid"]:
             return {"error": "behavior tree refused, nothing sent", "behavior_tree": check}
-        goal_dict["behavior_tree"] = check["path"]
+        xml = pathlib.Path(check["path"]).read_text(encoding="utf-8")
+        blocked = geofence_goal_blocker(literal_goals(xml), params["frame"])
+        if blocked:
+            return blocked
+        goal_dict["behavior_tree"] = str(tree_file(_BT_DIR, pathlib.Path(check["path"]).stem, xml))
     collect_feedback = bool(params.get("feedback"))
     start_odom = _odom_pose(node)
     success, status, result_dict, feedback_msgs = _send_navigate_to_pose(
@@ -502,23 +631,32 @@ def navigate_run(node, params, cancelled=None):
         out["error"] = f"Navigation {_status_name(status).lower()} (status {status})"
     if result_dict:
         out["result"] = result_dict
-    if success and params["frame"] == "map":   # Nav2's own pose in the goal frame; odometry is in another frame
-        poses = [m["current_pose"]["pose"]["position"] for m in feedback_msgs if m.get("current_pose")]
+    if success and params["frame"] == "map":   # the pose in the goal frame; odometry is in another frame
+        poses = [m["current_pose"]["pose"] for m in feedback_msgs if m.get("current_pose")]
         end_odom = _settled_odom(node)
-        end_xy = (poses[-1]["x"], poses[-1]["y"]) if poses else None
-        if poses and start_odom and end_odom:   # the last feedback is from before the base settled: use the settled odometry, offset into the map frame
-            end_xy = (end_odom[0] + poses[0]["x"] - start_odom[0], end_odom[1] + poses[0]["y"] - start_odom[1])
+        # TF holds where the settled base is in the map. Without it: the settled odometry moved into the map frame,
+        # else the last feedback, which is from before the base settled.
+        end_xy, pose_source = _tf_pose(node, params["frame"]), "tf"
+        if end_xy is None and poses and start_odom and end_odom:
+            end_xy, pose_source = _odom_in_goal_frame(start_odom, end_odom, poses[0]), "odometry"
+        if end_xy is None and poses:
+            end_xy, pose_source = (poses[-1]["position"]["x"], poses[-1]["position"]["y"]), "feedback"
         tolerance, source = _check_tolerance(params.get("tolerance"), "xy_goal_tolerance", GO_TOLERANCE_M)
         check = verify_position(None, end_xy, (params["x"], params["y"]), tolerance)
         if check is None:
             out["odometry"] = {"verified": False, "reason": "no pose feedback from Nav2"}
         else:
             check["tolerance_source"] = source
+            check["pose_source"] = pose_source
             if start_odom and end_odom:
                 check["odom_moved_m"] = round(math.hypot(end_odom[0] - start_odom[0], end_odom[1] - start_odom[1]), 3)
             out["odometry"] = check
             if not check["within_tolerance"]:
-                out["warning"] = (f"ended {check['error_m']} m from the goal, outside the {check['tolerance_m']} m tolerance")
+                out["success"] = False
+                out["error"] = out["warning"] = (
+                    f"ended {check['error_m']} m from the goal, outside the {check['tolerance_m']} m tolerance")
+        if params.get("yaw") is not None and out["success"]:
+            _check_heading(out, node, params["frame"], params["yaw"], params["timeout"], cancelled)
     if collect_feedback:
         out["feedback_msgs"] = feedback_msgs
     return out
@@ -612,12 +750,104 @@ _NAV2_CANCEL_ACTIONS = ("/navigate_to_pose", "/navigate_through_poses", "/follow
                         "/spin", "/backup", "/drive_on_heading", "/wait")
 
 
+_ARRIVE_M = 0.35   # feedback pose this close to a goal counts it as reached
+
+
+def _track_arrivals(goals, tally):
+    """Feedback callback: count goals in route order; a goal passed over (keep-going) counts as missed."""
+    def on_feedback(feedback):
+        p = feedback.current_pose.pose.position
+        for ahead in range(max(1, len(goals) - 1)):   # not the goal just reached
+            x, y = goals[(tally["next"] + ahead) % len(goals)]
+            if math.hypot(p.x - x, p.y - y) <= _ARRIVE_M:
+                tally["reached"] += 1
+                tally["missed"] += ahead
+                tally["next"] += ahead + 1
+                return
+    return on_feedback
+
+
+def run_tree(entries, repeat=1, retries=2, keep_going=False, frame="map", step_timeout=_NAV_TIMEOUT, duration=None,
+             action_name=_NAV2_ACTION, name="run", dry_run=False):
+    """Build a tree from *entries*, check it, and run it as one NavigateToPose goal. Returns the command's JSON dict."""
+    from ros2skill.nav.bt import build_tree, parse_steps, tree_file, validate_tree
+    try:
+        steps = parse_steps(entries, _list_places())
+    except ValueError as e:
+        return {"error": f"Invalid step: {e}"}
+    goals = [(s[1], s[2]) for s in steps if s[0] == "go"]
+    if repeat != 1 and len(goals) == 1:
+        return {"error": "A loop needs at least two waypoints"}
+    blocked = None if dry_run else geofence_goal_blocker(goals, frame)
+    if blocked:
+        return blocked
+    path = tree_file(_BT_DIR, name, build_tree(steps, repeat, retries, keep_going, frame))
+    check = validate_tree(str(path), generated=True)
+    if not check["valid"] or dry_run:
+        return check
+
+    action_class = get_action_type("nav2_msgs/action/NavigateToPose")
+    if not action_class:
+        return {"error": "Cannot load nav2_msgs/action/NavigateToPose — is nav2_msgs installed and sourced?"}
+    goal = _build_nav2_goal(*(goals[-1] if goals else (0.0, 0.0)), None, frame)   # the tree holds the real goals
+    goal["behavior_tree"] = check["path"]
+    timeout = duration or (86400.0 if repeat < 0 else step_timeout * len(steps) * repeat)
+    tally = {"reached": 0, "missed": 0, "next": 0}
+    out = {"action": action_name, "behavior_tree": check["path"], "repeat": repeat}
+    try:
+        with ros2_context():
+            node = ROS2CLI()
+            blocked = _motion_blocker(node)
+            if blocked:
+                return blocked
+            success, status, result, _ = _send_navigate_to_pose(
+                node, action_class, action_name, goal, timeout, on_feedback=_track_arrivals(goals, tally) if goals else None)
+            out.update({"success": success, "status": status, "status_name": _status_name(status)})
+            if not success:
+                out["error"] = f"Navigation {_status_name(status).lower()} (status {status})"
+                out.update({k: result[k] for k in ("error_code", "error_msg") if result.get(k)})
+            elif steps and steps[-1][0] == "go" and frame == "map":
+                _settled_odom(node)
+                check_xy = verify_position(None, _tf_pose(node, frame), goals[-1], *(_check_tolerance(None, "xy_goal_tolerance", GO_TOLERANCE_M)[:1]))
+                if check_xy:
+                    out["odometry"] = check_xy
+                    if not check_xy["within_tolerance"]:
+                        out["success"] = False
+                        out["error"] = out["warning"] = f"ended {check_xy['error_m']} m from the last goal"
+                if steps[-1][3] is not None and repeat == 1 and out["success"]:
+                    _check_heading(out, node, frame, float(steps[-1][3]), step_timeout)
+    except KeyboardInterrupt:   # `stop`, Ctrl-C or SIGTERM: the goal is already cancelled and the base zeroed
+        if repeat == 1:
+            raise
+        out["stopped_by"] = "stop"
+    except RuntimeError as e:
+        if duration and str(e).startswith("Navigation timeout"):
+            out["stopped_by"] = "duration"
+        else:
+            out["error"] = str(e)
+    except Exception as e:
+        out["error"] = str(e)
+    if goals:
+        if out.get("success") and repeat == 1 and not keep_going:   # the tree only succeeds when every goal did
+            tally.update(reached=len(goals), missed=0)
+        out["waypoints"] = {"per_round": len(goals), "reached": tally["reached"], "missed": tally["missed"],
+                            "rounds": (tally["reached"] + tally["missed"]) // len(goals)}
+    return out
+
+
 def cmd_nav2_bt(args):
-    """``nav2 bt validate FILE``: check a behavior tree without sending it."""
-    if getattr(args, "bt_subcommand", None) != "validate":
-        return output({"error": "Usage: nav2 bt validate FILE"})
-    from ros2skill.nav.bt import validate_tree
-    output(validate_tree(args.file))
+    """``nav2 bt validate FILE`` checks a tree; ``nav2 bt build|run STEP...`` makes one from steps (``run`` drives it)."""
+    sub = getattr(args, "bt_subcommand", None)
+    if sub == "validate":
+        from ros2skill.nav.bt import validate_tree
+        return output(validate_tree(args.file))
+    if sub not in ("build", "run"):
+        return output({"error": "Usage: nav2 bt validate FILE | build STEP... | run STEP..."})
+    repeat = -1 if args.forever or args.duration else args.repeat
+    if repeat == 0 or repeat < -1:
+        return output({"error": "--repeat must be 1 or more"})
+    output(run_tree(args.steps, repeat, args.retries, args.keep_going, args.frame, args.timeout, args.duration,
+                    name=args.name, dry_run=sub == "build"))
 
 
 def cmd_nav2_cancel(args):
@@ -738,93 +968,50 @@ def cmd_nav2_status(args):
 
 
 def cmd_nav2_go_waypoints(args):
-    """Navigate through a sequence of waypoints by chaining NavigateToPose goals.
-
-    NavigateThroughPoses is not configured on lekiwi_ros2, so this command
-    chains repeated NavigateToPose calls instead.
-    """
-    blocked = _motion_blocker()
-    if blocked:
-        return output(blocked)
-    waypoints_raw = getattr(args, "waypoints", [])
-
-    if not waypoints_raw:
+    """Drive through waypoints as one behavior tree goal (NavigateThroughPoses is not configured on lekiwi_ros2)."""
+    waypoints = getattr(args, "waypoints", [])
+    if not waypoints:
         return output({"error": "At least one waypoint is required (format: 'x,y')"})
-
-    try:
-        waypoints = _parse_waypoints(waypoints_raw)
-    except ValueError as e:
-        return output({"error": f"Invalid waypoint: {e}"})
-
-    action_name = getattr(args, "action", _NAV2_ACTION)
+    loops = getattr(args, "loops", None) or 0
+    duration = getattr(args, "duration", None) or None
+    loop = bool(getattr(args, "loop", False) or loops or duration)
+    if loop and len(waypoints) < 2:
+        return output({"error": "A loop needs at least two waypoints"})
     yaw = getattr(args, "yaw", None)
-    frame = getattr(args, "frame", "map")
-    timeout = args.timeout
-    stop_on_failure = getattr(args, "stop_on_failure", True)
+    entries = [w if yaw is None else _with_yaw(w, yaw) for w in waypoints]
+    out = run_tree(entries, repeat=(loops or -1) if loop else 1, keep_going=not getattr(args, "stop_on_failure", True),
+                   frame=getattr(args, "frame", "map"), step_timeout=args.timeout, duration=duration,
+                   action_name=getattr(args, "action", _NAV2_ACTION), name="patrol" if loop else "waypoints")
+    output(out)
 
-    action_class = get_action_type("nav2_msgs/action/NavigateToPose")
-    if not action_class:
-        return output({
-            "error": f"Cannot load nav2_msgs/action/NavigateToPose "
-                     f"(needed for {action_name}) — "
-                     "is nav2_msgs installed and sourced?",
-        })
 
-    results = []
-    try:
-        with ros2_context():
-            node = ROS2CLI()
+def _with_yaw(entry, yaw):
+    """``--yaw`` for an ``x,y`` waypoint or a saved place."""
+    place = next((p for p in _list_places() if p["name"].lower() == entry.lower()), None)
+    return f"{place['x']},{place['y']},{yaw}" if place else f"{entry},{yaw}"
 
-            for i, (x, y) in enumerate(waypoints):
-                goal_dict = _build_nav2_goal(x, y, yaw, frame)
-                wp_out = {
-                    "waypoint_index": i,
-                    "x": x,
-                    "y": y,
-                    "frame": frame,
-                }
-                if yaw is not None:
-                    wp_out["yaw_deg"] = yaw
 
-                try:
-                    success, status, _, _ = _send_navigate_to_pose(
-                        node, action_class, action_name, goal_dict, timeout
-                    )
-                    wp_out.update({
-                        "success": success,
-                        "status": status,
-                        "status_name": _status_name(status),
-                    })
-                    if not success:
-                        wp_out["error"] = (
-                            f"Navigation {_status_name(status).lower()} "
-                            f"(status {status})"
-                        )
-                except Exception as e:
-                    wp_out.update({"success": False, "error": str(e)})
+def _publish_initial_pose(node, x, y, yaw_deg, frame):
+    """AMCL's initial pose, sent three times."""
+    from geometry_msgs.msg import PoseWithCovarianceStamped
 
-                results.append(wp_out)
+    q = _yaw_to_quaternion(yaw_deg)
+    pub = node.create_publisher(PoseWithCovarianceStamped, "/initialpose", 10)
 
-                if not wp_out.get("success") and stop_on_failure:
-                    break
+    msg = PoseWithCovarianceStamped()
+    msg.header.frame_id = frame
+    msg.pose.pose.position.x = float(x)
+    msg.pose.pose.position.y = float(y)
+    msg.pose.pose.position.z = 0.0
+    msg.pose.pose.orientation.x = q["x"]
+    msg.pose.pose.orientation.y = q["y"]
+    msg.pose.pose.orientation.z = q["z"]
+    msg.pose.pose.orientation.w = q["w"]
 
-    except Exception as e:
-        return output({"error": str(e), "results": results})
-
-    succeeded = sum(1 for r in results if r.get("success"))
-    failed = sum(1 for r in results if not r.get("success"))
-    total = len(waypoints)
-    completed = len(results)
-
-    output({
-        "action": action_name,
-        "total_waypoints": total,
-        "completed": completed,
-        "succeeded": succeeded,
-        "failed": failed,
-        "stopped_early": completed < total,
-        "results": results,
-    })
+    # Publish 3 times; brief spin between sends.
+    for _ in range(3):
+        pub.publish(msg)
+        rclpy.spin_once(node, timeout_sec=0.05)
 
 
 def cmd_nav2_initial_pose(args):
@@ -840,22 +1027,7 @@ def cmd_nav2_initial_pose(args):
 
         with ros2_context():
             node = ROS2CLI()
-            pub = node.create_publisher(PoseWithCovarianceStamped, "/initialpose", 10)
-
-            msg = PoseWithCovarianceStamped()
-            msg.header.frame_id = args.frame
-            msg.pose.pose.position.x = float(args.x)
-            msg.pose.pose.position.y = float(args.y)
-            msg.pose.pose.position.z = 0.0
-            msg.pose.pose.orientation.x = q["x"]
-            msg.pose.pose.orientation.y = q["y"]
-            msg.pose.pose.orientation.z = q["z"]
-            msg.pose.pose.orientation.w = q["w"]
-
-            # Publish 3 times; brief spin between sends.
-            for _ in range(3):
-                pub.publish(msg)
-                rclpy.spin_once(node, timeout_sec=0.05)
+            _publish_initial_pose(node, args.x, args.y, args.yaw, args.frame)
 
         output({
             "published": True,
@@ -936,6 +1108,67 @@ def _lifecycle_transition(node, node_name: str, transition_id: int,
     return True, "ok"
 
 
+def default_maps_dir(summary=None):
+    """``(directory, nested)`` for maps, independent of the current directory.
+
+    The ``maps`` directory the profile's occupancy maps already live in, else ``<workspace>/maps``, else the skill's own.
+    *nested* means a map is ``<directory>/<name>/map.yaml``, as those existing maps are."""
+    override = os.environ.get("ROS2_SKILL_MAPS_DIR")
+    if override:
+        return os.path.abspath(os.path.expanduser(override)), False
+    if summary is None:
+        try:
+            from ros2skill.profile.profile import load_profile_summary
+            summary = load_profile_summary(readonly=True) or {}
+        except Exception:
+            summary = {}
+    found = {}
+    for entry in summary.get("maps") or []:
+        parts = str(entry.get("path") or "").split(os.sep)
+        if entry.get("type") != "occupancy" or "maps" not in parts or "install" in parts:
+            continue
+        directory = os.sep.join(parts[:len(parts) - parts[::-1].index("maps")])
+        if os.path.isdir(directory):
+            found.setdefault(directory, []).append(parts[-1] == "map.yaml")
+    if found:
+        directory = max(sorted(found), key=lambda d: len(found[d]))
+        return directory, sum(found[directory]) * 2 > len(found[directory])
+    try:
+        from ros2skill.profile.profile import load_profile_record
+        workspace = (load_profile_record(readonly=True) or {}).get("workspace")
+    except Exception:
+        workspace = None
+    if workspace and os.path.isdir(workspace):
+        return os.path.join(workspace, "maps"), False
+    return str(ARTIFACTS_DIR / "maps"), False
+
+
+def _map_stem(name):
+    """The path, without extension, a map called *name* is saved to. A name with a ``/`` is a path of the user's own."""
+    stem = os.path.expanduser(name)
+    if stem.endswith((".yaml", ".pgm")):
+        stem = os.path.splitext(stem)[0]
+    if os.sep in stem:
+        return os.path.abspath(stem)
+    directory, nested = default_maps_dir()
+    return os.path.join(directory, stem, "map") if nested else os.path.join(directory, stem)
+
+
+def _find_map_yaml(name, maps_dir=None):
+    directory = maps_dir or default_maps_dir()[0]
+    name = os.path.expanduser(name)
+    for candidate in (name, name + ".yaml", os.path.join(directory, name + ".yaml"),
+                      os.path.join(directory, name, "map.yaml"), os.path.join(directory, name)):
+        if candidate.endswith(".yaml") and os.path.isfile(candidate):
+            return os.path.abspath(candidate)
+    return None
+
+
+def _map_label(yaml_path):
+    stem = os.path.splitext(os.path.basename(yaml_path))[0]
+    return os.path.basename(os.path.dirname(yaml_path)) if stem == "map" else stem
+
+
 def cmd_nav2_map_list(args):
     """List available maps.
 
@@ -948,39 +1181,23 @@ def cmd_nav2_map_list(args):
     import json as _json
     import os
 
-    maps_dir = getattr(args, "maps_dir", None) or "maps"
+    maps_dir = getattr(args, "maps_dir", None) or default_maps_dir()[0]
     maps: dict[str, dict] = {}
 
     # ---- Profile source (non-ROS, instant) ---------------------------------
-    profile_path = os.path.expanduser("~/.ros2_skill/.profiles/profile.json")
     try:
-        with open(profile_path) as f:
-            profile = _json.load(f)
-        for m in profile.get("summary", {}).get("maps", []):
-            stem = os.path.splitext(os.path.basename(m.get("image", m.get("name", ""))))[0]
-            if not stem:
-                stem = m.get("name", "")
-            maps[stem] = {
-                "name": stem,
-                "type": m.get("type", "occupancy"),
-                "resolution": m.get("resolution"),
-                "source": "profile",
-                "yaml": m.get("yaml") or m.get("name"),
-            }
-    except (FileNotFoundError, KeyError, Exception):
+        from ros2skill.profile.profile import load_profile_summary
+        for m in (load_profile_summary(readonly=True) or {}).get("maps", []):
+            path = m.get("path") or ""
+            if m.get("type") == "occupancy" and os.path.isfile(path):
+                maps[_map_label(path)] = {"name": _map_label(path), "type": "occupancy", "source": "profile", "yaml": path}
+    except Exception:
         pass
 
     # ---- Filesystem scan ---------------------------------------------------
-    if os.path.isdir(maps_dir):
-        for yaml_path in glob.glob(os.path.join(maps_dir, "*.yaml")):
-            stem = os.path.splitext(os.path.basename(yaml_path))[0]
-            if stem not in maps:
-                maps[stem] = {
-                    "name": stem,
-                    "type": "occupancy",
-                    "source": "filesystem",
-                    "yaml": yaml_path,
-                }
+    for yaml_path in glob.glob(os.path.join(maps_dir, "*.yaml")) + glob.glob(os.path.join(maps_dir, "*", "map.yaml")):
+        maps.setdefault(_map_label(yaml_path), {"name": _map_label(yaml_path), "type": "occupancy",
+                                                "source": "filesystem", "yaml": yaml_path})
 
     result = sorted(maps.values(), key=lambda m: m["name"])
     return output({
@@ -1001,11 +1218,16 @@ def cmd_nav2_map_save(args):
     ``/map_saver/save_map`` (Nav2 map_saver_server).  The saved files are
     ``<name>.yaml`` and ``<name>.pgm`` (or ``<name>.png``).
 
-    ``--name`` is the filename stem (default: ``map``).  Relative to the
-    current directory unless an absolute path is given.
+    ``--name`` is the map's name (default: ``map``); it is saved in the robot's maps directory
+    (``default_maps_dir``). A name with a ``/`` is used as a path.
     """
-    map_name = getattr(args, "name", None) or "map"
+    map_name = _map_stem(getattr(args, "name", None) or "map")
     timeout  = getattr(args, "timeout", 10.0)
+
+    try:
+        os.makedirs(os.path.dirname(map_name), exist_ok=True)
+    except OSError as e:
+        return output({"error": f"Cannot create the map directory: {e}"})
 
     try:
         with ros2_context():
@@ -1085,12 +1307,7 @@ def cmd_nav2_map_load(args):
     timeout  = getattr(args, "timeout", 10.0)
 
     # Resolve path
-    if not os.path.splitext(map_name)[1]:
-        map_name = map_name + ".yaml"
-    if not os.path.isabs(map_name):
-        if not os.path.exists(map_name) and os.path.exists(os.path.join("maps", map_name)):
-            map_name = os.path.join("maps", map_name)
-    map_name = os.path.abspath(map_name)
+    map_name = _find_map_yaml(map_name) or os.path.abspath(map_name if map_name.endswith(".yaml") else map_name + ".yaml")
 
     if not os.path.exists(map_name):
         return output({
@@ -1141,6 +1358,211 @@ def cmd_nav2_map_load(args):
         return output({"error": str(e)})
 
 
+def _read_map(yaml_path):
+    """``(pixels, resolution, (x, y, yaw) of the lower left corner)`` of a saved map; pixels[0] is the top row."""
+    import numpy as np
+    text = pathlib.Path(yaml_path).read_text(encoding="utf-8")
+    meta = dict(re.findall(r"^(\w+):\s*(.+?)\s*$", text, re.M))
+    image = os.path.join(os.path.dirname(yaml_path), meta["image"])
+    raw = pathlib.Path(image).read_bytes()
+    header = re.match(rb"P5\s+(?:#[^\n]*\n\s*)*(\d+)\s+(\d+)\s+(\d+)\s", raw)
+    if not header:
+        raise ValueError(f"{image} is not a binary PGM")
+    width, height = int(header[1]), int(header[2])
+    pixels = np.frombuffer(raw[header.end():header.end() + width * height], np.uint8).reshape(height, width)
+    origin = tuple(float(v) for v in meta["origin"].strip("[]").split(",")[:3])
+    return pixels, float(meta["resolution"]), origin
+
+
+def _png(pixels):
+    """A grey PNG of a 2D uint8 array, standard library only."""
+    height, width = pixels.shape
+    rows = b"".join(b"\x00" + pixels[y].tobytes() for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def _newest_map(maps_dir=None):
+    directory = maps_dir or default_maps_dir()[0]
+    found = glob.glob(os.path.join(directory, "*.yaml")) + glob.glob(os.path.join(directory, "*", "map.yaml"))
+    return max(found, key=os.path.getmtime) if found else None
+
+
+def cmd_nav2_map_show(args):
+    """Turn a saved map (default: the newest) into a PNG an agent can read and show."""
+    import numpy as np
+    name = getattr(args, "name", None)
+    maps_dir = getattr(args, "maps_dir", None)
+    path = _find_map_yaml(name, maps_dir) if name else _newest_map(maps_dir)
+    if not path:
+        return output({"error": f"No map found for '{name}'" if name else "No saved map found",
+                       "hint": "Use 'nav2 map list' to see available maps."})
+    try:
+        pixels, resolution, origin = _read_map(path)
+        scale = getattr(args, "scale", None) or max(1, 900 // max(pixels.shape))
+        picture = np.kron(pixels, np.ones((scale, scale), np.uint8))
+        out = ARTIFACTS_DIR / f"map_{_map_label(path)}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(_png(picture))
+    except (OSError, ValueError, KeyError) as e:
+        return output({"error": f"Cannot render {path}: {e}"})
+    height, width = pixels.shape
+    output({"success": True, "map": path, "image": str(out), "size_m": [round(width * resolution, 2), round(height * resolution, 2)],
+            "resolution": resolution, "origin": list(origin), "free_area_m2": round(float((pixels >= 250).sum()) * resolution ** 2, 1),
+            "hint": "Read `image` to see it: white is free, black is a wall, grey is unknown."})
+
+
+def match_scan(occupied, free, resolution, origin, points):
+    """Where in a map a scan was taken. *occupied*/*free* are bool grids with row 0 at *origin*'s y; *points* are the
+    scan's ``(x, y)`` in the base frame. Returns ``(best, runner_up)`` as ``(score, x, y, yaw)``; the score is the share
+    of points that land on a wall, and the runner-up is the best pose clearly apart from the best."""
+    import numpy as np
+    near = occupied.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            near |= np.roll(occupied, (dy, dx), (0, 1))
+    points = np.asarray(points, float)
+    height, width = near.shape
+
+    def score(xy, yaw, pts):
+        c, s = math.cos(yaw), math.sin(yaw)
+        turned = pts @ np.array([[c, s], [-s, c]])
+        world = xy[:, None, :] + turned[None, :, :]
+        col = np.floor((world[..., 0] - origin[0]) / resolution).astype(int)
+        row = np.floor((world[..., 1] - origin[1]) / resolution).astype(int)
+        inside = (col >= 0) & (col < width) & (row >= 0) & (row < height)
+        hit = np.zeros(inside.shape, bool)
+        hit[inside] = near[row[inside], col[inside]]
+        return hit.mean(axis=1)
+
+    step = max(1, int(round(0.2 / resolution)))
+    rows, cols = np.nonzero(free[::step, ::step])
+    if not len(rows):
+        return None, None
+    grid = np.column_stack(((cols * step + 0.5) * resolution + origin[0], (rows * step + 0.5) * resolution + origin[1]))
+    coarse = points[::max(1, len(points) // 90)]
+    found = []
+    for degrees in range(-180, 180, 5):
+        scores = score(grid, math.radians(degrees), coarse)
+        for i in np.argsort(scores)[-5:]:
+            found.append((float(scores[i]), float(grid[i, 0]), float(grid[i, 1]), math.radians(degrees)))
+    found.sort(reverse=True)
+    fine = points[::max(1, len(points) // 180)]
+    offsets = np.arange(-0.12, 0.13, 0.04)
+    refined = []
+    for _score, x, y, yaw in found[:40]:
+        xy = np.array([(x + dx, y + dy) for dx in offsets for dy in offsets])
+        for turn in np.radians(np.arange(-4, 4.5, 1.0)):
+            scores = score(xy, yaw + turn, fine)
+            i = int(np.argmax(scores))
+            refined.append((float(scores[i]), float(xy[i, 0]), float(xy[i, 1]), math.remainder(yaw + turn, math.tau)))
+    refined.sort(reverse=True)
+    best = refined[0]
+    apart = [p for p in refined if math.hypot(p[1] - best[1], p[2] - best[2]) > 0.5
+             or abs(math.remainder(p[3] - best[3], math.tau)) > math.radians(20)]
+    return best, apart[0] if apart else None
+
+
+def _scan_in_base(node, timeout):
+    """``([(x, y), ...] of the next scan in the base frame, base frame)``."""
+    import tf2_ros
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import LaserScan
+
+    from ros2skill.profile.profile import load_profile_summary
+    summary = load_profile_summary(readonly=True) or {}
+    base = (summary.get("tf_frames") or {}).get("base_frame") or "base_footprint"
+    buffer = tf2_ros.Buffer()
+    listener = tf2_ros.TransformListener(buffer, node, spin_thread=False)
+    got = []
+    sub = node.create_subscription(LaserScan, summary.get("lidar_scan_topic") or "/scan", got.append, qos_profile_sensor_data)
+    try:
+        end = time.time() + timeout
+        while time.time() < end and not (got and buffer.can_transform(base, got[-1].header.frame_id, rclpy.time.Time())):
+            rclpy.spin_once(node, timeout_sec=0.05)
+        if not got:
+            raise RuntimeError("no LaserScan received")
+        scan = got[-1]
+        t = buffer.lookup_transform(base, scan.header.frame_id, rclpy.time.Time()).transform
+        yaw = 2 * math.atan2(t.rotation.z, t.rotation.w)
+        points = [(t.translation.x + r * math.cos(yaw + scan.angle_min + i * scan.angle_increment),
+                   t.translation.y + r * math.sin(yaw + scan.angle_min + i * scan.angle_increment))
+                  for i, r in enumerate(scan.ranges) if math.isfinite(r) and scan.range_min < r < scan.range_max]
+        return points, base
+    finally:
+        node.destroy_subscription(sub)
+        with contextlib.suppress(Exception):
+            listener.unregister()
+
+
+def _active_map(node, timeout):
+    """The map file the running map_server serves, or None."""
+    if "map_server" not in node.get_node_names():
+        return None
+    srv = get_srv_type("rcl_interfaces/srv/GetParameters")
+    request = srv.Request()
+    request.names = ["yaml_filename"]
+    response, error = _call_service(node, "/map_server/get_parameters", srv, request, timeout=timeout)
+    if error or not response.values:
+        return None
+    return response.values[0].string_value or None
+
+
+def cmd_nav2_relocalize(args):
+    """Find the robot on a saved map from one LiDAR scan; ``--apply`` sends it to AMCL. Nothing moves."""
+    import numpy as np
+    name = getattr(args, "map", None)
+    try:
+        with ros2_context():
+            node = ROS2CLI()
+            active, mapping = _active_map(node, args.timeout), _infer_nav_mode(node, args.timeout)["mode"] == "mapping"
+            path = _find_map_yaml(name) if name else (active if active and os.path.isfile(active) else _newest_map())
+            if not path:
+                return output({"error": "No saved map found", "hint": "Use 'nav2 map list' to see available maps."})
+            pixels, resolution, origin = _read_map(path)
+            if abs(origin[2]) > 1e-3:
+                return output({"error": "maps with a rotated origin are not supported"})
+            grid = np.flipud(pixels)
+            # Is the searched map the one the running stack uses? Only then does a pose on it mean something here.
+            in_use = bool(active) and os.path.realpath(active) == os.path.realpath(path)
+            points, _base = _scan_in_base(node, args.timeout)
+            if len(points) < 30:
+                return output({"error": f"only {len(points)} usable scan points"})
+            best, other = match_scan(grid < 90, grid >= 250, resolution, origin, points)
+            if best is None:
+                return output({"error": "the map has no free cells"})
+            margin = best[0] - (other[0] if other else 0.0)
+            result = {"map": path, "pose": {"x": round(best[1], 2), "y": round(best[2], 2), "yaw_deg": round(math.degrees(best[3]), 1)},
+                      "score": round(best[0], 2), "margin": round(margin, 2), "confident": best[0] >= 0.6 and margin >= 0.05}
+            if other:
+                result["next_best"] = {"x": round(other[1], 2), "y": round(other[2], 2),
+                                       "yaw_deg": round(math.degrees(other[3]), 1), "score": round(other[0], 2)}
+            if mapping:
+                result.update(confident=False, warning="SLAM is mapping: the live map has its own frame, so a pose on a saved "
+                                                       "map does not apply to it")
+            elif not in_use:
+                result.update(confident=False, warning=f"the stack uses {active}, not this map" if active else
+                              "no map_server is running: this may not be the map of the place the robot is in")
+            current = _tf_pose(node, "map") if in_use and not mapping else None
+            if current:
+                result["map_estimate_error_m"] = round(math.hypot(current[0] - best[1], current[1] - best[2]), 2)
+            if getattr(args, "apply", False):
+                if not result["confident"]:
+                    result.update(applied=False, reason=result.get("warning") or "the match is not unique enough: turn the robot and try again")
+                elif not any("amcl" in n for n in node.get_node_names()):
+                    result.update(applied=False, reason="AMCL is not running: restart the stack in AMCL mode with this map")
+                else:
+                    _publish_initial_pose(node, best[1], best[2], math.degrees(best[3]), "map")
+                    result["applied"] = True
+    except (OSError, ValueError, KeyError, RuntimeError) as e:
+        return output({"error": str(e)})
+    output(result)
+
+
 def cmd_nav2_map_delete(args):
     """Delete a map's files from the filesystem.
 
@@ -1156,22 +1578,7 @@ def cmd_nav2_map_delete(args):
         })
 
     map_name = args.name
-    maps_dir = getattr(args, "maps_dir", None) or "maps"
-
-    # Resolve YAML path
-    if not os.path.splitext(map_name)[1]:
-        candidates = [
-            map_name + ".yaml",
-            os.path.join(maps_dir, map_name + ".yaml"),
-        ]
-    else:
-        candidates = [map_name, os.path.join(maps_dir, map_name)]
-
-    yaml_path = None
-    for c in candidates:
-        if os.path.exists(c):
-            yaml_path = os.path.abspath(c)
-            break
+    yaml_path = _find_map_yaml(map_name, getattr(args, "maps_dir", None))
 
     if yaml_path is None:
         return output({
@@ -1809,12 +2216,29 @@ def _update_mission_status(mission_id: str, status: str):
     return state
 
 
+def _signal_runner(pid, signum) -> bool:
+    """Send *signum* to *pid* when it really is a mission runner."""
+    try:
+        if pid and b"ros2skill.nav.mission" in pathlib.Path(f"/proc/{int(pid)}/cmdline").read_bytes():
+            os.kill(int(pid), signum)
+            return True
+    except OSError:
+        pass
+    return False
+
+
 def cmd_nav2_mission_pause(args):
     mission_id = getattr(args, "mission_id", None)
-    state = _update_mission_status(mission_id, "paused") if mission_id else None
-    if state is None:
+    before = _load_mission_state(mission_id) if mission_id else None
+    if before is None:
         return output({"error": f"Mission '{mission_id}' not found"})
-    return output({"paused": True, **_mission_summary(state)})
+    if before.get("status") not in ("queued", "running", "paused"):
+        return output({"error": f"Mission '{mission_id}' is {before.get('status')}: nothing to pause"})
+    state = _update_mission_status(mission_id, "paused")
+    # A step in progress is interrupted so the robot stops now; `resume` runs what is left of it.
+    interrupted = before.get("status") == "running" and before.get("current_step", -1) >= 0 \
+        and _signal_runner(before.get("runner_pid"), signal.SIGUSR1)
+    return output({"paused": True, "step_interrupted": bool(interrupted), **_mission_summary(state)})
 
 
 def cmd_nav2_mission_resume(args):
@@ -1837,14 +2261,7 @@ def cmd_nav2_mission_cancel(args):
     # A live runner is signalled so the step in progress is interrupted now (its cleanup cancels the Nav2 goal and
     # zeroes the base); without this the cancel would only take effect between steps.
     pid = state.get("runner_pid")
-    signalled = False
-    if pid:
-        try:
-            if b"ros2skill.nav.mission" in pathlib.Path(f"/proc/{int(pid)}/cmdline").read_bytes():
-                os.kill(int(pid), signal.SIGTERM)
-                signalled = True
-        except OSError:
-            pass
+    signalled = _signal_runner(pid, signal.SIGTERM)
     if pid and not signalled:
         try:
             os.kill(int(pid), 0)
@@ -1905,8 +2322,8 @@ def _profile_odom_topic() -> Optional[str]:
     """Odometry topic from the loaded profile (first fused source), or None."""
     try:
         from ros2skill.profile.profile import load_profile_summary
-        from ros2skill.motion.core import odom_topic_of
-        return odom_topic_of(load_profile_summary(readonly=True))
+        from ros2skill.motion.core import live_odom_topic
+        return live_odom_topic(load_profile_summary(readonly=True))
     except Exception:
         return None
 

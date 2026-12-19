@@ -97,6 +97,32 @@ def _infer_param_value(value):
 # Commands
 # ---------------------------------------------------------------------------
 
+def _get_values(node, node_name, names, timeout, retries=1):
+    """One ParameterValue per name. rclcpp returns an empty list when any name is undeclared, so ask one at a time then."""
+    from rcl_interfaces.srv import GetParameters
+
+    def ask(wanted):
+        request = GetParameters.Request()
+        request.names = list(wanted)
+        return _call_service(node, GetParameters, f"{node_name}/get_parameters", request, timeout, retries)
+
+    result, err = ask(names)
+    if err:
+        return None, err
+    values = list(result.values)
+    if len(values) == len(names):
+        return values, None
+    if len(names) == 1:
+        return [ParameterValue()], None   # type 0: not set
+    values = []
+    for name in names:
+        one, err = _get_values(node, node_name, [name], timeout, retries)
+        if err:
+            return None, err
+        values += one
+    return values, None
+
+
 def cmd_params_list(args):
     try:
         from rcl_interfaces.srv import ListParameters
@@ -159,18 +185,11 @@ def cmd_params_get(args):
             return output({"node": node_name, "parameters": params_out, "count": len(params_out)})
 
     try:
-        from rcl_interfaces.srv import GetParameters
         with ros2_context():
             node = ROS2CLI()
-            request = GetParameters.Request()
-            request.names = all_param_names
-            result, err = _call_service(
-                node, GetParameters, f"{node_name}/get_parameters",
-                request, args.timeout, retries,
-            )
+            values, err = _get_values(node, node_name, all_param_names, args.timeout, retries)
         if err:
             return output(err)
-        values = result.values if result.values else []
 
         if not extra_names:
             # Single-key: preserve original output format for backward compatibility.

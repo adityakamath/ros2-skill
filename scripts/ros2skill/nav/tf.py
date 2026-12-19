@@ -112,6 +112,20 @@ def _available_frames(tf_buffer):
         return []
 
 
+_TF_STALE_S = 2.0
+
+
+def _age_fields(stamp_s):
+    """``age_s`` (and a warning when old) for a looked-up transform. Static (0) and simulated-clock stamps are not judged."""
+    if stamp_s < 1e8:
+        return {}
+    age = time.time() - stamp_s
+    out = {"age_s": round(age, 2)}
+    if age > _TF_STALE_S:
+        out["warning"] = f"transform is {age:.1f} s old: its publisher may have stopped, so this may not be the current pose"
+    return out
+
+
 def cmd_tf_lookup(args):
     """Lookup transform between source and target frames."""
     source = args.source
@@ -138,6 +152,7 @@ def cmd_tf_lookup(args):
         return output({
             "source_frame": source,
             "target_frame": target,
+            "meaning": f"pose of {source} in the {target} frame",
             "translation": t,
             "rotation": r,
             "euler": {"roll": roll, "pitch": pitch, "yaw": yaw},
@@ -147,6 +162,7 @@ def cmd_tf_lookup(args):
                 "yaw": math.degrees(yaw),
             },
             "timestamp": daemon_resp["timestamp"],
+            **_age_fields(daemon_resp.get("stamp_s", 0.0)),
         })
 
     try:
@@ -197,6 +213,7 @@ def cmd_tf_lookup(args):
             output({
                 "source_frame": source,
                 "target_frame": target,
+                "meaning": f"pose of {source} in the {target} frame",
                 "translation": {"x": t.x, "y": t.y, "z": t.z},
                 "rotation": {"x": r.x, "y": r.y, "z": r.z, "w": r.w},
                 "euler": {"roll": roll, "pitch": pitch, "yaw": yaw},
@@ -205,7 +222,8 @@ def cmd_tf_lookup(args):
                     "pitch": math.degrees(pitch),
                     "yaw": math.degrees(yaw)
                 },
-                "timestamp": str(transform.header.stamp)
+                "timestamp": str(transform.header.stamp),
+                **_age_fields(transform.header.stamp.sec + transform.header.stamp.nanosec * 1e-9),
             })
         except (tf2_ros.LookupException, tf2_ros.ConnectivityException) as e:
             frames = _available_frames(tf_buffer)

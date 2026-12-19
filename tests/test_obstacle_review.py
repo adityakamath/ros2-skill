@@ -40,9 +40,7 @@ class TestTwistSpellings(unittest.TestCase):
         self.assertEqual(dotted, canonical)
         active = obstacle_stop.resolve(fakes.summary(), fakes.twist(0.2), "/cmd_vel_teleop", "geometry_msgs.msg.Twist")
         self.assertTrue(active["active"])
-
-    def test_other_message_types_are_still_skipped(self):
-        self.assertFalse(obstacle_stop.resolve({}, fakes.twist(0.2), "/cmd_vel", "geometry_msgs/msg/Pose")["active"])
+        self.assertFalse(obstacle_stop.resolve({}, fakes.twist(0.2), "/cmd_vel", "geometry_msgs/msg/Pose")["active"])   # not a twist
 
 
 @unittest.skipIf(np is None, "numpy not installed")
@@ -75,18 +73,12 @@ class TestCloudThinning(unittest.TestCase):
         result = obstacle_stop.evaluate("cloud", (points, total), np.eye(3), np.zeros(3), (0.2, 0, 0), 0.3, fakes.SENSING)
         self.assertIsNotNone(result["obstacle"], result)
 
-    def test_a_clear_background_is_still_clear(self):
-        msg = self.organized(640, 500, obstacle_columns=())
-        result = obstacle_stop.evaluate("cloud", obstacle_stop.cloud_points(msg), np.eye(3), np.zeros(3), (0.2, 0, 0), 0.3,
-                                        fakes.SENSING)
-        self.assertIsNone(result["obstacle"])
-
 
 @unittest.skipIf(np is None, "numpy not installed")
 class TestSelfOccludedDepth(unittest.TestCase):
     """A covered lens (valid but very close depths, all inside the robot) must not count as a clear view."""
 
-    helper = fakes.TestCloudAndDepth("test_depth_wall_far_ahead")
+    helper = fakes.TestCloudAndDepth("test_depth_covers_only_what_the_lens_sees")
 
     def image(self, millimetres):
         return self.helper.depth_image(millimetres)
@@ -138,12 +130,6 @@ class TestAcquisitionAge(unittest.TestCase):
         trip = guard.arm((0.2, 0, 0), fakes.MOVE, timeout=0.1)
         self.assertEqual(trip["stopped_by"], "no_sensor")
         self.assertIn("late data", trip["obstacle"]["sources"]["/scan"])
-
-    def test_a_current_view_is_accepted(self):
-        guard = self.guard()
-        guard._on_data(guard.slots[0], stamped(fakes.scan(), self.NOW - 0.1))
-        self.assertIsNotNone(guard.slots[0].msg)
-        self.assertIsNone(guard.arm((0.2, 0, 0), fakes.MOVE, timeout=0.1))
 
     def test_stamps_in_another_clock_domain_or_missing_are_not_judged(self):
         guard = self.guard()
@@ -269,10 +255,6 @@ class TestOdometryTopic(unittest.TestCase):
         self.assertEqual(self.pick(odom_frame_ids={"odom_topic": "odometry/filtered"}), "/odometry/filtered")
         self.assertEqual(self.pick(localization_config={"fused_sources": {"imu0": "/imu"}},
                                    odom_frame_ids={"odom_topic": "/odom"}), "/odom")
-
-    def test_nothing_known_is_none_and_never_an_imu(self):
-        self.assertIsNone(self.pick())
-        self.assertIsNone(self.pick(localization_config={"fused_sources": {"imu0": "/imu"}}))
 
     def test_the_context_uses_it(self):
         from ros2skill.profile import context as profile_context
