@@ -1,6 +1,6 @@
 # ros2-skill
 
-![Status](https://img.shields.io/badge/Status-Active-green) [![Tests](https://github.com/adityakamath/ros2-skill/actions/workflows/pytest.yml/badge.svg?branch=main)](https://github.com/adityakamath/ros2-skill/actions/workflows/pytest.yml) [![ROS 2](https://img.shields.io/badge/ROS_2-Kilted%20%7C%20Jazzy-22314E?logo=ros&logoColor=white)](https://docs.ros.org/en/kilted/) ![License](https://img.shields.io/badge/License-Apache%202.0-blue)
+![Status](https://img.shields.io/badge/Status-Active-green) [![Tests](https://github.com/adityakamath/ros2-skill/actions/workflows/pytest.yml/badge.svg?branch=main)](https://github.com/adityakamath/ros2-skill/actions/workflows/pytest.yml) [![ROS 2](https://img.shields.io/badge/ROS_2-Lyrical%20%7C%20Kilted%20%7C%20Jazzy-22314E?logo=ros&logoColor=white)](https://docs.ros.org/en/kilted/) ![License](https://img.shields.io/badge/License-Apache%202.0-blue)
 
 [Agent Skill](https://agentskills.io) that lets an AI agent (built for Claude Code) operate and inspect a ROS 2 robot through one JSON CLI on top of rclpy. No rosbridge.
 
@@ -12,7 +12,7 @@ The agent reads `SKILL.md` (short) and loads `references/` on demand. Static fac
 
 ## Install
 
-Needs python3, `rclpy`, a sourced ROS 2 environment (Kilted or Jazzy), and `tmux` for `launch`/`run`. Optional: `opencv-python` + `numpy` (`topics capture-image`, `follow`), `requests` (`discord_tools.py`).
+Needs python3, `rclpy`, a sourced ROS 2 environment (Lyrical, Kilted or Jazzy), and `tmux` for `launch`/`run`. Optional: `opencv-python` + `numpy` (`topics capture-image`, `follow`), `requests` (`discord_tools.py`).
 
 ```bash
 git clone https://github.com/adityakamath/ros2-skill ~/.claude/skills/ros2-skill
