@@ -473,7 +473,7 @@ options:
   -h, --help            show this help message and exit
   --msg-type MSG_TYPE   Message type (auto-detected if not provided)
   --duration DURATION   Subscribe for duration (seconds)
-  --max-messages, --max-msgs MAX_MESSAGES
+  --max-messages MAX_MESSAGES, --max-msgs MAX_MESSAGES
                         Max messages to collect
   --timeout TIMEOUT     Timeout (seconds) when waiting for a single message (default: 5)
   --throttle-rate-ms THROTTLE_RATE_MS
@@ -498,7 +498,7 @@ options:
   -h, --help            show this help message and exit
   --msg-type MSG_TYPE   Message type (auto-detected if not provided)
   --duration DURATION   Subscribe for duration (seconds)
-  --max-messages, --max-msgs MAX_MESSAGES
+  --max-messages MAX_MESSAGES, --max-msgs MAX_MESSAGES
                         Max messages to collect
   --timeout TIMEOUT     Timeout (seconds) when waiting for a single message (default: 5)
   --throttle-rate-ms THROTTLE_RATE_MS
@@ -714,7 +714,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --msg-type MSG_TYPE   Message type (auto-detected if not provided)
-  --duration, --timeout DURATION
+  --duration DURATION, --timeout DURATION
                         Publish repeatedly for this many seconds (--timeout is an alias)
   --rate RATE           Publish rate in Hz (default: 10)
   --retries RETRIES     Number of attempts before giving up (overrides global --retries)
@@ -749,7 +749,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --msg-type MSG_TYPE   Message type (auto-detected if not provided)
-  --duration, --timeout DURATION
+  --duration DURATION, --timeout DURATION
                         Publish repeatedly for this many seconds (--timeout is an alias)
   --rate RATE           Publish rate in Hz (default: 10)
   --retries RETRIES     Number of attempts before giving up (overrides global --retries)
@@ -1019,7 +1019,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --duration DURATION   Collect events for exactly this many seconds (overrides --timeout)
-  --max-messages, --max-events MAX_MESSAGES
+  --max-messages MAX_MESSAGES, --max-events MAX_MESSAGES
                         Stop after collecting this many events (default: unlimited within window)
   --timeout TIMEOUT     Collection window in seconds when --duration is not set (default: 30)
 ```
@@ -1773,7 +1773,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --duration DURATION   Collect feedback for this many seconds (default: wait for first message)
-  --max-messages, --max-msgs MAX_MESSAGES
+  --max-messages MAX_MESSAGES, --max-msgs MAX_MESSAGES
                         Max feedback messages to collect when using --duration (default: 100)
   --timeout TIMEOUT     Timeout waiting for first feedback in seconds (default: 5)
 ```
@@ -1826,8 +1826,9 @@ usage: ros2_cli.py doctor hello [-h] [--topic TOPIC] [--timeout TIMEOUT]
 
 options:
   -h, --help            show this help message and exit
-  --topic, -t TOPIC     Topic to publish/subscribe on (default: /canyouhearme)
-  --timeout, -to TIMEOUT
+  --topic TOPIC, -t TOPIC
+                        Topic to publish/subscribe on (default: /canyouhearme)
+  --timeout TIMEOUT, -to TIMEOUT
                         How long to listen for responses in seconds (default: 10.0)
 ```
 
@@ -1891,8 +1892,9 @@ usage: ros2_cli.py wtf hello [-h] [--topic TOPIC] [--timeout TIMEOUT]
 
 options:
   -h, --help            show this help message and exit
-  --topic, -t TOPIC     Topic to publish/subscribe on (default: /canyouhearme)
-  --timeout, -to TIMEOUT
+  --topic TOPIC, -t TOPIC
+                        Topic to publish/subscribe on (default: /canyouhearme)
+  --timeout TIMEOUT, -to TIMEOUT
                         How long to listen for responses in seconds (default: 10.0)
 ```
 
@@ -1927,9 +1929,10 @@ options:
 usage: ros2_cli.py multicast send [-h] [--group GROUP] [--port PORT]
 
 options:
-  -h, --help         show this help message and exit
-  --group, -g GROUP  Multicast group address (default: 225.0.0.1)
-  --port, -p PORT    UDP port (default: 49150)
+  -h, --help            show this help message and exit
+  --group GROUP, -g GROUP
+                        Multicast group address (default: 225.0.0.1)
+  --port PORT, -p PORT  UDP port (default: 49150)
 ```
 
 ### CLI multicast receive
@@ -1939,9 +1942,10 @@ usage: ros2_cli.py multicast receive [-h] [--group GROUP] [--port PORT] [--timeo
 
 options:
   -h, --help            show this help message and exit
-  --group, -g GROUP     Multicast group address (default: 225.0.0.1)
-  --port, -p PORT       UDP port (default: 49150)
-  --timeout, -t TIMEOUT
+  --group GROUP, -g GROUP
+                        Multicast group address (default: 225.0.0.1)
+  --port PORT, -p PORT  UDP port (default: 49150)
+  --timeout TIMEOUT, -t TIMEOUT
                         How long to listen in seconds (default: 5.0)
 ```
 
@@ -1952,7 +1956,7 @@ usage: ros2_cli.py tf list [-h] [--timeout TIMEOUT]
 
 options:
   -h, --help            show this help message and exit
-  --timeout, -t TIMEOUT
+  --timeout TIMEOUT, -t TIMEOUT
                         Seconds to spin collecting TF broadcasts before reporting (default: 3.0)
 ```
 
@@ -1963,7 +1967,7 @@ usage: ros2_cli.py tf ls [-h] [--timeout TIMEOUT]
 
 options:
   -h, --help            show this help message and exit
-  --timeout, -t TIMEOUT
+  --timeout TIMEOUT, -t TIMEOUT
                         Seconds to spin collecting TF broadcasts before reporting (default: 3.0)
 ```
 
@@ -1978,7 +1982,7 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --timeout, -t TIMEOUT
+  --timeout TIMEOUT, -t TIMEOUT
                         Timeout in seconds
 ```
 
@@ -1993,7 +1997,7 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --timeout, -t TIMEOUT
+  --timeout TIMEOUT, -t TIMEOUT
                         Timeout in seconds
 ```
 
@@ -2008,9 +2012,10 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --timeout, -t TIMEOUT
+  --timeout TIMEOUT, -t TIMEOUT
                         Timeout per lookup
-  --count, -n COUNT     Number of echos
+  --count COUNT, -n COUNT
+                        Number of echos
   --once                Echo once (equivalent to --count 1)
 ```
 
@@ -2026,12 +2031,13 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --reference-frame, -r REFERENCE_FRAME
+  --reference-frame REFERENCE_FRAME, -r REFERENCE_FRAME
                         Reference frame to look up against (default: auto-discovered root frame
                         via tf list)
-  --timeout, -t TIMEOUT
+  --timeout TIMEOUT, -t TIMEOUT
                         Timeout per lookup
-  --count, -n COUNT     Number of updates
+  --count COUNT, -n COUNT
+                        Number of updates
 ```
 
 ### CLI tf static
@@ -2123,7 +2129,7 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --timeout, -t TIMEOUT
+  --timeout TIMEOUT, -t TIMEOUT
                         Timeout
 ```
 
@@ -2141,7 +2147,7 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --timeout, -t TIMEOUT
+  --timeout TIMEOUT, -t TIMEOUT
                         Timeout
 ```
 
@@ -2152,7 +2158,7 @@ usage: ros2_cli.py tf tree [-h] [--duration DURATION]
 
 options:
   -h, --help            show this help message and exit
-  --duration, -d DURATION
+  --duration DURATION, -d DURATION
                         Seconds to collect TF data (default: 2.0)
 ```
 
@@ -2163,7 +2169,7 @@ usage: ros2_cli.py tf validate [-h] [--duration DURATION]
 
 options:
   -h, --help            show this help message and exit
-  --duration, -d DURATION
+  --duration DURATION, -d DURATION
                         Seconds to collect TF data (default: 2.0)
 ```
 
