@@ -4900,6 +4900,11 @@ class TestNav2CmdValidation(unittest.TestCase):
         patcher = patch.object(nav2_cmds, "_motion_blocker", lambda node=None: None)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # another test file can leave a mocked node class in the cache: build the real (stubbed-base) one here
+        from ros2skill.core import utils
+        cache = patch.object(utils, "_ROS2CLI_CLASS", None)
+        cache.start()
+        self.addCleanup(cache.stop)
 
     def _capture(self, fn, **kw):
         import argparse

@@ -445,7 +445,9 @@ class TestNav2GoalRunners(unittest.TestCase):
 
     def test_a_navigate_goal_reports_the_goal_and_result(self):
         nav2, _ = self.runners(status=4)
-        with patch.object(nav2, "_build_nav2_goal", lambda x, y, yaw, frame: {"x": x}):
+        with patch.object(nav2, "_build_nav2_goal", lambda x, y, yaw, frame: {"x": x}), \
+                patch.object(nav2, "_odom_pose", lambda node, timeout=1.5: None), patch.object(nav2, "_settled_odom", lambda node: None), \
+                patch.object(nav2, "_tf_pose", lambda node, frame: None):
             out = nav2.navigate_run(object(), {"x": 1.0, "y": 2.0, "yaw": 90, "frame": "map", "timeout": 5, "feedback": False})
         self.assertEqual((out["success"], out["status_name"], out["goal"]), (True, "SUCCEEDED", {"x": 1.0, "y": 2.0, "frame": "map", "yaw_deg": 90}))
 

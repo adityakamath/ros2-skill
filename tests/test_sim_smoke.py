@@ -10,6 +10,7 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -29,10 +30,15 @@ def run(*args, timeout=60):
 class TestSmoke(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        topics, rc = run("topics", "list", "--limit", "0")
-        if rc != 0 or not topics.get("topics"):
-            raise unittest.SkipTest("no ROS 2 graph visible")
-        cls.topics = set(topics["topics"])
+        # a fresh process can see a partly discovered graph (rmw_zenoh in particular): look again before judging it
+        for attempt in range(5):
+            topics, rc = run("topics", "list", "--limit", "0")
+            if rc != 0 or not topics.get("topics"):
+                raise unittest.SkipTest("no ROS 2 graph visible")
+            cls.topics = set(topics["topics"])
+            if {"/scan", "/cmd_vel_presafety"} <= cls.topics:
+                break
+            time.sleep(3)
 
     def test_graph_has_the_robot_stack(self):
         for topic in ("/scan", "/cmd_vel_presafety"):

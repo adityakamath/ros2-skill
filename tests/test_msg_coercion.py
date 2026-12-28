@@ -9,7 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 try:
     from ros2skill.core.utils import dict_to_msg, get_msg_type
-    _ERR = None if get_msg_type("geometry_msgs/msg/Twist") else "geometry_msgs unavailable"
+    # other test files install MagicMock stand-ins for the ROS packages: only a real rosidl message class counts
+    _real = isinstance(getattr(get_msg_type("geometry_msgs/msg/Twist"), "_fields_and_field_types", None), dict)
+    _ERR = None if _real else "geometry_msgs unavailable"
 except Exception as exc:
     _ERR = str(exc)
 
