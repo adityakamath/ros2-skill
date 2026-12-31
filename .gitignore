@@ -599,3 +599,6 @@ docs/plans/
 .claude/
 .claude/
 .DS_Store
+
+# MCP server state: token, venv, tmux launch scripts
+.mcp/

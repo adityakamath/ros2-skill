@@ -34,6 +34,30 @@ Every base command with a linear velocity checks the whole path it is about to s
 
 `track` and `follow` are different: `track` finds a visual target (turning on the spot to search) and points the camera at it until it is centred within a tolerance, without driving; `follow` is tracking plus driving until the target is a set safe distance away, then keeping it. `follow` blends forward, strafe and turn into one smooth velocity (through `topics publish-stream`, so the limits, obstacle stop and `estop` apply). Targets: `--color`, `--shape`, `--marker aruco|apriltag`, `--template IMAGE`, or your own `--detector FILE.py:FUNC`. A run stays on the object it first locked onto (three frames in a row, and for a colour target its own shade), so other things of a similar colour do not draw it away. See `references/EXAMPLES.md` and Rule 26 in `references/RULES-MOTION.md`.
 
+## Remote access (MCP, optional)
+
+Claude, Codex or any agent running **on the robot** uses the CLI directly, as above. The `mcp` command group is for clients on **another computer** (a laptop, or a cloud host on the same Tailscale network): it runs a small [MCP](https://modelcontextprotocol.io) server on the robot that gives the client two tools, `ros2` (run any CLI command, get its JSON) and `estop`. Every call is one CLI process, so the safety policy, motion lock, obstacle stop and watchdog apply as usual. Nothing else in the skill needs the `mcp` package.
+
+```bash
+CLI=~/.claude/skills/ros2-skill/scripts/ros2_cli.py
+python3 $CLI mcp install                       # installs the mcp package and creates the access token
+python3 $CLI mcp start --host tailscale        # serves on the robot's Tailscale address, port 8000 (tmux session ros2_skill_mcp)
+python3 $CLI mcp status                        # URL and the client command
+python3 $CLI mcp stop
+```
+
+On the client, add the URL with the token as a bearer header, for example `claude mcp add --transport http robot http://<robot>:8000/mcp --header "Authorization: Bearer <token>"`. `mcp token --show` prints the token (stored in `.mcp/token`, mode 600).
+
+`mcp install --method` chooses where the package goes; use whichever suits the robot:
+
+| Method | Command it runs | Use when |
+|---|---|---|
+| `system` (default) | `pip install --break-system-packages` | You want the simplest setup; newer Ubuntu (24.04+) blocks plain `pip install` without this flag |
+| `user` | `pip install --user` | You prefer a per-user install and your distro allows it |
+| `venv` | a private venv in `.mcp/venv` | You want to keep the system Python clean; `mcp start` uses it automatically (or pass `--python PATH`) |
+
+Safe defaults: the server listens on `127.0.0.1` unless you pass `--host`, any other address needs the token (created for you), and it never starts, stops or reconfigures itself through a client call. Stopping a call (timeout or client cancel) sends the command SIGINT, then SIGTERM, so the move's own halt runs. Limit who may reach the port with your Tailscale ACLs.
+
 ## Layout
 
 | Path | Contents |
@@ -41,10 +65,10 @@ Every base command with a linear velocity checks the whole path it is about to s
 | `SKILL.md` | What Claude loads: rules index, hard constraints, core commands |
 | `references/` | `RULES-*.md` (conduct, preflight, motion, diagnostics, intent map), `GUIDES.md`, `PROFILE.md`, `EXAMPLES.md`, generated `COMMANDS.md` |
 | `scripts/` | `ros2_cli.py` (the only entry point: parser and dispatch), `gen_commands_doc.py` (regenerates `COMMANDS.md`), `discord_tools.py`, and the `ros2skill/` package |
-| `scripts/ros2skill/` | `core/` (shared helpers, safety policy, pre-motion check, `snapshot`/`look`, doctor, notes), `ros/` (topics, nodes, services, actions, parameters, controllers, lifecycle, components, packages, bags, logs), `motion/` (motion core, obstacle stop, `plan`), `vision/` (`follow`), `nav/` (Nav2, missions, TF), `profile/` (robot profile, obstacle sensing, capabilities), `process/` (launch, run, Foxglove, ROS daemon, safety watchdog), `fastd/` (the fast daemon and the moves it hosts); `paths.py` has every path the skill uses |
+| `scripts/ros2skill/` | `core/` (shared helpers, safety policy, pre-motion check, `snapshot`/`look`, doctor, notes), `ros/` (topics, nodes, services, actions, parameters, controllers, lifecycle, components, packages, bags, logs), `motion/` (motion core, obstacle stop, `plan`), `vision/` (`follow`), `nav/` (Nav2, missions, TF), `profile/` (robot profile, obstacle sensing, capabilities), `process/` (launch, run, Foxglove, ROS daemon, safety watchdog, MCP server), `fastd/` (the fast daemon and the moves it hosts); `paths.py` has every path the skill uses |
 | `tests/` | Unit tests, evals (`tests/evals/`), opt-in smoke tests |
 
-Generated at runtime inside the skill directory (gitignored): `.artifacts/` (captures, missions, places), `.presets/` (parameter presets, `safety.json`), `.profiles/` (profiles; a scan that runs in the background leaves `scan.log` there), `.fastd/`.
+Generated at runtime inside the skill directory (gitignored): `.artifacts/` (captures, missions, places), `.presets/` (parameter presets, `safety.json`), `.profiles/` (profiles; a scan that runs in the background leaves `scan.log` there), `.fastd/`, `.mcp/` (MCP token and state).
 
 ## Tests
 

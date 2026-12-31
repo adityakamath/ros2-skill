@@ -2647,6 +2647,74 @@ options:
   -h, --help  show this help message and exit
 ```
 
+### CLI mcp install
+
+```
+usage: ros2_cli.py mcp install [-h] [--method {system,user,venv}]
+
+options:
+  -h, --help            show this help message and exit
+  --method {system,user,venv}
+                        system: pip --break-system-packages (default); user: pip --user; venv: a
+                        private venv in .mcp/venv (keeps system Python clean)
+```
+
+### CLI mcp serve
+
+```
+usage: ros2_cli.py mcp serve [-h] [--host HOST] [--port PORT] [--python PYTHON]
+
+options:
+  -h, --help       show this help message and exit
+  --host HOST      Address to listen on: an IP, or 'tailscale' for this machine's Tailscale
+                   address (default 127.0.0.1; any other address needs the token)
+  --port PORT      Port to listen on (default 8000)
+  --python PYTHON  Python that runs the server (default: .mcp/venv if present, else this Python)
+```
+
+### CLI mcp start
+
+```
+usage: ros2_cli.py mcp start [-h] [--host HOST] [--port PORT] [--python PYTHON]
+
+options:
+  -h, --help       show this help message and exit
+  --host HOST      Address to listen on: an IP, or 'tailscale' for this machine's Tailscale
+                   address (default 127.0.0.1; any other address needs the token)
+  --port PORT      Port to listen on (default 8000)
+  --python PYTHON  Python that runs the server (default: .mcp/venv if present, else this Python)
+```
+
+### CLI mcp stop
+
+```
+usage: ros2_cli.py mcp stop [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+### CLI mcp status
+
+```
+usage: ros2_cli.py mcp status [-h] [--show-token]
+
+options:
+  -h, --help    show this help message and exit
+  --show-token  Include the token in the output
+```
+
+### CLI mcp token
+
+```
+usage: ros2_cli.py mcp token [-h] [--rotate] [--show]
+
+options:
+  -h, --help  show this help message and exit
+  --rotate    Replace the token (clients must be updated)
+  --show      Include the token in the output
+```
+
 ### CLI pkg list
 
 ```

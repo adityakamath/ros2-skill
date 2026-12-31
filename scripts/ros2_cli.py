@@ -1473,6 +1473,34 @@ def build_parser():
     daemonfastsub.add_parser("status", help="Check whether the fast daemon is running and reachable")
 
     # ------------------------------------------------------------------
+    # mcp — the optional MCP server for clients on other computers (Claude / Codex on the
+    # robot itself call this CLI directly and do not need it)
+    # ------------------------------------------------------------------
+    mcpg = sub.add_parser("mcp",
+        help="MCP server for external clients: lets Claude or Codex on another computer run this CLI "
+             "on the robot over Tailscale or a LAN (optional; needs the mcp package)")
+    mcpsub = mcpg.add_subparsers(dest="subcommand")
+    p = mcpsub.add_parser("install", help="Install the mcp package and create the access token")
+    p.add_argument("--method", choices=["system", "user", "venv"], default="system",
+                   help="system: pip --break-system-packages (default); user: pip --user; "
+                        "venv: a private venv in .mcp/venv (keeps system Python clean)")
+    for name, text in (("serve", "Run the MCP server in the foreground"),
+                       ("start", "Run the MCP server in a tmux session")):
+        p = mcpsub.add_parser(name, help=text)
+        p.add_argument("--host", default="127.0.0.1",
+                       help="Address to listen on: an IP, or 'tailscale' for this machine's Tailscale address "
+                            "(default 127.0.0.1; any other address needs the token)")
+        p.add_argument("--port", type=int, default=8000, help="Port to listen on (default 8000)")
+        p.add_argument("--python", default=None,
+                       help="Python that runs the server (default: .mcp/venv if present, else this Python)")
+    mcpsub.add_parser("stop", help="Stop the MCP server")
+    p = mcpsub.add_parser("status", help="Show whether the MCP server runs, its URL and the client command")
+    p.add_argument("--show-token", dest="show_token", action="store_true", help="Include the token in the output")
+    p = mcpsub.add_parser("token", help="Create the access token if missing (the output never shows it unless --show)")
+    p.add_argument("--rotate", action="store_true", help="Replace the token (clients must be updated)")
+    p.add_argument("--show", action="store_true", help="Include the token in the output")
+
+    # ------------------------------------------------------------------
     # pkg
     # ------------------------------------------------------------------
     pkg = sub.add_parser("pkg", help="ROS 2 package utilities (no graph required)")
@@ -2368,6 +2396,13 @@ DISPATCH = {
     ("daemon-fast", "start"):  ("ros2skill.process.daemon", "cmd_daemon_fast_start"),
     ("daemon-fast", "stop"):   ("ros2skill.process.daemon", "cmd_daemon_fast_stop"),
     ("daemon-fast", "status"): ("ros2skill.process.daemon", "cmd_daemon_fast_status"),
+    # mcp
+    ("mcp", "install"): ("ros2skill.process.mcp_cmd", "cmd_mcp_install"),
+    ("mcp", "serve"):   ("ros2skill.process.mcp_cmd", "cmd_mcp_serve"),
+    ("mcp", "start"):   ("ros2skill.process.mcp_cmd", "cmd_mcp_start"),
+    ("mcp", "stop"):    ("ros2skill.process.mcp_cmd", "cmd_mcp_stop"),
+    ("mcp", "status"):  ("ros2skill.process.mcp_cmd", "cmd_mcp_status"),
+    ("mcp", "token"):   ("ros2skill.process.mcp_cmd", "cmd_mcp_token"),
     # logs
     ("logs", "list-runs"):    ("ros2skill.ros.logs", "cmd_logs_list_runs"),
     ("logs", "query"):        ("ros2skill.ros.logs", "cmd_logs_query"),

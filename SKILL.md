@@ -282,3 +282,8 @@ All outputs go inside the skill directory, never `/tmp`:
 | `.presets/` | parameter presets, `safety.json` |
 | `.profiles/` | robot profiles (and `.lock`, `.scan.json`, `.scan.lock`, `scan.log` while a scan runs) |
 | `.fastd/` | `daemon-fast` socket and pid |
+| `.mcp/` | `mcp` server token and state (the token is a secret: never print it unless the user asks) |
+
+## Remote clients (MCP)
+
+You run on the robot and call this CLI directly. Do not use the `mcp` commands unless the user asks to give another computer access: `mcp install`, `mcp start --host tailscale`, `mcp status`, `mcp stop`. See the README.

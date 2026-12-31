@@ -304,6 +304,13 @@ MINIMAL_ARGS = [
     ("daemon-fast", "start",  ["daemon-fast", "start"]),
     ("daemon-fast", "stop",   ["daemon-fast", "stop"]),
     ("daemon-fast", "status", ["daemon-fast", "status"]),
+    # mcp
+    ("mcp", "install", ["mcp", "install"]),
+    ("mcp", "serve",   ["mcp", "serve"]),
+    ("mcp", "start",   ["mcp", "start", "--host", "tailscale", "--port", "9000"]),
+    ("mcp", "stop",    ["mcp", "stop"]),
+    ("mcp", "status",  ["mcp", "status"]),
+    ("mcp", "token",   ["mcp", "token"]),
     # preflight
     ("preflight", "motion",         ["preflight", "motion", "--controller", "c", "--odom-topic", "/odom"]),
     ("preflight", "joint-command",  ["preflight", "joint-command", "--controller", "c"]),
