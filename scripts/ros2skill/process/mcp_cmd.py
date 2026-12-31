@@ -26,6 +26,7 @@ MCP_DIR = os.path.join(str(SKILL_ROOT), ".mcp")
 VENV_DIR = os.path.join(MCP_DIR, "venv")
 TOKEN_PATH = os.path.join(MCP_DIR, "token")
 STATE_PATH = os.path.join(MCP_DIR, "state.json")
+ENV_PATH = os.path.join(MCP_DIR, "env.sh")   # the ROS/RMW settings of the shell that ran start/enable
 SERVER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_server.py")
 PIN = "mcp>=2.4,<3"
 DEFAULT_PORT = 8000
@@ -196,6 +197,14 @@ def cmd_mcp_token(args):
 
 
 def cmd_mcp_serve(args):
+    if getattr(args, "stdio", False):   # the client (e.g. Pi Roam over ssh) starts this process and speaks MCP on stdin/stdout
+        python = _server_python(getattr(args, "python", None))
+        if not python:
+            return output({"error": "the mcp package is not installed for the server Python",
+                           "suggestion": "Run: ros2_cli.py mcp install   (--method system|user|venv)"})
+        argv = [python, SERVER_PATH, "--stdio", "--cli-python", sys.executable, "--cli-path", _cli_path(args)]
+        sys.stdout.flush()
+        os.execv("/bin/bash", ["bash", "-c", "\n".join(_script_lines(argv, stdio=True))])
     python, host, port, error = _prepare_serve(args)
     if error:
         return output(error)
@@ -203,14 +212,27 @@ def cmd_mcp_serve(args):
     os.execv(python, _server_argv(python, host, port, _cli_path(args)))
 
 
-def _script_lines(argv):
+def _env_exports(saved=False):
+    """export lines for the ROS/RMW settings: of the saved start/enable shell, or of this one."""
+    if saved and os.path.exists(ENV_PATH):
+        with open(ENV_PATH) as f:
+            return [l.rstrip("\n") for l in f if l.startswith("export ")]
+    return ["export %s=%s" % (k, shlex.quote(os.environ[k])) for k in sorted(os.environ) if k.startswith(ENV_PREFIXES)]
+
+
+def _save_env():
+    os.makedirs(MCP_DIR, exist_ok=True)
+    with open(ENV_PATH, "w") as f:
+        f.write("\n".join(_env_exports()) + "\n")
+
+
+def _script_lines(argv, stdio=False):
     """Shell script that sources ROS and the local workspace, then runs the server (replaces the shell)."""
-    lines = ["#!/bin/bash", "exec 2>&1"]
-    # A systemd unit has no ~/.bashrc: carry over the middleware settings (RMW, domain, zenoh/dds config) of this shell.
-    for key in sorted(os.environ):
-        if key.startswith(ENV_PREFIXES):
-            lines.append("export %s=%s" % (key, shlex.quote(os.environ[key])))
-    distro = os.environ.get("ROS_DISTRO", "")
+    # stdout is the protocol in stdio mode: no stderr merge. A systemd unit or an ssh command has no ~/.bashrc, so the
+    # middleware settings (RMW, domain, zenoh/dds config) come from this shell, or from the shell that ran start/enable.
+    lines = ["#!/bin/bash"] + ([] if stdio else ["exec 2>&1"]) + _env_exports(saved=stdio)
+    distro = os.environ.get("ROS_DISTRO", "") or next(
+        (shlex.split(l)[1].split("=", 1)[1] for l in lines if l.startswith("export ROS_DISTRO=")), "")
     if distro:
         lines.append("source %s" % shlex.quote("/opt/ros/%s/setup.bash" % distro))
     ws_path, ws_status = source_local_ws()
@@ -231,6 +253,7 @@ def cmd_mcp_start(args):
             return output({"status": "already_running", "session": SESSION, "url": _url(host, port)})
         kill_session(SESSION)   # a stale session with nothing listening
 
+    _save_env()
     lines = _script_lines(_server_argv(python, host, port, _cli_path(args)))
     os.makedirs(MCP_DIR, exist_ok=True)
     fd, script = tempfile.mkstemp(prefix="mcp_", suffix=".sh", dir=MCP_DIR)
@@ -294,6 +317,7 @@ def cmd_mcp_enable(args):
     python, host, port, error = _prepare_serve(args)
     if error:
         return output(error)
+    _save_env()
     os.makedirs(MCP_DIR, exist_ok=True)
     script = os.path.join(MCP_DIR, "run.sh")
     with open(script, "w") as f:

@@ -186,7 +186,12 @@ def main(argv=None):
     p.add_argument("--token-file", default="")
     p.add_argument("--cli-python", default=sys.executable)
     p.add_argument("--cli-path", default=str(here.parents[2] / "ros2_cli.py"))
+    p.add_argument("--stdio", action="store_true", help="talk MCP on stdin/stdout (no port, no token), e.g. through ssh")
     a = p.parse_args(argv)
+
+    if a.stdio:   # the client started this process itself (an ssh login is the credential)
+        create_server(a.cli_python, a.cli_path).run("stdio")
+        return
 
     token = load_token(a.token_file) if a.token_file else ""
     if not token and not is_loopback(a.host):

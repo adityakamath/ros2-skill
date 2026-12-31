@@ -54,6 +54,8 @@ claude mcp add --transport http ros2-skill http://127.0.0.1:8000/mcp --header "A
 
 Instead of the tunnel, you can serve on the network: `mcp setup --host lan` (the robot's network address; `--host tailscale` or any IP also work). Any address other than `127.0.0.1` needs the token, but plain HTTP is not encrypted, so use it only on a trusted network or VPN. `--boot` also starts the server at boot (a systemd user unit; run `sudo loginctl enable-linger $USER` once to start it without a login). The single steps are `mcp install`, `mcp start`, `mcp stop`, `mcp status`, `mcp enable`, `mcp disable` and `mcp token`.
 
+**No port at all (stdio over SSH):** a client that can start a command, such as Pi Roam, needs no tunnel and no token. SSH is the login. Its `mcp.json` entry runs `ssh <robot> python3 ~/ros2-skill/scripts/ros2_cli.py mcp serve --stdio` (`"command": "ssh"`, `"args": ["-o", "BatchMode=yes", "<robot>", "python3", "<path>/scripts/ros2_cli.py", "mcp", "serve", "--stdio"]`). Run `mcp setup` once on the robot first: it saves the ROS settings of your shell in `.mcp/env.sh`, which the SSH command uses.
+
 If the robot's agent uses a different checkout of the skill than the one that runs the server, give the server that one with `--cli-path`, so both share one motion lock, profile and safety state.
 
 `mcp install --method` chooses where the package goes; use whichever suits the robot:

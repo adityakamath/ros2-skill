@@ -1497,6 +1497,10 @@ def build_parser():
         p.add_argument("--cli-path", dest="cli_path", default=None,
                        help="ros2_cli.py the server runs (default: this checkout's). Point it at the checkout your "
                             "agent uses, so both share one motion lock, profile and safety state")
+        if name == "serve":
+            p.add_argument("--stdio", action="store_true",
+                           help="Speak MCP on stdin/stdout instead of HTTP: for a client that starts the command itself, "
+                                "e.g. `ssh robot python3 ros2_cli.py mcp serve --stdio` (no port, no token; ssh is the login)")
     p = mcpsub.add_parser("setup", help="One command: install the mcp package, create the token, start the server "
                                         "and print the command for the client")
     p.add_argument("--host", default="127.0.0.1",

@@ -35,7 +35,8 @@ class Base(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         d = self.tmp.name
         for name, value in (("MCP_DIR", d), ("VENV_DIR", os.path.join(d, "venv")),
-                            ("TOKEN_PATH", os.path.join(d, "token")), ("STATE_PATH", os.path.join(d, "state.json"))):
+                            ("TOKEN_PATH", os.path.join(d, "token")), ("STATE_PATH", os.path.join(d, "state.json")),
+                            ("ENV_PATH", os.path.join(d, "env.sh"))):
             p = patch.object(mc, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -193,3 +194,14 @@ class TestScriptEnv(Base):
         self.assertIn("export RMW_IMPLEMENTATION=rmw_zenoh_cpp", text)
         self.assertIn("export ROS_DOMAIN_ID=7", text)
         self.assertNotIn("HOME_SECRET", text)
+
+
+class TestStdio(Base):
+    def test_stdio_script_keeps_stdout_clean_and_uses_the_saved_env(self):
+        with patch.dict(os.environ, {"RMW_IMPLEMENTATION": "rmw_zenoh_cpp", "ROS_DISTRO": "lyrical"}):
+            mc._save_env()
+        with patch.dict(os.environ, {}, clear=True):
+            text = "\n".join(mc._script_lines(["/p", "s", "--stdio"], stdio=True))
+        self.assertNotIn("exec 2>&1", text)
+        self.assertIn("export RMW_IMPLEMENTATION=rmw_zenoh_cpp", text)
+        self.assertIn("source /opt/ros/lyrical/setup.bash", text)   # an ssh command has no ROS_DISTRO of its own

@@ -2663,7 +2663,7 @@ options:
 
 ```
 usage: ros2_cli.py mcp serve [-h] [--host HOST] [--port PORT] [--python PYTHON]
-                             [--cli-path CLI_PATH]
+                             [--cli-path CLI_PATH] [--stdio]
 
 options:
   -h, --help           show this help message and exit
@@ -2675,6 +2675,9 @@ options:
   --cli-path CLI_PATH  ros2_cli.py the server runs (default: this checkout's). Point it at the
                        checkout your agent uses, so both share one motion lock, profile and safety
                        state
+  --stdio              Speak MCP on stdin/stdout instead of HTTP: for a client that starts the
+                       command itself, e.g. `ssh robot python3 ros2_cli.py mcp serve --stdio` (no
+                       port, no token; ssh is the login)
 ```
 
 ### CLI mcp start
