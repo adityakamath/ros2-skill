@@ -8,6 +8,7 @@ robot's configs don't declare it:
 - ``robot_services``: services bound to joystick buttons (record_waypoint, save_map, ...)
 - ``velocity_chain``: twist-switch inputs/output and the mode service
 - ``hardware_fitted``: boolean switches from a ``hardware.yaml``
+- ``launch_managers`` and ``graph_services``: ``ros2_launch_manager`` style nodes and other std_srvs services found in the live graph (see ``graph_extras``)
 - ``battery_config``: ``min_operating_voltage_v``, the pack voltage below which motion is refused (from a battery params file)
 """
 
@@ -98,4 +99,72 @@ def extract_robot_config(yaml_files, load_yaml):
         out["battery_config"] = battery
     if toggles:
         out["toggles"] = {k: v["service"] for k, v in toggles.items()}
+    return out
+
+
+_STD_SRVS = ("std_srvs/srv/Trigger", "std_srvs/srv/SetBool", "std_srvs/srv/Empty")
+_MAX_GRAPH_SERVICES = 60
+
+
+def _type(types):
+    return (types[0] if isinstance(types, (list, tuple)) and types else types) or ""
+
+
+def graph_extras(services, topics, known=()):
+    """Third-party control surfaces seen in the live graph; pure, so it needs no ROS.
+
+    *services* and *topics* map a name to its type (or list of types). *known* holds service names the profile already has.
+
+    - ``launch_managers``: a node that has ``<node>/stop`` (Trigger) and ``<node>/state`` (DiagnosticArray) is a launch manager
+      (``ros2_launch_manager``); its ``<node>/<entry>`` SetBool services are the entries.
+    - ``graph_services``: every other std_srvs Trigger, SetBool or Empty service, grouped by node (capped).
+    """
+    services = {n: _type(t) for n, t in services.items()}
+    topics = {n: _type(t) for n, t in topics.items()}
+    managers = []
+    for name, typ in sorted(services.items()):
+        prefix = name[: -len("/stop")]
+        if (typ != "std_srvs/srv/Trigger" or not name.endswith("/stop") or not prefix
+                or topics.get(prefix + "/state") != "diagnostic_msgs/msg/DiagnosticArray"):
+            continue
+        entries = {n[len(prefix) + 1:]: n for n, t in sorted(services.items())
+                   if t == "std_srvs/srv/SetBool" and n.startswith(prefix + "/") and "/" not in n[len(prefix) + 1:]}
+        managers.append({"node": prefix, "stop_service": name, "state_topic": prefix + "/state", "entries": entries})
+    taken = {n for m in managers for n in (m["stop_service"], *m["entries"].values())} | set(known)
+    grouped, count = {}, 0
+    for name, typ in sorted(services.items()):
+        if typ in _STD_SRVS and name not in taken and count < _MAX_GRAPH_SERVICES:
+            grouped.setdefault(name.rsplit("/", 1)[0] or "/", {})[name] = typ
+            count += 1
+    out = {}
+    if managers:
+        out["launch_managers"] = managers
+    if grouped:
+        out["graph_services"] = grouped
+    return out
+
+
+def manager_states(statuses):
+    """Entries of a launch manager from the ``status`` list of one ``~/state`` message: ``{entry: {state, group, options}}``.
+
+    Each status is ``{name, hardware_id, message, values: [{key, value}]}`` (``hardware_id`` is ``entry`` for an entry).
+    """
+    out = {}
+    for st in statuses:
+        if st.get("hardware_id") != "entry":
+            continue
+        entry = {"state": st.get("message")}
+        options = {}
+        for kv in st.get("values") or []:
+            key, value = kv.get("key", ""), kv.get("value")
+            if key == "group":
+                entry["group"] = value
+            elif key.startswith("choice:"):
+                opt = options.setdefault(key[7:], {"choices": 0})
+                opt["choices"] += 1   # only the count: the list changes (new maps) and the state topic always has it
+            elif key.startswith("value:"):
+                options.setdefault(key[6:], {"choices": 0})["default"] = value
+        if options:
+            entry["options"] = options
+        out[st.get("name")] = entry
     return out

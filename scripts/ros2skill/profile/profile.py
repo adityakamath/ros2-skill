@@ -2802,6 +2802,35 @@ def _live_fallback_topics(timeout=8):
         return [], {}
 
 
+def _live_graph_extras(known=()):
+    """Launch managers (with entry states and options) and std_srvs services of the live graph; ``{}`` if no graph answers."""
+    try:
+        import rclpy
+        from diagnostic_msgs.msg import DiagnosticArray
+        from ros2skill.core.config import graph_extras, manager_states
+        from ros2skill.core.utils import ROS2CLI, ros2_context
+        with ros2_context():
+            node = ROS2CLI("skill_profile_graph")
+            end = time.monotonic() + 2.0   # discovery needs a moment
+            while time.monotonic() < end:
+                rclpy.spin_once(node, timeout_sec=0.2)
+            out = graph_extras(dict(node.get_service_names_and_types()), dict(node.get_topic_names_and_types()), known)
+            for manager in out.get("launch_managers", []):
+                seen = []
+                node.create_subscription(DiagnosticArray, manager["state_topic"], seen.append, 10)
+                end = time.monotonic() + 3.0   # the manager publishes once a second
+                while not seen and time.monotonic() < end:
+                    rclpy.spin_once(node, timeout_sec=0.2)
+                if seen:
+                    states = manager_states([{"name": s.name, "hardware_id": s.hardware_id, "message": s.message,
+                                              "values": [{"key": v.key, "value": v.value} for v in s.values]}
+                                             for s in seen[0].status])
+                    manager["entries"] = {k: {"service": v, **states.get(k, {})} for k, v in manager["entries"].items()}
+            return out
+    except Exception:
+        return {}
+
+
 # ---------------------------------------------------------------------------
 # Robot type detection
 # ---------------------------------------------------------------------------
@@ -3262,6 +3291,11 @@ def _run_static_scan(ws_path, distro, allow_live=False,
                         velocity_topics.append(t)
         except Exception:
             continue
+
+    # --- 6b. Third-party control surfaces in the running graph (launch managers, std_srvs services) ---
+    # Not limited by the package filter: these nodes often come from packages outside it. No graph, no keys.
+    scan_steps.append("graph_extras")
+    robot_extras.update(_live_graph_extras({v.get("service") for v in (robot_extras.get("robot_services") or {}).values()}))
 
     # --- 7. Live graph fallback (optional) ---
     live_topics = []
