@@ -304,7 +304,7 @@ def cmd_mcp_enable(args):
         f.write("[Unit]\nDescription=ros2-skill MCP server\nAfter=network-online.target tailscaled.service\n\n"
                 "[Service]\nExecStart=/bin/bash %s\nRestart=on-failure\nRestartSec=5\n\n"
                 "[Install]\nWantedBy=default.target\n" % shlex.quote(script))
-    for cmd in ("systemctl --user daemon-reload", "systemctl --user enable --now " + UNIT_NAME):
+    for cmd in ("systemctl --user daemon-reload", "systemctl --user enable " + UNIT_NAME, "systemctl --user restart " + UNIT_NAME):
         _, err, rc = run_cmd(cmd)
         if rc != 0:
             return output({"error": "systemctl failed: " + cmd, "detail": err.strip()[-300:]})

@@ -159,7 +159,7 @@ class TestEnable(Base):
             unit = open(os.path.join(unit_dir, mc.UNIT_NAME)).read()
             self.assertIn("ExecStart=/bin/bash " + os.path.join(self.tmp.name, "run.sh"), unit)
             self.assertIn("/skill/ros2_cli.py", open(os.path.join(self.tmp.name, "run.sh")).read())
-            self.assertIn("systemctl --user enable --now " + mc.UNIT_NAME, calls)
+            self.assertIn("systemctl --user restart " + mc.UNIT_NAME, calls)
             call(mc.cmd_mcp_disable)
             self.assertFalse(os.path.exists(os.path.join(unit_dir, mc.UNIT_NAME)))
 
