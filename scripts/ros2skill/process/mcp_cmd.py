@@ -364,6 +364,8 @@ def cmd_mcp_setup(args):
     if rc != 0:
         return output(data)
     url = data.get("url", "")
+    if host == "0.0.0.0":
+        url = _url(socket.gethostname(), int(port))   # a client cannot connect to 0.0.0.0: use the robot's name
     data["client_command"] = _client_hint(url if not _is_loopback(host) else _url("127.0.0.1", int(port)), _read_token())
     data["token_file"] = TOKEN_PATH if os.path.exists(TOKEN_PATH) else None   # no token file: the server is open to whoever reaches the port
     return output(data)
