@@ -287,4 +287,4 @@ All outputs go inside the skill directory, never `/tmp`:
 
 ## Remote clients (MCP)
 
-You run on the robot and call this CLI directly. Do not use the `mcp` commands unless the user asks to give another computer access: `mcp install`, `mcp start`, `mcp status`, `mcp stop`. See the README.
+You run on the robot and call this CLI directly. Do not use the `mcp` commands unless the user asks to give another computer access: `mcp setup`, `mcp install`, `mcp start`, `mcp stop`, `mcp status`, `mcp enable`, `mcp disable`, `mcp token`, `mcp serve`. See the README.

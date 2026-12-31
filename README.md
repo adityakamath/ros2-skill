@@ -50,7 +50,7 @@ The server listens on every interface (`0.0.0.0`, port 8000), so a client reache
 - `--host 127.0.0.1` listens on the robot only; the client opens a tunnel: `ssh -N -L 8000:127.0.0.1:8000 <user>@<robot>`.
 - A client that can start a command (such as Pi Roam) can skip the network: `"command": "ssh"`, `"args": ["<robot>", "python3", "<path>/scripts/ros2_cli.py", "mcp", "serve", "--stdio"]`. SSH is the login. `mcp setup` first saves the ROS settings of your shell in `.mcp/env.sh` for it.
 
-`--boot` also starts the server at boot (a systemd user unit, written by `mcp enable`; a copy is in `scripts/systemd/ros2-skill-mcp.service` for a manual install; run `sudo loginctl enable-linger $USER` once to start it without a login). `--host lan` binds the address of the default route only. The single steps are `mcp install`, `mcp start`, `mcp stop`, `mcp status`, `mcp enable`, `mcp disable` and `mcp token`.
+`--boot` also starts the server at boot (a systemd user unit, written by `mcp enable`; a copy is in `scripts/systemd/ros2-skill-mcp.service` for a manual install; run `sudo loginctl enable-linger $USER` once to start it without a login). `--host lan` binds the address of the default route only. The single steps are `mcp install`, `mcp start`, `mcp stop`, `mcp status`, `mcp enable`, `mcp disable`, `mcp token` and `mcp serve` (the server in the foreground; `--stdio` for a client that starts the command).
 
 If the robot's agent uses a different checkout of the skill than the one that runs the server, give the server that one with `--cli-path`, so both share one motion lock, profile and safety state.
 
