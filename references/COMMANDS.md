@@ -2663,26 +2663,81 @@ options:
 
 ```
 usage: ros2_cli.py mcp serve [-h] [--host HOST] [--port PORT] [--python PYTHON]
+                             [--cli-path CLI_PATH]
 
 options:
-  -h, --help       show this help message and exit
-  --host HOST      Address to listen on: an IP, or 'tailscale' for this machine's Tailscale
-                   address (default 127.0.0.1; any other address needs the token)
-  --port PORT      Port to listen on (default 8000)
-  --python PYTHON  Python that runs the server (default: .mcp/venv if present, else this Python)
+  -h, --help           show this help message and exit
+  --host HOST          Address to listen on: an IP, or 'tailscale' for this machine's Tailscale
+                       address (default 127.0.0.1; any other address needs the token)
+  --port PORT          Port to listen on (default 8000)
+  --python PYTHON      Python that runs the server (default: .mcp/venv if present, else this
+                       Python)
+  --cli-path CLI_PATH  ros2_cli.py the server runs (default: this checkout's). Point it at the
+                       checkout your agent uses, so both share one motion lock, profile and safety
+                       state
 ```
 
 ### CLI mcp start
 
 ```
 usage: ros2_cli.py mcp start [-h] [--host HOST] [--port PORT] [--python PYTHON]
+                             [--cli-path CLI_PATH]
 
 options:
-  -h, --help       show this help message and exit
-  --host HOST      Address to listen on: an IP, or 'tailscale' for this machine's Tailscale
-                   address (default 127.0.0.1; any other address needs the token)
-  --port PORT      Port to listen on (default 8000)
-  --python PYTHON  Python that runs the server (default: .mcp/venv if present, else this Python)
+  -h, --help           show this help message and exit
+  --host HOST          Address to listen on: an IP, or 'tailscale' for this machine's Tailscale
+                       address (default 127.0.0.1; any other address needs the token)
+  --port PORT          Port to listen on (default 8000)
+  --python PYTHON      Python that runs the server (default: .mcp/venv if present, else this
+                       Python)
+  --cli-path CLI_PATH  ros2_cli.py the server runs (default: this checkout's). Point it at the
+                       checkout your agent uses, so both share one motion lock, profile and safety
+                       state
+```
+
+### CLI mcp enable
+
+```
+usage: ros2_cli.py mcp enable [-h] [--host HOST] [--port PORT] [--python PYTHON]
+                              [--cli-path CLI_PATH]
+
+options:
+  -h, --help           show this help message and exit
+  --host HOST          Address to listen on: an IP, or 'tailscale' for this machine's Tailscale
+                       address (default 127.0.0.1; any other address needs the token)
+  --port PORT          Port to listen on (default 8000)
+  --python PYTHON      Python that runs the server (default: .mcp/venv if present, else this
+                       Python)
+  --cli-path CLI_PATH  ros2_cli.py the server runs (default: this checkout's). Point it at the
+                       checkout your agent uses, so both share one motion lock, profile and safety
+                       state
+```
+
+### CLI mcp setup
+
+```
+usage: ros2_cli.py mcp setup [-h] [--host HOST] [--port PORT] [--method {system,user,venv}]
+                             [--boot] [--cli-path CLI_PATH]
+
+options:
+  -h, --help            show this help message and exit
+  --host HOST           127.0.0.1 (default, reach it through an SSH tunnel), 'lan' (this machine's
+                        network address), 'tailscale', or an IP; anything but 127.0.0.1 needs the
+                        token
+  --port PORT           Port (default 8000)
+  --method {system,user,venv}
+                        As for 'mcp install'
+  --boot                Also start it at boot (systemd user unit)
+  --cli-path CLI_PATH   As for 'mcp start'
+```
+
+### CLI mcp disable
+
+```
+usage: ros2_cli.py mcp disable [-h]
+
+options:
+  -h, --help  show this help message and exit
 ```
 
 ### CLI mcp stop

@@ -59,7 +59,14 @@ def _is_loopback(host):
 
 
 def _resolve_host(host):
-    """``tailscale`` becomes this machine's Tailscale IPv4 address."""
+    """``tailscale`` becomes this machine's Tailscale IPv4 address, ``lan`` the address of its default network route."""
+    if host == "lan":
+        try:   # a UDP connect sends nothing: it only makes the OS pick the outgoing interface
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.connect(("192.0.2.1", 9))
+                return sock.getsockname()[0], None
+        except OSError as exc:
+            return None, str(exc)
     if host != "tailscale":
         return host, None
     out, err, rc = run_cmd("tailscale ip -4")
@@ -87,10 +94,10 @@ def _read_token():
         return ""
 
 
-def _server_argv(python, host, port):
+def _server_argv(python, host, port, cli_path=None):
     # The CLI the server runs uses the interpreter that has rclpy: the one running this command.
     argv = [python, SERVER_PATH, "--host", host, "--port", str(port),
-            "--cli-python", sys.executable, "--cli-path", str(CLI_PATH)]
+            "--cli-python", sys.executable, "--cli-path", str(cli_path or CLI_PATH)]
     if os.path.exists(TOKEN_PATH):
         argv += ["--token-file", TOKEN_PATH]
     return argv
@@ -108,9 +115,23 @@ def _url(host, port):
     return "http://%s:%d/mcp" % (host, port)
 
 
-def _client_hint(url):
-    return ('claude mcp add --transport http %s %s --header "Authorization: Bearer <token>"'
-            % (CLIENT_NAME, url))
+def _client_hint(url, token="<token>"):
+    return ('claude mcp add --transport http %s %s --header "Authorization: Bearer %s"'
+            % (CLIENT_NAME, url, token))
+
+
+def _access(host, port):
+    """How a client reaches the server: an SSH tunnel for a loopback server, a warning for plain HTTP on a network."""
+    if _is_loopback(host):
+        return {"ssh_tunnel": "ssh -N -L %d:127.0.0.1:%d <user>@<robot>   (then the client uses %s)"
+                              % (port, port, _url("127.0.0.1", port))}
+    return {"warning": "HTTP is not encrypted: use this only on a trusted network or VPN, or run with the default "
+                       "127.0.0.1 and reach it through an SSH tunnel"}
+
+
+def _cli_path(args):
+    """The CLI the server runs: --cli-path, else the one of this checkout."""
+    return os.path.abspath(os.path.expanduser(getattr(args, "cli_path", None) or str(CLI_PATH)))
 
 
 def _prepare_serve(args):
@@ -178,7 +199,20 @@ def cmd_mcp_serve(args):
     if error:
         return output(error)
     sys.stdout.flush()
-    os.execv(python, _server_argv(python, host, port))
+    os.execv(python, _server_argv(python, host, port, _cli_path(args)))
+
+
+def _script_lines(argv):
+    """Shell script that sources ROS and the local workspace, then runs the server (replaces the shell)."""
+    lines = ["#!/bin/bash", "exec 2>&1"]
+    distro = os.environ.get("ROS_DISTRO", "")
+    if distro:
+        lines.append("source %s" % shlex.quote("/opt/ros/%s/setup.bash" % distro))
+    ws_path, ws_status = source_local_ws()
+    if ws_status == "found" and ws_path:
+        lines.append("source %s" % shlex.quote(ws_path))
+    lines.append("cd %s && exec %s" % (shlex.quote(str(SCRIPTS_DIR)), " ".join(shlex.quote(a) for a in argv)))
+    return lines
 
 
 def cmd_mcp_start(args):
@@ -192,15 +226,7 @@ def cmd_mcp_start(args):
             return output({"status": "already_running", "session": SESSION, "url": _url(host, port)})
         kill_session(SESSION)   # a stale session with nothing listening
 
-    lines = ["#!/bin/bash", "exec 2>&1"]
-    distro = os.environ.get("ROS_DISTRO", "")
-    if distro:
-        lines.append("source %s" % shlex.quote("/opt/ros/%s/setup.bash" % distro))
-    ws_path, ws_status = source_local_ws()
-    if ws_status == "found" and ws_path:
-        lines.append("source %s" % shlex.quote(ws_path))
-    lines.append("cd %s && exec %s" % (shlex.quote(str(SCRIPTS_DIR)),
-                                       " ".join(shlex.quote(a) for a in _server_argv(python, host, port))))
+    lines = _script_lines(_server_argv(python, host, port, _cli_path(args)))
     os.makedirs(MCP_DIR, exist_ok=True)
     fd, script = tempfile.mkstemp(prefix="mcp_", suffix=".sh", dir=MCP_DIR)
     with os.fdopen(fd, "w") as f:
@@ -220,7 +246,7 @@ def cmd_mcp_start(args):
         json.dump({"host": host, "port": port, "url": _url(host, port), "started": int(time.time())}, f)
     return output({"status": "started", "session": SESSION, "url": _url(host, port),
                    "token_file": TOKEN_PATH if os.path.exists(TOKEN_PATH) else None,
-                   "client_command": _client_hint(_url(host, port))})
+                   "client_command": _client_hint(_url(host, port)), **_access(host, port)})
 
 
 def cmd_mcp_stop(args):
@@ -252,3 +278,69 @@ def cmd_mcp_status(args):
     if getattr(args, "show_token", False):
         result["token"] = _read_token()
     return output(result)
+
+
+UNIT_DIR = os.path.join(os.path.expanduser("~"), ".config", "systemd", "user")
+UNIT_NAME = "ros2-skill-mcp.service"
+
+
+def cmd_mcp_enable(args):
+    """Start the server at boot: a systemd user unit that runs the same script as ``mcp start``."""
+    python, host, port, error = _prepare_serve(args)
+    if error:
+        return output(error)
+    os.makedirs(MCP_DIR, exist_ok=True)
+    script = os.path.join(MCP_DIR, "run.sh")
+    with open(script, "w") as f:
+        f.write("\n".join(_script_lines(_server_argv(python, host, port, _cli_path(args)))) + "\n")
+    os.chmod(script, 0o700)
+    os.makedirs(UNIT_DIR, exist_ok=True)
+    with open(os.path.join(UNIT_DIR, UNIT_NAME), "w") as f:
+        f.write("[Unit]\nDescription=ros2-skill MCP server\nAfter=network-online.target tailscaled.service\n\n"
+                "[Service]\nExecStart=/bin/bash %s\nRestart=on-failure\nRestartSec=5\n\n"
+                "[Install]\nWantedBy=default.target\n" % shlex.quote(script))
+    for cmd in ("systemctl --user daemon-reload", "systemctl --user enable --now " + UNIT_NAME):
+        _, err, rc = run_cmd(cmd)
+        if rc != 0:
+            return output({"error": "systemctl failed: " + cmd, "detail": err.strip()[-300:]})
+    if session_exists(SESSION):
+        kill_session(SESSION)   # the unit owns the port now
+    return output({"status": "enabled", "unit": UNIT_NAME, "url": _url(host, port), **_access(host, port),
+                   "note": "To start at boot without a login, run once: sudo loginctl enable-linger $USER"})
+
+
+def cmd_mcp_disable(args):
+    run_cmd("systemctl --user disable --now " + UNIT_NAME)
+    try:
+        os.remove(os.path.join(UNIT_DIR, UNIT_NAME))
+    except OSError:
+        pass
+    run_cmd("systemctl --user daemon-reload")
+    return output({"status": "disabled", "unit": UNIT_NAME})
+
+
+def _cli_json(*argv):
+    """Run one of this CLI's commands and return (its JSON output or {}, exit code)."""
+    proc = subprocess.run([sys.executable, str(CLI_PATH), *argv], capture_output=True, text=True)
+    try:
+        return json.loads(proc.stdout), proc.returncode
+    except ValueError:
+        return {"error": (proc.stderr or proc.stdout).strip()[-500:]}, proc.returncode
+
+
+def cmd_mcp_setup(args):
+    """install + token + start (or enable at boot) in one command; prints the command for the client."""
+    host, port = getattr(args, "host", "127.0.0.1"), str(getattr(args, "port", DEFAULT_PORT))
+    if not _can_serve(_server_python(None)):
+        data, rc = _cli_json("mcp", "install", "--method", getattr(args, "method", "system"))
+        if rc != 0:
+            return output(data)
+    extra = ["--cli-path", args.cli_path] if getattr(args, "cli_path", None) else []
+    data, rc = _cli_json("mcp", "enable" if getattr(args, "boot", False) else "start",
+                         "--host", host, "--port", port, *extra)
+    if rc != 0:
+        return output(data)
+    url = data.get("url", "")
+    data["client_command"] = _client_hint(url if not _is_loopback(host) else _url("127.0.0.1", int(port)), _read_token())
+    data["token_file"] = TOKEN_PATH if os.path.exists(TOKEN_PATH) else None
+    return output(data)

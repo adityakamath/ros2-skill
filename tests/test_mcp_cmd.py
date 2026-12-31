@@ -141,3 +141,46 @@ class TestInstall(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEnable(Base):
+    def test_cli_path_goes_to_the_server(self):
+        argv = mc._server_argv("/p", "127.0.0.1", 8000, "/skill/scripts/ros2_cli.py")
+        self.assertEqual(argv[argv.index("--cli-path") + 1], "/skill/scripts/ros2_cli.py")
+
+    def test_enable_writes_unit_and_script_then_disable_removes_it(self):
+        unit_dir = os.path.join(self.tmp.name, "units")
+        calls = []
+        with patch.object(mc, "UNIT_DIR", unit_dir), patch.object(mc, "_server_python", return_value="/p"), \
+                patch.object(mc, "run_cmd", side_effect=lambda c: (calls.append(c), ("", "", 0))[1]), \
+                patch.object(mc, "session_exists", return_value=False):
+            out = call(mc.cmd_mcp_enable, host="127.0.0.1", port=8000, python=None, cli_path="/skill/ros2_cli.py")
+            self.assertEqual(out["status"], "enabled")
+            unit = open(os.path.join(unit_dir, mc.UNIT_NAME)).read()
+            self.assertIn("ExecStart=/bin/bash " + os.path.join(self.tmp.name, "run.sh"), unit)
+            self.assertIn("/skill/ros2_cli.py", open(os.path.join(self.tmp.name, "run.sh")).read())
+            self.assertIn("systemctl --user enable --now " + mc.UNIT_NAME, calls)
+            call(mc.cmd_mcp_disable)
+            self.assertFalse(os.path.exists(os.path.join(unit_dir, mc.UNIT_NAME)))
+
+
+class TestSetup(Base):
+    def test_lan_host_is_a_local_address_and_loopback_gets_a_tunnel_hint(self):
+        ip, err = mc._resolve_host("lan")
+        self.assertTrue(ip or err)
+        self.assertIn("ssh_tunnel", mc._access("127.0.0.1", 8000))
+        self.assertIn("warning", mc._access("192.168.1.5", 8000))
+
+    def test_setup_installs_only_when_needed_and_prints_the_client_command(self):
+        mc._ensure_token()
+        steps = []
+
+        def fake(*argv):
+            steps.append(argv[:2])
+            return ({"status": "started", "url": "http://127.0.0.1:8000/mcp"}, 0)
+
+        with patch.object(mc, "_can_serve", return_value=False), patch.object(mc, "_server_python", return_value="/p"), \
+                patch.object(mc, "_cli_json", side_effect=fake):
+            out = call(mc.cmd_mcp_setup, host="127.0.0.1", port=8000, method="system", boot=False, cli_path=None)
+        self.assertEqual(steps, [("mcp", "install"), ("mcp", "start")])
+        self.assertIn("Bearer " + mc._read_token(), out["client_command"])

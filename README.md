@@ -38,15 +38,23 @@ Every base command with a linear velocity checks the whole path it is about to s
 
 Claude, Codex or any agent running **on the robot** uses the CLI directly, as above. The `mcp` command group is for clients on **another computer** (a laptop, or a cloud host on the same Tailscale network): it runs a small [MCP](https://modelcontextprotocol.io) server on the robot that gives the client two tools, `ros2` (run any CLI command, get its JSON) and `estop`. Every call is one CLI process, so the safety policy, motion lock, obstacle stop and watchdog apply as usual. Nothing else in the skill needs the `mcp` package.
 
+Set it up on **any robot** (no Tailscale needed) with two commands, after the install above:
+
 ```bash
 CLI=~/.claude/skills/ros2-skill/scripts/ros2_cli.py
-python3 $CLI mcp install                       # installs the mcp package and creates the access token
-python3 $CLI mcp start --host tailscale        # serves on the robot's Tailscale address, port 8000 (tmux session ros2_skill_mcp)
-python3 $CLI mcp status                        # URL and the client command
-python3 $CLI mcp stop
+python3 $CLI mcp setup            # installs the mcp package, creates the token, starts the server, prints the client command
 ```
 
-On the client, add the URL with the token as a bearer header, for example `claude mcp add --transport http robot http://<robot>:8000/mcp --header "Authorization: Bearer <token>"`. `mcp token --show` prints the token (stored in `.mcp/token`, mode 600).
+The default listens on `127.0.0.1` only, so nothing is exposed. From the other computer, open a tunnel and run the command that `mcp setup` printed (it already contains the token):
+
+```bash
+ssh -N -L 8000:127.0.0.1:8000 <user>@<robot>        # on the client, leave it running
+claude mcp add --transport http ros2-skill http://127.0.0.1:8000/mcp --header "Authorization: Bearer <token>"
+```
+
+Instead of the tunnel, you can serve on the network: `mcp setup --host lan` (the robot's network address; `--host tailscale` or any IP also work). Any address other than `127.0.0.1` needs the token, but plain HTTP is not encrypted, so use it only on a trusted network or VPN. `--boot` also starts the server at boot (a systemd user unit; run `sudo loginctl enable-linger $USER` once to start it without a login). The single steps are `mcp install`, `mcp start`, `mcp stop`, `mcp status`, `mcp enable`, `mcp disable` and `mcp token`.
+
+If the robot's agent uses a different checkout of the skill than the one that runs the server, give the server that one with `--cli-path`, so both share one motion lock, profile and safety state.
 
 `mcp install --method` chooses where the package goes; use whichever suits the robot:
 
@@ -56,7 +64,7 @@ On the client, add the URL with the token as a bearer header, for example `claud
 | `user` | `pip install --user` | You prefer a per-user install and your distro allows it |
 | `venv` | a private venv in `.mcp/venv` | You want to keep the system Python clean; `mcp start` uses it automatically (or pass `--python PATH`) |
 
-Safe defaults: the server listens on `127.0.0.1` unless you pass `--host`, any other address needs the token (created for you), and it never starts, stops or reconfigures itself through a client call. Stopping a call (timeout or client cancel) sends the command SIGINT, then SIGTERM, so the move's own halt runs. Limit who may reach the port with your Tailscale ACLs.
+Safe defaults: the server listens on `127.0.0.1` unless you pass `--host`, any other address needs the token (created for you), and it never starts, stops or reconfigures itself through a client call. Stopping a call (timeout or client cancel) sends the command SIGINT, then SIGTERM, so the move's own halt runs. Limit who may reach the port with a firewall or your VPN rules.
 
 ## Layout
 

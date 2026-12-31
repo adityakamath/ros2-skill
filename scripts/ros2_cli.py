@@ -1485,7 +1485,8 @@ def build_parser():
                    help="system: pip --break-system-packages (default); user: pip --user; "
                         "venv: a private venv in .mcp/venv (keeps system Python clean)")
     for name, text in (("serve", "Run the MCP server in the foreground"),
-                       ("start", "Run the MCP server in a tmux session")):
+                       ("start", "Run the MCP server in a tmux session"),
+                       ("enable", "Start the MCP server at boot (systemd user unit)")):
         p = mcpsub.add_parser(name, help=text)
         p.add_argument("--host", default="127.0.0.1",
                        help="Address to listen on: an IP, or 'tailscale' for this machine's Tailscale address "
@@ -1493,6 +1494,19 @@ def build_parser():
         p.add_argument("--port", type=int, default=8000, help="Port to listen on (default 8000)")
         p.add_argument("--python", default=None,
                        help="Python that runs the server (default: .mcp/venv if present, else this Python)")
+        p.add_argument("--cli-path", dest="cli_path", default=None,
+                       help="ros2_cli.py the server runs (default: this checkout's). Point it at the checkout your "
+                            "agent uses, so both share one motion lock, profile and safety state")
+    p = mcpsub.add_parser("setup", help="One command: install the mcp package, create the token, start the server "
+                                        "and print the command for the client")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="127.0.0.1 (default, reach it through an SSH tunnel), 'lan' (this machine's network address), "
+                        "'tailscale', or an IP; anything but 127.0.0.1 needs the token")
+    p.add_argument("--port", type=int, default=8000, help="Port (default 8000)")
+    p.add_argument("--method", choices=["system", "user", "venv"], default="system", help="As for 'mcp install'")
+    p.add_argument("--boot", action="store_true", help="Also start it at boot (systemd user unit)")
+    p.add_argument("--cli-path", dest="cli_path", default=None, help="As for 'mcp start'")
+    mcpsub.add_parser("disable", help="Do not start the MCP server at boot")
     mcpsub.add_parser("stop", help="Stop the MCP server")
     p = mcpsub.add_parser("status", help="Show whether the MCP server runs, its URL and the client command")
     p.add_argument("--show-token", dest="show_token", action="store_true", help="Include the token in the output")
@@ -2400,6 +2414,9 @@ DISPATCH = {
     ("mcp", "install"): ("ros2skill.process.mcp_cmd", "cmd_mcp_install"),
     ("mcp", "serve"):   ("ros2skill.process.mcp_cmd", "cmd_mcp_serve"),
     ("mcp", "start"):   ("ros2skill.process.mcp_cmd", "cmd_mcp_start"),
+    ("mcp", "setup"):   ("ros2skill.process.mcp_cmd", "cmd_mcp_setup"),
+    ("mcp", "enable"):  ("ros2skill.process.mcp_cmd", "cmd_mcp_enable"),
+    ("mcp", "disable"): ("ros2skill.process.mcp_cmd", "cmd_mcp_disable"),
     ("mcp", "stop"):    ("ros2skill.process.mcp_cmd", "cmd_mcp_stop"),
     ("mcp", "status"):  ("ros2skill.process.mcp_cmd", "cmd_mcp_status"),
     ("mcp", "token"):   ("ros2skill.process.mcp_cmd", "cmd_mcp_token"),
