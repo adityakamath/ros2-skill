@@ -204,6 +204,7 @@ def cmd_mcp_serve(args):
                            "suggestion": "Run: ros2_cli.py mcp install   (--method system|user|venv)"})
         argv = [python, SERVER_PATH, "--stdio", "--cli-python", sys.executable, "--cli-path", _cli_path(args)]
         sys.stdout.flush()
+        os.dup2(sys.stdout.fileno(), 1)   # main() pointed fd 1 at stderr to shield the JSON; the MCP stream needs the real stdout back
         os.execv("/bin/bash", ["bash", "-c", "\n".join(_script_lines(argv, stdio=True))])
     python, host, port, error = _prepare_serve(args)
     if error:
