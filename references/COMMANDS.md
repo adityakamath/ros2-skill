@@ -2667,8 +2667,9 @@ usage: ros2_cli.py mcp serve [-h] [--host HOST] [--port PORT] [--python PYTHON]
 
 options:
   -h, --help           show this help message and exit
-  --host HOST          Address to listen on: an IP, or 'tailscale' for this machine's Tailscale
-                       address (default 127.0.0.1; any other address needs the token)
+  --host HOST          Address to listen on (default 0.0.0.0: every interface; 127.0.0.1: this
+                       machine only; 'lan': the address of the default route). Without a token
+                       (see 'mcp token') anyone who can reach the port can use the robot
   --port PORT          Port to listen on (default 8000)
   --python PYTHON      Python that runs the server (default: .mcp/venv if present, else this
                        Python)
@@ -2688,8 +2689,9 @@ usage: ros2_cli.py mcp start [-h] [--host HOST] [--port PORT] [--python PYTHON]
 
 options:
   -h, --help           show this help message and exit
-  --host HOST          Address to listen on: an IP, or 'tailscale' for this machine's Tailscale
-                       address (default 127.0.0.1; any other address needs the token)
+  --host HOST          Address to listen on (default 0.0.0.0: every interface; 127.0.0.1: this
+                       machine only; 'lan': the address of the default route). Without a token
+                       (see 'mcp token') anyone who can reach the port can use the robot
   --port PORT          Port to listen on (default 8000)
   --python PYTHON      Python that runs the server (default: .mcp/venv if present, else this
                        Python)
@@ -2706,8 +2708,9 @@ usage: ros2_cli.py mcp enable [-h] [--host HOST] [--port PORT] [--python PYTHON]
 
 options:
   -h, --help           show this help message and exit
-  --host HOST          Address to listen on: an IP, or 'tailscale' for this machine's Tailscale
-                       address (default 127.0.0.1; any other address needs the token)
+  --host HOST          Address to listen on (default 0.0.0.0: every interface; 127.0.0.1: this
+                       machine only; 'lan': the address of the default route). Without a token
+                       (see 'mcp token') anyone who can reach the port can use the robot
   --port PORT          Port to listen on (default 8000)
   --python PYTHON      Python that runs the server (default: .mcp/venv if present, else this
                        Python)
@@ -2724,9 +2727,8 @@ usage: ros2_cli.py mcp setup [-h] [--host HOST] [--port PORT] [--method {system,
 
 options:
   -h, --help            show this help message and exit
-  --host HOST           127.0.0.1 (default, reach it through an SSH tunnel), 'lan' (this machine's
-                        network address), 'tailscale', or an IP; anything but 127.0.0.1 needs the
-                        token
+  --host HOST           0.0.0.0 (default: every interface), 127.0.0.1 (this machine only, use an
+                        SSH tunnel), 'lan' (this machine's network address) or an IP
   --port PORT           Port (default 8000)
   --method {system,user,venv}
                         As for 'mcp install'

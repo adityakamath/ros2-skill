@@ -307,7 +307,7 @@ MINIMAL_ARGS = [
     # mcp
     ("mcp", "install", ["mcp", "install"]),
     ("mcp", "serve",   ["mcp", "serve"]),
-    ("mcp", "start",   ["mcp", "start", "--host", "tailscale", "--port", "9000"]),
+    ("mcp", "start",   ["mcp", "start", "--host", "lan", "--port", "9000"]),
     ("mcp", "setup",   ["mcp", "setup", "--host", "lan", "--boot"]),
     ("mcp", "enable",  ["mcp", "enable", "--cli-path", "/x/ros2_cli.py"]),
     ("mcp", "disable", ["mcp", "disable"]),

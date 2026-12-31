@@ -1478,9 +1478,9 @@ def build_parser():
     # ------------------------------------------------------------------
     mcpg = sub.add_parser("mcp",
         help="MCP server for external clients: lets Claude or Codex on another computer run this CLI "
-             "on the robot over Tailscale or a LAN (optional; needs the mcp package)")
+             "on the robot over a LAN or VPN (optional; needs the mcp package)")
     mcpsub = mcpg.add_subparsers(dest="subcommand")
-    p = mcpsub.add_parser("install", help="Install the mcp package and create the access token")
+    p = mcpsub.add_parser("install", help="Install the mcp package")
     p.add_argument("--method", choices=["system", "user", "venv"], default="system",
                    help="system: pip --break-system-packages (default); user: pip --user; "
                         "venv: a private venv in .mcp/venv (keeps system Python clean)")
@@ -1488,9 +1488,10 @@ def build_parser():
                        ("start", "Run the MCP server in a tmux session"),
                        ("enable", "Start the MCP server at boot (systemd user unit)")):
         p = mcpsub.add_parser(name, help=text)
-        p.add_argument("--host", default="127.0.0.1",
-                       help="Address to listen on: an IP, or 'tailscale' for this machine's Tailscale address "
-                            "(default 127.0.0.1; any other address needs the token)")
+        p.add_argument("--host", default="0.0.0.0",
+                       help="Address to listen on (default 0.0.0.0: every interface; 127.0.0.1: this machine only; "
+                            "'lan': the address of the default route). Without a token (see 'mcp token') anyone who "
+                            "can reach the port can use the robot")
         p.add_argument("--port", type=int, default=8000, help="Port to listen on (default 8000)")
         p.add_argument("--python", default=None,
                        help="Python that runs the server (default: .mcp/venv if present, else this Python)")
@@ -1501,11 +1502,11 @@ def build_parser():
             p.add_argument("--stdio", action="store_true",
                            help="Speak MCP on stdin/stdout instead of HTTP: for a client that starts the command itself, "
                                 "e.g. `ssh robot python3 ros2_cli.py mcp serve --stdio` (no port, no token; ssh is the login)")
-    p = mcpsub.add_parser("setup", help="One command: install the mcp package, create the token, start the server "
+    p = mcpsub.add_parser("setup", help="One command: install the mcp package, start the server "
                                         "and print the command for the client")
-    p.add_argument("--host", default="127.0.0.1",
-                   help="127.0.0.1 (default, reach it through an SSH tunnel), 'lan' (this machine's network address), "
-                        "'tailscale', or an IP; anything but 127.0.0.1 needs the token")
+    p.add_argument("--host", default="0.0.0.0",
+                   help="0.0.0.0 (default: every interface), 127.0.0.1 (this machine only, use an SSH tunnel), "
+                        "'lan' (this machine's network address) or an IP")
     p.add_argument("--port", type=int, default=8000, help="Port (default 8000)")
     p.add_argument("--method", choices=["system", "user", "venv"], default="system", help="As for 'mcp install'")
     p.add_argument("--boot", action="store_true", help="Also start it at boot (systemd user unit)")

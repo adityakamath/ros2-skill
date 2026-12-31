@@ -2,7 +2,7 @@
 """MCP server for external clients: runs the ros2-skill CLI on the robot and returns its JSON.
 
 Claude or Codex running on the robot do not need this; they call the CLI directly. This server lets a client on
-another computer (over Tailscale or a LAN) do the same through the Model Context Protocol.
+another computer (over a LAN or VPN) do the same through the Model Context Protocol.
 
 Every call is one CLI subprocess, so the CLI's safety filter, motion lock, obstacle stop and watchdog all still apply.
 
@@ -181,7 +181,7 @@ def load_token(path):
 def main(argv=None):
     here = Path(__file__).resolve()
     p = argparse.ArgumentParser(description="ros2-skill MCP server")
-    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--token-file", default="")
     p.add_argument("--cli-python", default=sys.executable)
@@ -195,7 +195,7 @@ def main(argv=None):
 
     token = load_token(a.token_file) if a.token_file else ""
     if not token and not is_loopback(a.host):
-        sys.exit("refusing to listen on %s without a token (use --token-file)" % a.host)
+        print("warning: %s:%d is open to every host that can reach it (no --token-file)" % (a.host, a.port), file=sys.stderr)
 
     import uvicorn
 

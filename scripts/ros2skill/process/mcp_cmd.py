@@ -61,7 +61,7 @@ def _is_loopback(host):
 
 
 def _resolve_host(host):
-    """``tailscale`` becomes this machine's Tailscale IPv4 address, ``lan`` the address of its default network route."""
+    """``lan`` becomes the address of this machine's default network route; anything else is used as given."""
     if host == "lan":
         try:   # a UDP connect sends nothing: it only makes the OS pick the outgoing interface
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -69,11 +69,7 @@ def _resolve_host(host):
                 return sock.getsockname()[0], None
         except OSError as exc:
             return None, str(exc)
-    if host != "tailscale":
-        return host, None
-    out, err, rc = run_cmd("tailscale ip -4")
-    ip = out.splitlines()[0].strip() if rc == 0 and out else ""
-    return (ip, None) if ip else (None, err or "tailscale ip -4 returned no address")
+    return host, None
 
 
 def _ensure_token(rotate=False):
@@ -117,9 +113,9 @@ def _url(host, port):
     return "http://%s:%d/mcp" % (host, port)
 
 
-def _client_hint(url, token="<token>"):
-    return ('claude mcp add --transport http %s %s --header "Authorization: Bearer %s"'
-            % (CLIENT_NAME, url, token))
+def _client_hint(url, token=""):
+    return ("claude mcp add --transport http %s %s" % (CLIENT_NAME, url)
+            + (' --header "Authorization: Bearer %s"' % token if token else ""))
 
 
 def _access(host, port):
@@ -127,8 +123,9 @@ def _access(host, port):
     if _is_loopback(host):
         return {"ssh_tunnel": "ssh -N -L %d:127.0.0.1:%d <user>@<robot>   (then the client uses %s)"
                               % (port, port, _url("127.0.0.1", port))}
-    return {"warning": "HTTP is not encrypted: use this only on a trusted network or VPN, or run with the default "
-                       "127.0.0.1 and reach it through an SSH tunnel"}
+    return {"warning": "HTTP is not encrypted%s: use this only on a trusted network or VPN, or bind 127.0.0.1 and use an SSH tunnel"
+                       % ("" if os.path.exists(TOKEN_PATH) else " and has no token, so anyone who can reach the port can drive the "
+                          "robot (add one with: mcp token, then restart)")}
 
 
 def _cli_path(args):
@@ -138,7 +135,7 @@ def _cli_path(args):
 
 def _prepare_serve(args):
     """Shared checks for serve and start. Returns (python, host, port, error)."""
-    host, err = _resolve_host(getattr(args, "host", "127.0.0.1"))
+    host, err = _resolve_host(getattr(args, "host", "0.0.0.0"))
     if err:
         return None, None, None, {"error": "cannot resolve the host", "detail": err}
     port = int(getattr(args, "port", DEFAULT_PORT))
@@ -148,8 +145,6 @@ def _prepare_serve(args):
             "error": "the mcp package is not installed for the server Python",
             "suggestion": "Run: ros2_cli.py mcp install   (--method system|user|venv)",
         }
-    if not _is_loopback(host):
-        _ensure_token()   # a server on the network always needs a token
     return python, host, port, None
 
 
@@ -183,9 +178,7 @@ def cmd_mcp_install(args):
                        "suggestion": "Try another --method (system, user, venv)"})
     if not _can_serve(python):
         return output({"error": "installed, but the server imports still fail", "python": python})
-    created = _ensure_token()
-    return output({"status": "installed", "method": method, "python": python, "token_file": TOKEN_PATH,
-                   "token_created": created, "next": "ros2_cli.py mcp start --host tailscale"})
+    return output({"status": "installed", "method": method, "python": python, "next": "ros2_cli.py mcp start"})
 
 
 def cmd_mcp_token(args):
@@ -326,7 +319,7 @@ def cmd_mcp_enable(args):
     os.chmod(script, 0o700)
     os.makedirs(UNIT_DIR, exist_ok=True)
     with open(os.path.join(UNIT_DIR, UNIT_NAME), "w") as f:
-        f.write("[Unit]\nDescription=ros2-skill MCP server\nAfter=network-online.target tailscaled.service\n\n"
+        f.write("[Unit]\nDescription=ros2-skill MCP server\nAfter=network-online.target\n\n"
                 "[Service]\nExecStart=/bin/bash %s\nRestart=on-failure\nRestartSec=5\n\n"
                 "[Install]\nWantedBy=default.target\n" % shlex.quote(script))
     for cmd in ("systemctl --user daemon-reload", "systemctl --user enable " + UNIT_NAME, "systemctl --user restart " + UNIT_NAME):
@@ -360,8 +353,7 @@ def _cli_json(*argv):
 
 def cmd_mcp_setup(args):
     """install + token + start (or enable at boot) in one command; prints the command for the client."""
-    host, port = getattr(args, "host", "127.0.0.1"), str(getattr(args, "port", DEFAULT_PORT))
-    _ensure_token()   # even a loopback server (reached through a tunnel) checks it
+    host, port = getattr(args, "host", "0.0.0.0"), str(getattr(args, "port", DEFAULT_PORT))
     if not _can_serve(_server_python(None)):
         data, rc = _cli_json("mcp", "install", "--method", getattr(args, "method", "system"))
         if rc != 0:
@@ -373,5 +365,5 @@ def cmd_mcp_setup(args):
         return output(data)
     url = data.get("url", "")
     data["client_command"] = _client_hint(url if not _is_loopback(host) else _url("127.0.0.1", int(port)), _read_token())
-    data["token_file"] = TOKEN_PATH if os.path.exists(TOKEN_PATH) else None
+    data["token_file"] = TOKEN_PATH if os.path.exists(TOKEN_PATH) else None   # no token file: the server is open to whoever reaches the port
     return output(data)

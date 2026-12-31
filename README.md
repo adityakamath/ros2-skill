@@ -36,25 +36,21 @@ Every base command with a linear velocity checks the whole path it is about to s
 
 ## Remote access (MCP, optional)
 
-Claude, Codex or any agent running **on the robot** uses the CLI directly, as above. The `mcp` command group is for clients on **another computer** (a laptop, or a cloud host on the same Tailscale network): it runs a small [MCP](https://modelcontextprotocol.io) server on the robot that gives the client two tools, `ros2` (run any CLI command, get its JSON) and `estop`. Every call is one CLI process, so the safety policy, motion lock, obstacle stop and watchdog apply as usual. Nothing else in the skill needs the `mcp` package.
+Claude, Codex or any agent running **on the robot** uses the CLI directly, as above. The `mcp` command group is for clients on **another computer** (a laptop, or a cloud host on the same network): it runs a small [MCP](https://modelcontextprotocol.io) server on the robot that gives the client two tools, `ros2` (run any CLI command, get its JSON) and `estop`. Every call is one CLI process, so the safety policy, motion lock, obstacle stop and watchdog apply as usual. Nothing else in the skill needs the `mcp` package.
 
-Set it up on **any robot** (no Tailscale needed) with two commands, after the install above:
-
-```bash
-CLI=~/.claude/skills/ros2-skill/scripts/ros2_cli.py
-python3 $CLI mcp setup            # installs the mcp package, creates the token, starts the server, prints the client command
-```
-
-The default listens on `127.0.0.1` only, so nothing is exposed. From the other computer, open a tunnel and run the command that `mcp setup` printed (it already contains the token):
+Set it up on **any robot** with one command, after the install above:
 
 ```bash
-ssh -N -L 8000:127.0.0.1:8000 <user>@<robot>        # on the client, leave it running
-claude mcp add --transport http ros2-skill http://127.0.0.1:8000/mcp --header "Authorization: Bearer <token>"
+python3 ~/ros2-skill/scripts/ros2_cli.py mcp setup      # installs the mcp package, starts the server, prints the client command
 ```
 
-Instead of the tunnel, you can serve on the network: `mcp setup --host lan` (the robot's network address; `--host tailscale` or any IP also work). Any address other than `127.0.0.1` needs the token, but plain HTTP is not encrypted, so use it only on a trusted network or VPN. `--boot` also starts the server at boot (a systemd user unit; run `sudo loginctl enable-linger $USER` once to start it without a login). The single steps are `mcp install`, `mcp start`, `mcp stop`, `mcp status`, `mcp enable`, `mcp disable` and `mcp token`.
+The server listens on every interface (`0.0.0.0`, port 8000), so a client reaches it by the robot's hostname: `claude mcp add --transport http ros2-skill http://<robot>:8000/mcp`. It has **no token by default**: anyone who can reach the port can drive the robot, and plain HTTP is not encrypted. Use it on a network or VPN that only you and your devices can reach, or protect it:
 
-**No port at all (stdio over SSH):** a client that can start a command, such as Pi Roam, needs no tunnel and no token. SSH is the login. Its `mcp.json` entry runs `ssh <robot> python3 ~/ros2-skill/scripts/ros2_cli.py mcp serve --stdio` (`"command": "ssh"`, `"args": ["-o", "BatchMode=yes", "<robot>", "python3", "<path>/scripts/ros2_cli.py", "mcp", "serve", "--stdio"]`). Run `mcp setup` once on the robot first: it saves the ROS settings of your shell in `.mcp/env.sh`, which the SSH command uses.
+- `mcp token` creates `.mcp/token`; after a restart the server then requires `Authorization: Bearer <token>` (`mcp token --show` prints it). Some clients cannot send a header.
+- `--host 127.0.0.1` listens on the robot only; the client opens a tunnel: `ssh -N -L 8000:127.0.0.1:8000 <user>@<robot>`.
+- A client that can start a command (such as Pi Roam) can skip the network: `"command": "ssh"`, `"args": ["<robot>", "python3", "<path>/scripts/ros2_cli.py", "mcp", "serve", "--stdio"]`. SSH is the login. `mcp setup` first saves the ROS settings of your shell in `.mcp/env.sh` for it.
+
+`--boot` also starts the server at boot (a systemd user unit; run `sudo loginctl enable-linger $USER` once to start it without a login). `--host lan` binds the address of the default route only. The single steps are `mcp install`, `mcp start`, `mcp stop`, `mcp status`, `mcp enable`, `mcp disable` and `mcp token`.
 
 If the robot's agent uses a different checkout of the skill than the one that runs the server, give the server that one with `--cli-path`, so both share one motion lock, profile and safety state.
 

@@ -70,16 +70,10 @@ class TestHost(Base):
         self.assertTrue(mc._is_loopback("127.0.0.1"))
         self.assertFalse(mc._is_loopback("100.64.0.1"))
 
-    def test_tailscale_host_resolved(self):
-        with patch.object(mc, "run_cmd", return_value=("100.64.0.9\n", "", 0)):
-            self.assertEqual(mc._resolve_host("tailscale"), ("100.64.0.9", None))
-        with patch.object(mc, "run_cmd", return_value=("", "not found", 1)):
-            host, err = mc._resolve_host("tailscale")
-            self.assertIsNone(host)
-            self.assertTrue(err)
+    def test_host_is_used_as_given(self):
         self.assertEqual(mc._resolve_host("10.0.0.5"), ("10.0.0.5", None))
 
-    def test_network_host_creates_token_loopback_does_not(self):
+    def test_a_network_host_needs_no_token(self):
         with patch.object(mc, "_server_python", return_value=sys.executable):
             python, host, port, err = mc._prepare_serve(SimpleNamespace(host="127.0.0.1", port=8000, python=None))
             self.assertIsNone(err)
@@ -87,7 +81,7 @@ class TestHost(Base):
             python, host, port, err = mc._prepare_serve(SimpleNamespace(host="10.0.0.5", port=8001, python=None))
             self.assertIsNone(err)
             self.assertEqual(port, 8001)
-            self.assertTrue(os.path.exists(mc.TOKEN_PATH))
+            self.assertFalse(os.path.exists(mc.TOKEN_PATH))   # open unless the user ran `mcp token`
 
     def test_missing_package_points_to_install(self):
         with patch.object(mc, "_server_python", return_value=None):
@@ -122,7 +116,6 @@ class TestInstall(Base):
         out, calls = self.run_install("system", [(0, "")])
         self.assertEqual(out["status"], "installed")
         self.assertIn("--break-system-packages", calls[0])
-        self.assertTrue(os.path.exists(mc.TOKEN_PATH))
 
     def test_old_pip_retries_without_the_flag(self):
         out, calls = self.run_install("system", [(2, "no such option: --break-system-packages"), (0, "")])
