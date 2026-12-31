@@ -184,3 +184,12 @@ class TestSetup(Base):
             out = call(mc.cmd_mcp_setup, host="127.0.0.1", port=8000, method="system", boot=False, cli_path=None)
         self.assertEqual(steps, [("mcp", "install"), ("mcp", "start")])
         self.assertIn("Bearer " + mc._read_token(), out["client_command"])
+
+
+class TestScriptEnv(Base):
+    def test_middleware_settings_are_carried_into_the_script(self):
+        with patch.dict(os.environ, {"RMW_IMPLEMENTATION": "rmw_zenoh_cpp", "ROS_DOMAIN_ID": "7", "HOME_SECRET": "x"}):
+            text = "\n".join(mc._script_lines(["/p", "s"]))
+        self.assertIn("export RMW_IMPLEMENTATION=rmw_zenoh_cpp", text)
+        self.assertIn("export ROS_DOMAIN_ID=7", text)
+        self.assertNotIn("HOME_SECRET", text)

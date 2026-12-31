@@ -30,6 +30,7 @@ SERVER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_serv
 PIN = "mcp>=2.4,<3"
 DEFAULT_PORT = 8000
 CLIENT_NAME = "ros2-skill"
+ENV_PREFIXES = ("ROS_", "RMW_", "ZENOH_", "RCUTILS_", "FASTRTPS_", "FASTDDS_", "CYCLONEDDS_")
 
 
 def _venv_python():
@@ -205,6 +206,10 @@ def cmd_mcp_serve(args):
 def _script_lines(argv):
     """Shell script that sources ROS and the local workspace, then runs the server (replaces the shell)."""
     lines = ["#!/bin/bash", "exec 2>&1"]
+    # A systemd unit has no ~/.bashrc: carry over the middleware settings (RMW, domain, zenoh/dds config) of this shell.
+    for key in sorted(os.environ):
+        if key.startswith(ENV_PREFIXES):
+            lines.append("export %s=%s" % (key, shlex.quote(os.environ[key])))
     distro = os.environ.get("ROS_DISTRO", "")
     if distro:
         lines.append("source %s" % shlex.quote("/opt/ros/%s/setup.bash" % distro))
