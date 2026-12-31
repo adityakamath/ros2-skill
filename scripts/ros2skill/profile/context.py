@@ -350,6 +350,8 @@ def compact_context(profile):
         "estop": s.get("estop_config"),
         "toggles": s.get("toggles"),
         "services": {k: v.get("service") for k, v in (s.get("robot_services") or {}).items()},
+        "launch_managers": s.get("launch_managers"),
+        "graph_services": s.get("graph_services"),
         "teleop": _pick(s.get("teleop_config") or {}, "cmd_vel_topic", "joy_topic", "deadman_buttons"),
         "nav2": _pick(nav2, "controller_plugins", "planner_plugins", "behavior_plugins") or bool(s.get("has_nav2")),
         "localization": (s.get("localization_config") or {}).get("method"),

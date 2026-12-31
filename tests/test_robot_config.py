@@ -91,3 +91,36 @@ class TestProfileWildcards(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GraphExtrasTests(unittest.TestCase):
+    SERVICES = {
+        "/launch_manager/amcl": ["std_srvs/srv/SetBool"], "/launch_manager/mapping": ["std_srvs/srv/SetBool"],
+        "/launch_manager/stop": ["std_srvs/srv/Trigger"], "/launch_manager/set_parameters": ["rcl_interfaces/srv/SetParameters"],
+        "/save_map": ["std_srvs/srv/SetBool"], "/known": ["std_srvs/srv/Trigger"], "/clear": ["std_srvs/srv/Empty"],
+        "/x/stop": ["std_srvs/srv/Trigger"],
+    }
+    TOPICS = {"/launch_manager/state": ["diagnostic_msgs/msg/DiagnosticArray"]}
+
+    def test_launch_manager_found_from_its_interface(self):
+        from ros2skill.core.config import graph_extras
+        out = graph_extras(self.SERVICES, self.TOPICS, known=["/known"])
+        self.assertEqual(out["launch_managers"], [{
+            "node": "/launch_manager", "stop_service": "/launch_manager/stop", "state_topic": "/launch_manager/state",
+            "entries": {"amcl": "/launch_manager/amcl", "mapping": "/launch_manager/mapping"}}])
+        # a /stop service without a /state topic is not a manager; known and manager services are not listed again
+        self.assertEqual(out["graph_services"], {"/": {"/clear": "std_srvs/srv/Empty", "/save_map": "std_srvs/srv/SetBool"},
+                                                 "/x": {"/x/stop": "std_srvs/srv/Trigger"}})
+
+    def test_no_manager_no_keys(self):
+        from ros2skill.core.config import graph_extras
+        self.assertEqual(graph_extras({}, {}), {})
+
+    def test_manager_states(self):
+        from ros2skill.core.config import manager_states
+        status = [{"name": "amcl", "hardware_id": "entry", "message": "stopped", "values": [
+            {"key": "group", "value": "default"}, {"key": "value:map_name", "value": ""},
+            {"key": "choice:map_name", "value": "a"}, {"key": "choice:map_name", "value": "b"}]},
+            {"name": "battery", "hardware_id": "guard", "message": "ok", "values": []}]
+        self.assertEqual(manager_states(status), {"amcl": {"state": "stopped", "group": "default",
+                         "options": {"map_name": {"choices": 2, "default": ""}}}})
