@@ -38,7 +38,7 @@ Every base command with a linear velocity checks the whole path it is about to s
 
 Claude, Codex or any agent running **on the robot** uses the CLI directly, as above. The `mcp` command group is for clients on **another computer** (a laptop, or a cloud host on the same network): it runs a small [MCP](https://modelcontextprotocol.io) server on the robot that gives the client two tools, `ros2` (run any CLI command, get its JSON) and `estop`. Every call is one CLI process, so the safety policy, motion lock, obstacle stop and watchdog apply as usual. Nothing else in the skill needs the `mcp` package.
 
-Set it up on **any robot** with one command, after the install above:
+Set it up on **any robot** with one command, after the install above (the `mcp` package needs Python 3.11 or newer):
 
 ```bash
 python3 ~/ros2-skill/scripts/ros2_cli.py mcp setup      # installs the mcp package, starts the server, prints the client command
