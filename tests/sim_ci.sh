@@ -19,10 +19,10 @@ if [ "${RMW_IMPLEMENTATION:-}" = "rmw_zenoh_cpp" ] && ! (ss -ltn 2>/dev/null | g
   sleep 3
 fi
 
-setsid ros2 launch lekiwi_bringup lekiwi.launch.py sim:=true >"$LOG" 2>&1 &
+setsid ros2 launch kiwi_bringup kiwi.launch.py sim:=true >"$LOG" 2>&1 &
 LAUNCH=$!
 cleanup() {
-  kill -INT "$LAUNCH" 2>/dev/null; sleep 5; pkill -INT -f "[r]os2 launch lekiwi_bringup" 2>/dev/null
+  kill -INT "$LAUNCH" 2>/dev/null; sleep 5; pkill -INT -f "[r]os2 launch kiwi_bringup" 2>/dev/null
   [ -n "$ROUTER" ] && kill -INT "$ROUTER" 2>/dev/null
   return 0
 }
@@ -41,7 +41,7 @@ if [ "$ready" != 1 ]; then echo "sim graph never came up; see $LOG" >&2; exit 2;
 sleep 10  # controllers need a moment after the topics appear
 
 # SIM_CI_WORKSPACE: the colcon workspace (src/ and install/) when it is not the usual ~/ros2_ws
-if ! scan_out="$(python3 "$SKILL/scripts/ros2_cli.py" profile scan --name lekiwi --packages lekiwi ${SIM_CI_WORKSPACE:+--workspace "$SIM_CI_WORKSPACE"} 2>&1)"; then
+if ! scan_out="$(python3 "$SKILL/scripts/ros2_cli.py" profile scan --name kiwi --packages kiwi ${SIM_CI_WORKSPACE:+--workspace "$SIM_CI_WORKSPACE"} 2>&1)"; then
   echo "profile scan failed:" >&2; echo "$scan_out" | tail -20 >&2; exit 3
 fi
 if grep -q '"error"' <<<"$scan_out"; then echo "profile scan reported an error:" >&2; echo "$scan_out" | tail -20 >&2; exit 3; fi
