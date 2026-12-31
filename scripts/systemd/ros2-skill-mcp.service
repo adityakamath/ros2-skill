@@ -1,0 +1,17 @@
+# Copy of the unit that `ros2_cli.py mcp enable` writes (a template: %h is the home directory).
+# Manual install, if the skill is in ~/ros2-skill:
+#   mkdir -p ~/.config/systemd/user && cp scripts/systemd/ros2-skill-mcp.service ~/.config/systemd/user/
+#   python3 scripts/ros2_cli.py mcp install && python3 scripts/ros2_cli.py mcp enable   # `enable` writes .mcp/run.sh and this unit itself
+#   systemctl --user daemon-reload && systemctl --user enable --now ros2-skill-mcp.service
+#   sudo loginctl enable-linger $USER        # start at boot without a login
+[Unit]
+Description=ros2-skill MCP server
+After=network-online.target
+
+[Service]
+ExecStart=/bin/bash %h/ros2-skill/.mcp/run.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
