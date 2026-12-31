@@ -11,8 +11,6 @@ starts, so the rest of ros2-skill (and its tests, on Python 3.9) never need them
 than the CLI: ``--cli-python`` is the interpreter that has rclpy.
 """
 
-from __future__ import annotations
-
 import argparse
 import asyncio
 import hmac
@@ -24,6 +22,7 @@ from pathlib import Path
 DEFAULT_TIMEOUT = 30.0
 MAX_TIMEOUT = 600.0
 GRACE = 5.0          # seconds a signal gets before the next, harder one
+DISCONNECT_POLL = 0.5  # how often a running call checks that its client is still connected
 OUTPUT_LIMIT = 20000  # characters of text kept when the CLI output is not JSON
 _GLOBAL_WITH_VALUE = ("--timeout", "--retries")
 _BLOCKED_COMMANDS = ("mcp",)  # a client must not start, stop or reconfigure the server that serves it
@@ -84,10 +83,11 @@ def _decode(raw):
         return text[-OUTPUT_LIMIT:]
 
 
-async def run_cli(argv, timeout=DEFAULT_TIMEOUT, grace=GRACE):
+async def run_cli(argv, timeout=DEFAULT_TIMEOUT, grace=GRACE, disconnected=None):
     """Run *argv* and return ``{exit_code, timed_out, output, stderr}``.
 
-    On timeout, or when the client cancels the call, the process gets SIGINT first. A cancel still raises.
+    On timeout, when the client cancels the call, or when *disconnected* (an async callable) says the client's
+    connection dropped, the process gets SIGINT first. A cancel still raises.
     """
     timeout = max(1.0, min(float(timeout), MAX_TIMEOUT))
     proc = await asyncio.create_subprocess_exec(
@@ -95,9 +95,17 @@ async def run_cli(argv, timeout=DEFAULT_TIMEOUT, grace=GRACE):
     comm = asyncio.ensure_future(proc.communicate())
     timed_out = False
     try:
-        await asyncio.wait({comm}, timeout=timeout)
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        while not comm.done():
+            left = end - loop.time()
+            if left <= 0:
+                timed_out = True
+                break
+            await asyncio.wait({comm}, timeout=min(DISCONNECT_POLL, left))
+            if not comm.done() and disconnected is not None and await disconnected():
+                break   # the client is gone: stop the command as a cancel would
         if not comm.done():
-            timed_out = True
             await _escalate(proc, comm, grace)
         out, err = await comm
     except asyncio.CancelledError:
@@ -134,17 +142,22 @@ class BearerAuth:
 
 def create_server(cli_python, cli_path):
     """The MCP server object with the ``ros2`` and ``estop`` tools. Needs the ``mcp`` package."""
-    from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver import Context, MCPServer
 
     server = MCPServer("ros2-skill", instructions=INSTRUCTIONS)
 
+    def dropped(ctx):
+        """An async callable that is True once the HTTP client has gone (None where there is no HTTP request)."""
+        request = getattr(ctx.request_context, "request", None)
+        return request.is_disconnected if request is not None and hasattr(request, "is_disconnected") else None
+
     @server.tool()
-    async def ros2(args: list[str], timeout: float = DEFAULT_TIMEOUT) -> dict:
+    async def ros2(args: list[str], ctx: Context, timeout: float = DEFAULT_TIMEOUT) -> dict:
         """Run one ros2-skill CLI command. args example: ["topics", "list"]. Returns exit_code, timed_out, output."""
         error = check_args(args)
         if error:
             return {"exit_code": 2, "timed_out": False, "output": {"error": error}, "stderr": ""}
-        return await run_cli([cli_python, str(cli_path), *args], timeout)
+        return await run_cli([cli_python, str(cli_path), *args], timeout, disconnected=dropped(ctx))
 
     @server.tool()
     async def estop() -> dict:

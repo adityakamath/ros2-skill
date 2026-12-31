@@ -98,6 +98,24 @@ class TestRunCli(unittest.TestCase):
         run(scenario())
         self.assertEqual(Path(self.marker).read_text(), "SIGINT")
 
+    def test_client_disconnect_sends_sigint(self):
+        polls = []
+
+        async def disconnected():
+            polls.append(1)
+            return len(polls) >= 3   # the client is gone from the third check on
+
+        r = run(ms.run_cli(self.argv("sleep"), 60, grace=5, disconnected=disconnected))
+        self.assertFalse(r["timed_out"])
+        self.assertEqual(Path(self.marker).read_text(), "SIGINT")
+
+    def test_connected_client_does_not_stop_the_command(self):
+        async def disconnected():
+            return False
+
+        r = run(ms.run_cli(self.argv("json"), 20, disconnected=disconnected))
+        self.assertEqual(r["exit_code"], 0)
+
     def test_timeout_is_capped(self):
         r = run(ms.run_cli(self.argv("json"), 10 ** 6))
         self.assertEqual(r["exit_code"], 0)
