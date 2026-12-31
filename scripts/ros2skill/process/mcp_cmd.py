@@ -331,6 +331,7 @@ def _cli_json(*argv):
 def cmd_mcp_setup(args):
     """install + token + start (or enable at boot) in one command; prints the command for the client."""
     host, port = getattr(args, "host", "127.0.0.1"), str(getattr(args, "port", DEFAULT_PORT))
+    _ensure_token()   # even a loopback server (reached through a tunnel) checks it
     if not _can_serve(_server_python(None)):
         data, rc = _cli_json("mcp", "install", "--method", getattr(args, "method", "system"))
         if rc != 0:
